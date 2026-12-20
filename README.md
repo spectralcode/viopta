@@ -98,6 +98,7 @@ Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cub
 - **Reference · PT1** moves both mirrors together. Each mirror retains its own pitch and yaw. Try **+200 µm** with the default sample. The reference path grows by 400 µm and the A-scan peak moves to zero. At **+1000 µm** the peak appears at 800 µm. The path difference keeps its sign while the A-scan shows absolute depth.
 - **Edit source** starts at 850 nm, 30 nm span (835–865 nm) and 20 kHz. At 100% active sweep each record takes 50 µs. Doubling the rate doubles the mean beat frequency at a fixed path difference. Open **Sweep, direction and spectrum** to change the instantaneous linewidth, active fraction, sweep law, direction and samples per sweep.
 - **Sample depth** adjusts a single reflector in air. The initial depth is 200 µm and reflectivity is 4%. The detector shows optical powers at the center wavelength, the power difference over time and the A-scan. The time axis zooms into the start of dense fringes. The depth calculation uses the entire sweep.
+- **Beam path** uses a logarithmic scale for OCT path losses so you can follow weak returns between the cubes. Set **Reflectivity** to 0% to see the sample return disappear. Detector readings and the A-scan use the original optical powers.
 
 ## Run locally
 

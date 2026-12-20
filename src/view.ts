@@ -67,6 +67,7 @@ function showPath(
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (paths.getAttribute("aria-pressed") === "true") {
+    const oct = isOct(items);
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i],
@@ -109,6 +110,11 @@ function showPath(
         map.minFilter = map.magFilter = T.LinearFilter;
         map.needsUpdate = true;
       }
+      // Compress OCT path losses only for display. A 4% sample sends just
+      // 1% of the source power between the cubes. Zero return stays dark.
+      const weight = oct
+        ? Math.log1p(1000 * section.weight) / Math.log(1001)
+        : section.weight;
       const material = new T.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -118,7 +124,7 @@ function showPath(
           power: {
             value:
               power *
-              section.weight *
+              weight *
               (map ? 1 : section.fraction) *
               (section.medium === "glass" ? 0.12 : 1),
           },
