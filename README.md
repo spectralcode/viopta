@@ -29,6 +29,8 @@ Open **Confocal microscope** in the header or under **Examples** on a phone. **R
 
 The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode. The tube lens gives 10× magnification in this example. The objective's nominal 20× rating assumes a 200 mm tube lens.
 
+The default scan stays visible if you remove either filter. The model uses a single excitation wavelength and a single emission wavelength. Both pass their respective ideal filters. A filter in the wrong beam still blocks the light. The simulation omits stray light and unwanted laser lines that real filters suppress.
+
 - Select **XYZ stage**. Drag any of the three micrometers or type a position in µm. Hold **Shift** to drag slowly. X focuses along the optical axis. Y and Z move targets across the scan. The axes turn with the assembly. **Center stage** zeros all three.
 - The default sample is a synthetic *Arabidopsis thaliana* root tip. Try X = 25 µm and 55 µm to see sections through different cell layers. Change **Scan width** from 200 to 50 µm to inspect the walls. Click the image to enlarge it without changing the scan. The circle marks the signal readout position.
 - Select **Pinhole**. Compare the default 15 µm aperture (about one Airy unit) with 4 µm and 100 µm. Try a **Horizontal offset** of 15 µm to reject most of the in-focus return, or change **Axial offset** to move the aperture along the beam. **Zero offsets** restores all three fine adjustments.

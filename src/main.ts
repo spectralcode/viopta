@@ -202,7 +202,9 @@ function remove() {
     notice("Exit the demo to edit a free layout.");
     return;
   }
-  const keepView = current().optic === "Pinhole";
+  const { optic } = current();
+  const keepView =
+    optic === "Pinhole" || optic === "Excitation" || optic === "Emission";
   const assemblies = others();
   selected = Math.min(selected, assemblies.length - 1);
   commit({ ...project, assemblies });

@@ -132,11 +132,38 @@ test("the return spot responds to focal length, pinhole alignment and diameter",
   pinhole.offsetUm = 20;
   assert(scan(items).signal < signal / 100);
 });
+test("the 488 nm scan survives removing either or both ideal filters", () => {
+  const items = confocal();
+  const reference = scan(items);
+  assert(reference.signal > 0);
+  for (const removed of [
+    ["Excitation"],
+    ["Emission"],
+    ["Excitation", "Emission"],
+  ]) {
+    const result = scan(items.filter((a) => !removed.includes(a.optic)));
+    assert(Math.abs(result.signal - reference.signal) < 1e-10);
+    assert.deepEqual(result.image, reference.image);
+  }
+});
+
+test("a filter in the wrong beam blocks the scan", () => {
+  const items = confocal();
+  items[1].optic = "Emission";
+  assert.equal(scan(items).signal, 0);
+  assert.match(scan(items).status, /Emission filter/);
+  items[1].optic = "Excitation";
+  items[5].optic = "Excitation";
+  assert.equal(scan(items).signal, 0);
+  assert.match(scan(items).status, /Excitation filter/);
+});
+
 test("a blocked beam, disabled source or missing required component gives no signal", () => {
   const items = confocal(),
     source = items[0];
   for (let i = 1; i < items.length; i++) {
-    if (items[i].optic === "Pinhole") continue;
+    if (["Excitation", "Emission", "Pinhole"].includes(items[i].optic))
+      continue;
     assert.equal(scan(items.filter((_, j) => i !== j)).signal, 0);
   }
   source.light.enabled = false;

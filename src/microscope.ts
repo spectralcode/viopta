@@ -43,10 +43,11 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     return dark((stop ? stop + " · " : "") + "Set the source to 488 nm.");
   const index = (route: Assembly[], id: Optic) =>
     route.findIndex((a) => a.optic === id);
-  const filter = index(route, "Excitation"),
-    splitter = index(route, "Dichroic");
-  if (filter < 0 || (splitter >= 0 && filter > splitter))
-    return dark("Place an excitation filter before the dichroic mirror.");
+  if (stop === "Emission filter")
+    return dark(
+      "Emission filter blocks excitation. Move it to the return beam.",
+    );
+  const splitter = index(route, "Dichroic");
   if (splitter < 0)
     return dark("Place a dichroic mirror on the excitation beam.");
   if (index(route, "MY20X-824") < splitter)
@@ -58,21 +59,21 @@ export function microscope(excitation?: Beam, emission?: Beam) {
       "Center the fluorescent sample 50 mm beyond the objective post.",
     );
   const path = emission.route;
-  if (path[0]?.optic !== "MY20X-824" || !path.includes(route[splitter]))
+  if (emission.stop === "Excitation filter")
+    return dark(
+      "Excitation filter blocks fluorescence. Move it before the dichroic mirror.",
+    );
+  const dichroic = path.indexOf(route[splitter]);
+  if (path[0]?.optic !== "MY20X-824" || dichroic < 0)
     return dark(
       "Align the objective and slide to return light through the dichroic mirror.",
-    );
-  const pass = index(path, "Emission");
-  if (pass <= path.indexOf(route[splitter]))
-    return dark(
-      "Place the emission filter beyond the dichroic mirror on the return beam.",
     );
   const tube = path.findIndex(
     (a) => a.optic && optics[a.optic].type === "Lens",
   );
-  if (tube <= pass || focalLength(path[tube]) <= 0)
+  if (tube <= dichroic || focalLength(path[tube]) <= 0)
     return dark(
-      "Add a positive tube lens after the emission filter. Try a 100 mm generic lens.",
+      "Add a positive tube lens on the return beam after the dichroic mirror. Try a 100 mm generic lens.",
     );
   const f = focalLength(path[tube]),
     magnification = f / objective.focalLengthMm;
