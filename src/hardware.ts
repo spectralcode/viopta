@@ -166,13 +166,13 @@ function rounded(
   s.quadraticCurveTo(x, y, x + r, y);
   return s;
 }
-function bore(radius: number, sides = 48) {
+function bore(radius: number, sides = 48, x = 0, y = 0) {
   const hole = new T.Path();
   for (let i = 0; i < sides; i++) {
     const angle = (i * turn) / sides;
     hole[i ? "lineTo" : "moveTo"](
-      radius * Math.cos(angle),
-      radius * Math.sin(angle),
+      x + radius * Math.cos(angle),
+      y + radius * Math.sin(angle),
     );
   }
   return hole;
@@ -294,6 +294,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     brass = finish(0xcda060, 0.87, 0.28, real);
   const dark = finish(0x080a0c, 0.15, 0.68, real);
   const edge = real ? 0.36 : 0;
+  const onStage = a.stageMm !== undefined;
 
   function bolt(
     body: T.Group,
@@ -312,23 +313,36 @@ export function makeAssembly(a: Assembly, real: boolean) {
     if (real && body.name === "screws")
       mesh(body, ring(r + 0.07, r - 0.15, h - 1, true), m, x, y, z + 0.4);
   }
+  const baseParts = [base];
   if (a.base !== "direct") {
     const washers = part("washers"),
       screws = part("screws");
+    baseParts.push(washers, screws);
     const w = bases[a.base].width;
     const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
     for (const x of [-25, 25]) {
       shape.holes.push(rounded(x - 9.8, -3.9, 19.6, 7.8, 3.8));
+      // The transverse slots take 1/4-20 screws in the PT1 carriage.
+      const u = onStage ? Math.sign(x) * 2 * micrometer.holePitchMm : x;
+      const v = onStage ? micrometer.holePitchMm - table.pitch / 2 : 0;
       mesh(
         washers,
         ring(washer.outerMm / 2, washer.innerMm / 2, washer.thicknessMm),
         steel,
-        x,
-        0,
+        u,
+        v,
         10,
       );
-      mesh(screws, ring(3, 0, 20), steel, x, 0, 10 + washer.thicknessMm - 20);
-      bolt(screws, x, 0, 10 + washer.thicknessMm, 5, 6, steel);
+      const length = onStage ? 19.05 : 20;
+      mesh(
+        screws,
+        ring(onStage ? 3.175 : 3, 0, length),
+        steel,
+        u,
+        v,
+        10 + washer.thicknessMm - length,
+      );
+      bolt(screws, u, v, 10 + washer.thicknessMm, 5, 6, steel);
     }
     if (!a.post) shape.holes.push(bore(3.9));
     mesh(base, plate(shape, 10, edge), black);
@@ -361,70 +375,139 @@ export function makeAssembly(a: Assembly, real: boolean) {
   }
   const slide = new T.Group(),
     drum = new T.Group();
-  if (a.stageMm !== undefined) {
+  const drumLength = 51.5;
+  if (onStage) {
     const stage = part("stage");
-    stage.position.z = 10;
-    stage.add(slide, drum);
-    mesh(stage, plate(rounded(-17.8, -24.6, 35.6, 49.2, 2), 9, edge), anodized);
-    for (const x of [-14, 14]) {
-      mesh(stage, new T.BoxGeometry(6, 45, 7), black, x, 0, 12.5);
-      const bearing = mesh(stage, ring(1.7, 0, 44), steel, x, -22, 16);
-      bearing.rotation.x = -Math.PI / 2;
-      for (const y of [-18, 18]) bolt(stage, x, y, 15, 2.1, 1.8, steel);
-    }
-    mesh(slide, plate(rounded(-10.5, -19, 21, 38, 1), 9, edge), dark, 0, 0, 9);
+    const {
+      lengthMm: l,
+      widthMm: w,
+      heightMm: h,
+      holePitchMm: p,
+      driveHeightMm: z,
+      divisions,
+    } = micrometer;
+    const body = new T.Group();
+    body.position.x = table.pitch / 2;
+    stage.add(body);
+    body.add(slide, drum);
+
+    // Fixed lower plate and the two recessed cap screws on the M6 grid.
+    mesh(body, plate(rounded(-30.5, -26.4, 61, 52.8, 0.8), 2, edge), black);
     mesh(
-      slide,
-      plate(rounded(-17.6, -21, 35.2, 42, 1.5), 8, edge),
+      body,
+      plate(
+        rounded(-l / 2 + 0.4, -w / 2 + 0.4, l - 0.8, w - 0.8, 0.8),
+        9,
+        edge,
+      ),
+      anodized,
+      0,
+      0,
+      2,
+    );
+    for (const x of [-table.pitch / 2, table.pitch / 2]) {
+      mesh(body, new T.CircleGeometry(5.8, 48), dark, x, 0, 11.05);
+      bolt(body, x, 0, 11.1, 4.8, 2.4, steel);
+    }
+    const deck = rounded(-l / 2 + 0.3, -w / 2 + 0.3, l - 0.6, w - 0.6, 0.9);
+    function drill(x: number, y: number, r: number) {
+      deck.holes.push(bore(r, real ? 36 : 20, x, y));
+    }
+    // Sixteen tapped holes, two pin holes and the screw access bores.
+    for (let row = -2; row <= 2; row++) {
+      const columns =
+        row === 0 ? [-3, 3] : Math.abs(row) === 1 ? [-2, 0, 2] : [-3, -1, 1, 3];
+      for (const column of columns) drill(column * p, row * p, 3.15);
+    }
+    for (const side of [-1, 1]) {
+      drill(side * p, 0, 6.1);
+      drill(0, side * 2 * p, 1.59);
+      // The runners carry the base screws and leave the drive clear down the middle.
+      mesh(
+        slide,
+        new T.BoxGeometry(l - 1, 19, 5.4),
+        black,
+        0,
+        side * 23,
+        h - 6.3,
+      );
+      mesh(
+        body,
+        new T.BoxGeometry(l - 0.8, 5, 5.3),
+        anodized,
+        0,
+        side * (w / 2 - 2.9),
+        13.65,
+      );
+      for (let j = -2; j <= 2; j++) {
+        const screw = mesh(
+          body,
+          ring(1.7, 0.8, 0.65),
+          black,
+          j * p,
+          side * (w / 2 - 0.5),
+          7.4,
+        );
+        screw.rotation.x = (-side * Math.PI) / 2;
+      }
+    }
+    mesh(slide, plate(deck, 3.6, real ? 0.25 : 0), black, 0, 0, h - 3.6);
+
+    // The drive projects from the outboard (+X) end, opposite mirror A's face.
+    mesh(
+      body,
+      plate(rounded(l / 2 - 1, -12, 11.4, 24, 1.4), 14.6, edge),
       black,
       0,
       0,
-      micrometer.heightMm - 8,
+      1.7,
     );
-    for (const x of [-12.5, 12.5])
-      for (const y of [-15, 15]) {
-        mesh(slide, ring(3.1, 2.55, 0.65), anodized, x, y, 24.5);
-        mesh(slide, new T.CircleGeometry(2.6, 24), dark, x, y, 25.1);
-      }
-    mesh(stage, plate(rounded(-1, -30, 18, 8, 1), 18, edge), black, 0, 0, 3);
-    function shaft(
-      group: T.Group,
-      y: number,
-      r: number,
-      len: number,
-      material: T.Material,
-      grip = false,
-    ) {
-      mesh(group, ring(r, 0, len, grip), material, 8, y, 12).rotation.x =
-        Math.PI / 2;
-    }
-    shaft(stage, -29, 5.4, 20, steel);
-    shaft(stage, -29, 6.6, 3, brass);
-    shaft(slide, -17, 2.8, 13, steel);
+    for (const y of [-8, 8]) bolt(body, 56, y, 14, 2.1, 2.4, steel);
+    const barrel = mesh(body, ring(6.7, 0, 32), steel, 61.2, 0, z);
+    barrel.rotation.y = Math.PI / 2;
     drum.name = "stageMm";
-    drum.rotation.x = Math.PI / 2;
-    mesh(drum, ring(7.6, 5.6, 20), steel);
-    mesh(drum, ring(7.8, 0, 11, real), anodized, 0, 0, 10);
-    mesh(drum, ring(6, 2.5, 1.2), steel, 0, 0, 21);
+    drum.rotation.y = Math.PI / 2;
+    mesh(drum, ring(8.7, 6.8, 25), steel);
+    mesh(drum, ring(9.15, 6.8, 21, real), steel, 0, 0, 25);
+    mesh(drum, ring(7.7, 0, 1.2), steel, 0, 0, 46);
+    mesh(
+      drum,
+      new T.CylinderGeometry(4.5, 4.5, 4.3, 6),
+      steel,
+      0,
+      0,
+      49.35,
+    ).rotation.x = Math.PI / 2;
     if (real) {
-      for (let i = 0; i < 50; i++) {
-        const theta = (turn * i) / 50,
-          h = i % 5 ? 2.4 : 5;
-        const tick = mesh(
-          drum,
-          new T.BoxGeometry(0.18, 0.14, h),
-          dark,
-          7.59 * Math.sin(theta),
-          7.59 * Math.cos(theta),
-          h / 2 + 0.4,
-        );
-        tick.rotation.z = -theta;
+      const scale = document.createElement("canvas");
+      scale.width = divisions * 48;
+      scale.height = 256;
+      const ctx = scale.getContext("2d")!;
+      ctx.font = "bold 38px Arial";
+      ctx.textAlign = "center";
+      for (let i = 0; i < divisions; i++) {
+        const x = i * 48 + 24;
+        ctx.fillRect(x - 2, 0, 4, i % 5 ? 62 : 112);
+        if (i % 5 === 0) ctx.fillText(String(i), x, 155);
       }
-      mesh(stage, new T.BoxGeometry(0.26, 16, 0.16), dark, 8, -40, 17.4);
-      const label = marking("13 mm", 12);
-      label.position.set(-8, -24.99, 4.5);
-      label.rotation.x = Math.PI / 2;
-      stage.add(label);
+      const marks = mesh(
+        drum,
+        new T.CylinderGeometry(8.73, 8.73, 12, 96, 1, true),
+        new T.MeshBasicMaterial({
+          map: new T.CanvasTexture(scale),
+          transparent: true,
+          depthWrite: false,
+        }),
+        0,
+        0,
+        6.3,
+      );
+      marks.rotation.x = -Math.PI / 2;
+      mesh(body, new T.BoxGeometry(27, 0.18, 0.12), dark, 75, 0, z + 6.7);
+      const label = marking(micrometer.id, 10);
+      label.position.set(56, 0, 16.35);
+      label.rotation.z = -Math.PI / 2;
+      body.add(label);
     }
   }
   if (a.post) {
@@ -717,9 +800,14 @@ export function makeAssembly(a: Assembly, real: boolean) {
         group.position.x = x;
         group.position.y = y;
       }
-      slide.position.y = data.stageMm;
-      drum.position.set(8, -43 + data.stageMm, 12);
-      drum.rotation.z = (-turn * data.stageMm) / micrometer.pitchMm;
+      for (const group of baseParts) {
+        group.position.set(x, y, micrometer.heightMm);
+        group.rotation.z += Math.PI / 2;
+      }
+      slide.position.x = data.stageMm;
+      const tip = micrometer.totalMm - micrometer.lengthMm / 2 + data.stageMm;
+      drum.position.set(tip - drumLength, 0, micrometer.driveHeightMm);
+      drum.rotation.z = (turn * data.stageMm) / micrometer.pitchMm;
     }
     post.position.z = data.heightMm - offset(data);
     post.rotation.z = data.rotationRad;

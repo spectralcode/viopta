@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Raycaster, Vector3 } from "three";
+import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import {
   bases,
@@ -70,7 +70,7 @@ test("post replacements preserve height or expose the closest limit", () => {
   assert.equal(travel(standardAssembly("BA2/M", "LB1471", 270)).fits, false);
 });
 test("grid snapping respects table edges and touching bases", () => {
-  const a = michelson()[0],
+  const a = standardAssembly("BA1/M"),
     b = snap(a, 0, 500);
   assert.equal(b.xMm, 37.5);
   assert.equal(b.yMm, 437.5);
@@ -78,7 +78,10 @@ test("grid snapping respects table edges and touching bases", () => {
   assert.equal(overlaps(snap(b, 112, 437), [b]), false);
 });
 test("turning the base carries the mount, bolt spacing and collision footprint", () => {
-  const a = michelson()[0],
+  const a = {
+      ...standardAssembly("BA1/M", "PF10-03-P01", 105),
+      rotationRad: -Math.PI / 2,
+    },
     b = turnAssembly(a, 1);
   assert.equal(b.rotationRad, 0);
   assert.equal(b.baseRotationRad, Math.PI / 2);
@@ -138,27 +141,58 @@ test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
   assert.ok(Math.abs(Math.atan2(-exit.z, -exit.y) - 0.002) < 1e-10);
   assert.notDeepEqual(initial, picture(result));
 });
-test("mirror B travels independently of the bolted base and doubles the path change", () => {
+test("the PT1 moves mirror A along the beam and changes only its round trip", () => {
   const rig = michelson(),
-    b = rig[1];
-  assert.ok(travel(b).fits);
+    a = rig[0];
+  assert.ok(travel(a).fits);
   const initial = trace(rig);
-  assert.equal(b.stageMm, 0);
+  assert.equal(a.stageMm, 0);
+  assert.equal(rig[1].stageMm, undefined);
   for (const mm of [-micrometer.limitMm, 0.000133, micrometer.limitMm]) {
-    rig[1] = { ...b, stageMm: mm };
+    rig[0] = { ...a, stageMm: mm };
     const result = trace(rig);
-    assert.equal(result.a.opticalLength, initial.a.opticalLength);
+    assert.equal(result.b.opticalLength, initial.b.opticalLength);
     assert.ok(
-      Math.abs(result.b.opticalLength - initial.b.opticalLength - 2 * mm) <
+      Math.abs(result.a.opticalLength - initial.a.opticalLength - 2 * mm) <
         1e-9,
     );
-    assert.deepEqual(footprint(rig[1]), footprint(b));
-    assert.equal(carriage(rig[1]).y, mm);
-    assert.equal(rig[1].yMm, b.yMm);
+    assert.deepEqual(footprint(rig[0]), footprint(a));
+    assert.equal(carriage(rig[0]).x, mm);
+    assert.equal(rig[0].xMm, a.xMm);
   }
-  const sideways = turnAssembly(rig[1], 1);
-  assert.equal(carriage(sideways).x, -micrometer.limitMm);
-  assert.equal(overlaps(b, [{ ...rig[5], xMm: b.xMm, yMm: b.yMm - 75 }]), true);
+  const sideways = turnAssembly(rig[0], 1);
+  assert.equal(carriage(sideways).y, micrometer.limitMm);
+  assert.equal(snap(sideways, 450, 450).yMm, 287.5);
+  assert.equal(snap(a, 600, 0).xMm, a.xMm);
+  assert.equal(overlaps(a, rig.slice(1)), false);
+  const lens = { ...rig[5], xMm: a.xMm - 75 };
+  assert.equal(overlaps(a, [lens]), true);
+  assert.equal(overlaps(a, [{ ...lens, base: "direct" }]), false);
+});
+test("the PT1 drum stays beyond mirror A toward the right edge at both stops", () => {
+  const [a, , , splitter] = michelson();
+  const model = makeAssembly(a, false);
+  const part = (name) => model.root.getObjectByName(name);
+  assert.ok(splitter.xMm < a.xMm);
+  for (const mm of [-12.7, 0, 12.7]) {
+    model.update({ ...a, stageMm: mm });
+    model.root.updateMatrixWorld();
+    const drum = new Box3().setFromObject(part("stageMm"));
+    assert.ok(drum.min.x > a.xMm + mm);
+    assert.ok(Math.abs(drum.max.x - (576.5 + mm)) < 1e-4);
+    assert.equal(drum.getCenter(new Vector3()).y, a.yMm);
+    for (const name of [
+      "base",
+      "washers",
+      "screws",
+      "postHolder",
+      "post",
+      "mount",
+      "optic",
+    ])
+      assert.equal(part(name).position.x, mm);
+  }
+  dispose(model.root);
 });
 test("quarter-wave travel switches the equal-arm center from bright to dark", () => {
   for (const wavelengthNm of [405, 532, 632.8, 1064]) {
@@ -166,7 +200,7 @@ test("quarter-wave travel switches the equal-arm center from bright to dark", ()
     rig[1].yMm = 337.5;
     rig[2].light = { ...defaults, wavelengthNm };
     function brightness(mm) {
-      rig[1].stageMm = mm;
+      rig[0].stageMm = mm;
       return Math.max(...picture(trace(rig), 1).slice(0, 3));
     }
     const quarter = (wavelengthNm * 1e-6) / 4;
@@ -211,7 +245,7 @@ test("clipping the center leaves a diffracted beam and a visible contribution", 
   assert.ok(section.profile.amplitude.some((v) => v > 0));
   assert.ok(section.profile.amplitude.some((v) => v === 0));
   const initial = picture(result);
-  rig[1].stageMm = (defaults.wavelengthNm * 1e-6) / 4;
+  rig[0].stageMm = (defaults.wavelengthNm * 1e-6) / 4;
   assert.notDeepEqual(initial, picture(trace(rig)));
 });
 test("Zemax singlets refract parallel light to their nominal focal lengths", () => {

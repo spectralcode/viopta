@@ -219,8 +219,9 @@ function simulate() {
   }
   const result = trace(items);
   const { light, screen, horizontal, a, b } = result;
-  const stageMm = items.find((a) => a.role === "B")!.stageMm!;
-  byId("positionB").textContent = Number((stageMm * 1000).toFixed(5)) + " µm";
+  const stageMm = items.find((a) => a.stageMm !== undefined)!.stageMm!;
+  byId("stagePosition").textContent =
+    Number((stageMm * 1000).toFixed(5)) + " µm";
   const { falseColor } = spectrum(light.wavelengthNm);
   showPath(a, light);
   showPath(b, light, b.splitIndex);
@@ -333,7 +334,11 @@ controls.minZoom = 0.12;
 controls.maxZoom = 8;
 controls.maxPolarAngle = Math.PI / 2;
 controls.addEventListener("change", draw);
-controls.addEventListener("start", () => markView(""));
+let overview = false;
+controls.addEventListener("start", () => {
+  overview = false;
+  markView("");
+});
 const light = new T.DirectionalLight(0xfff5e9, 2.2);
 const ambient = new T.HemisphereLight(0xeaf4ff, 0xdbe0ee);
 ambient.position.set(0, 0, 1);
@@ -435,6 +440,8 @@ export function setMode(realistic: boolean) {
 }
 
 function resize() {
+  const changed =
+    width !== canvas.clientWidth || height !== canvas.clientHeight;
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   const scale = Math.min(
@@ -451,7 +458,10 @@ function resize() {
   orthographic.top = 100;
   orthographic.bottom = -100;
   orthographic.updateProjectionMatrix();
-  draw();
+  if (changed && overview) {
+    if (width < 640) (byId("detector") as HTMLDetailsElement).open = false;
+    frame("3D", true);
+  } else draw();
 }
 new ResizeObserver(resize).observe(canvas);
 
@@ -589,15 +599,24 @@ export function frame(mode = "3D", all = false) {
   const full = all || !a;
   const z = full ? 0 : (a.heightMm + offset(a)) / 2;
   const demo = full && !!items[0]?.role && mode === "3D";
-  const narrow = width < 670;
-  controls.target.set(
-    full ? (demo ? (narrow ? 255 : 200) : table.width / 2) : a.xMm,
-    full ? table.depth / 2 : a.yMm,
-    demo ? 55 : z,
-  );
+  overview = demo;
+  const stage = !full && a.stageMm !== undefined;
+  const detector = byId("detector") as HTMLDetailsElement;
+  const inset =
+    (demo || stage) && detector.open && mode === "3D"
+      ? detector.offsetLeft + detector.offsetWidth
+      : 0;
+  const aspect = (width - inset) / height;
+  const span = stage ? 230 : 115;
+  if (full)
+    controls.target.set(table.width / 2, table.depth / 2, demo ? 55 : 0);
+  else {
+    const shift = footprintOffset(a);
+    controls.target.set(a.xMm + shift.x, a.yMm + shift.y, z);
+  }
   const extent = full
-    ? Math.max(540, (700 * height) / width)
-    : Math.max(2 * z + 8, 92, (115 * height) / width);
+    ? Math.max(540, 700 / aspect)
+    : Math.max(2 * z + 8, span * 0.8, (stage ? 185 : 115) / aspect);
   camera = mode === "3D" ? perspective : orthographic;
   controls.object = camera;
   const direction =
@@ -609,10 +628,18 @@ export function frame(mode = "3D", all = false) {
           ? [0.52, -1, 0.98]
           : [0.5, -1, 0.47];
   const dist = demo
-    ? Math.max(1015, ((narrow ? 1240 : 1100) * height) / width)
+    ? Math.max(1090, 1150 / aspect)
     : full
       ? extent * 2.35
       : extent * 2.65;
+  // Center the setup in the space beside the detector.
+  if (inset) {
+    const left = vector.set(direction[1], -direction[0], 0).normalize();
+    controls.target.addScaledVector(
+      left,
+      (dist * Math.tan((perspective.fov * Math.PI) / 360) * inset) / height,
+    );
+  }
   camera.position
     .set(direction[0], direction[1], direction[2])
     .normalize()
@@ -621,7 +648,7 @@ export function frame(mode = "3D", all = false) {
   orthographic.zoom =
     200 /
     (mode === "Top" && !full
-      ? Math.max(115, (125 * height) / width)
+      ? Math.max(span, (span + 10) / aspect)
       : extent * 1.35);
   camera.updateProjectionMatrix();
   controls.update();
@@ -629,6 +656,7 @@ export function frame(mode = "3D", all = false) {
   draw();
 }
 export function zoom(factor: number) {
+  overview = false;
   if (camera === perspective) {
     const delta = camera.position.sub(controls.target);
     delta

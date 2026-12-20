@@ -293,13 +293,26 @@ function partList(a: Assembly) {
         key: "postHolder",
       },
     );
-  if (a.stageMm !== undefined)
-    parts.push({ name: "Micrometer stage", id: "13 mm travel", key: "stage" });
+  const onStage = a.stageMm !== undefined;
+  if (onStage)
+    parts.push({
+      name: "Micrometer stage",
+      id: `${micrometer.id} · ${2 * micrometer.limitMm} mm travel`,
+      key: "stage",
+    });
   if (a.base !== "direct")
     parts.push(
       { name: "Base", id: a.base, key: "base" },
-      { name: "Flat washers × 2", id: "M6 · ISO 7089", key: "washers" },
-      { name: "Socket screws × 2", id: "M6 × 20 mm", key: "screws" },
+      {
+        name: "Flat washers × 2",
+        id: onStage ? "1/4 in" : "M6 · ISO 7089",
+        key: "washers",
+      },
+      {
+        name: "Socket screws × 2",
+        id: onStage ? "1/4-20 × 3/4 in" : "M6 × 20 mm",
+        key: "screws",
+      },
     );
   return parts;
 }
@@ -322,7 +335,7 @@ function replacements(key: string) {
     popup.querySelector("h2")!.textContent = part.name;
     popup.insertAdjacentHTML(
       "beforeend",
-      `<p>${part.id} is the support used with the 13 mm stage. Select the micrometer to move mirror B.</p>`,
+      `<p>The ${a.base} base holds the post across the ${micrometer.id} carriage. Two recessed M6 screws secure the stage to the table.</p><p>Adjust the micrometer to move mirror ${a.role}.</p>`,
     );
     return;
   }
@@ -333,7 +346,9 @@ function replacements(key: string) {
       `<p>${part.id}<br>${
         key === "washers"
           ? `Ø${washer.innerMm} mm bore · Ø${washer.outerMm} mm outside · ${washer.thicknessMm} mm thick`
-          : "Check the available thread depth on your table."
+          : a.stageMm !== undefined
+            ? "Check thread engagement in the PT1 carriage."
+            : "Check the available thread depth on your table."
       }</p><p>Each slot takes one screw and one flat washer under its head. Included with this assembly.</p>`,
     );
     return;
@@ -585,17 +600,18 @@ function stageControls(a: Assembly) {
   const light = lightFor(project.assemblies.find((b) => b.role === "Source")!);
   const quarter = light.wavelengthNm / 4000;
   const limit = micrometer.limitMm * 1000;
+  const division = (micrometer.pitchMm * 1000) / micrometer.divisions;
   panel.querySelector(".heading")!.insertAdjacentHTML(
     "afterend",
     `
     <div class="stage">
-      <div class="control"><label for="travel">Micrometer</label>${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
-      <input id="stageRange" aria-label="Move mirror B" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
+      <div class="control"><label for="travel">${micrometer.id} micrometer</label>${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
+      <input id="stageRange" aria-label="Move mirror ${a.role}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
       <div class="increments">
-        <button data-step="-10">−10 µm</button>
+        <button data-step="-${division}">−${division} µm</button>
         <button data-step="${-quarter}" title="Retract ${quarter} µm">−λ/4</button>
         <button data-step="${quarter}" title="Advance ${quarter} µm">+λ/4</button>
-        <button data-step="10">+10 µm</button>
+        <button data-step="${division}">+${division} µm</button>
       </div>
       <div class="detector-actions"><small>λ/4 = ${quarter} µm</small><button class="link" id="centerStage">Center stage</button></div>
     </div>`,
@@ -618,7 +634,7 @@ function stageControls(a: Assembly) {
       Math.abs(field.valueAsNumber) > limit
     ) {
       field.value = stageReading(mm);
-      notice("Travel is limited to ±6500 µm.");
+      notice(`Travel is limited to ±${limit} µm.`);
     } else edit(setStage(a, field.valueAsNumber / 1000));
   };
   field.onkeydown = (e) => {
@@ -1004,7 +1020,7 @@ button("demo").onclick = () => {
   selected = 0;
   commit(isDemo() ? workspace : { beamHeightMm: 105, assemblies: michelson() });
   if (isDemo())
-    (byId("detector") as HTMLDetailsElement).open = innerWidth > 780;
+    (byId("detector") as HTMLDetailsElement).open = canvas.clientWidth >= 640;
   view.frame("3D", isDemo());
 };
 button("resetDemo").onclick = () => {
@@ -1014,8 +1030,8 @@ button("resetDemo").onclick = () => {
 };
 for (const id of ["editSource", "editStage"])
   button(id).onclick = () => {
-    selected = project.assemblies.findIndex(
-      (a) => a.role === (id === "editStage" ? "B" : "Source"),
+    selected = project.assemblies.findIndex((a) =>
+      id === "editStage" ? a.stageMm !== undefined : a.role === "Source",
     );
     view.select(selected);
     inspect();

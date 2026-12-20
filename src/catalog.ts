@@ -48,7 +48,19 @@ export type Base = keyof typeof bases;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
-export const micrometer = { limitMm: 6.5, pitchMm: 0.5, heightMm: 25 };
+// Thorlabs PT1, drawing 2824-E0W. The table anchor is the inboard screw.
+export const micrometer = {
+  id: "PT1",
+  limitMm: 12.7,
+  pitchMm: 0.635,
+  divisions: 25,
+  heightMm: 20.3,
+  lengthMm: 101.6,
+  widthMm: 76.2,
+  totalMm: 177.3,
+  driveHeightMm: 9.7,
+  holePitchMm: 12.7,
+};
 export type Assembly = {
   xMm: number;
   yMm: number;
@@ -78,7 +90,7 @@ export const baseHeight = (a: Assembly) =>
   (a.stageMm === undefined ? 0 : micrometer.heightMm);
 export function carriage(a: Assembly, travelMm = a.stageMm ?? 0) {
   const angle = a.baseRotationRad ?? 0;
-  return { x: -Math.sin(angle) * travelMm, y: Math.cos(angle) * travelMm };
+  return { x: Math.cos(angle) * travelMm, y: Math.sin(angle) * travelMm };
 }
 export const offset = (a: Assembly) =>
   a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0;
@@ -135,25 +147,37 @@ export function turnAssembly(a: Assembly, steps: number) {
   };
 }
 export function footprint(a: Assembly) {
-  const width = a.base === "direct" ? 25 : 75;
-  const depth = a.stageMm === undefined ? bases[a.base].width : 110;
+  const width =
+    a.stageMm !== undefined
+      ? micrometer.totalMm + 2 * micrometer.limitMm
+      : a.base === "direct"
+        ? 25
+        : 75;
+  const depth =
+    a.stageMm === undefined ? bases[a.base].width : micrometer.widthMm;
   return Math.abs(Math.sin(a.baseRotationRad ?? 0)) > 0.5
     ? { width: depth, depth: width }
     : { width, depth };
 }
 // Reserve the barrel at full extension and the carriage at both travel limits.
 export const footprintOffset = (a: Assembly) =>
-  carriage(a, a.stageMm === undefined ? 0 : -25);
+  carriage(
+    a,
+    a.stageMm === undefined
+      ? 0
+      : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
+  );
 export function snap(a: Assembly, xMm: number, yMm: number) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
   function axis(n: number, length: number, size: number, offset: number) {
-    const pitch = table.pitch,
-      first = (Math.ceil(size / (pitch * 2) - 0.5) + 0.5) * pitch;
+    const pitch = table.pitch;
+    const first = (edge: number) =>
+      (Math.ceil(edge / pitch - 0.5 - 1e-9) + 0.5) * pitch;
     return clamp(
       Math.round((n - pitch / 2) / pitch) * pitch + pitch / 2,
-      first - Math.round(offset),
-      length - first - Math.round(offset),
+      first(size / 2 - offset),
+      length - first(size / 2 + offset),
     );
   }
   return {
@@ -183,6 +207,9 @@ export function michelson(): Assembly[] {
     {
       ...support,
       role: "A",
+      post: 30,
+      postHolder: 40,
+      stageMm: 0,
       xMm: 437.5,
       yMm: 187.5,
       rotationRad: -Math.PI / 2,
@@ -190,10 +217,6 @@ export function michelson(): Assembly[] {
     {
       ...support,
       role: "B",
-      base: "BA2/M",
-      post: 30,
-      postHolder: 30,
-      stageMm: 0,
       xMm: 287.5,
       yMm: 387.5,
     },
