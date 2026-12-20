@@ -33,6 +33,11 @@ function readings(items) {
   const source = items.find((a) => a.optic === "Source");
   return detectorScans(traceFree(source, items), items).scans;
 }
+function matureRoot() {
+  const items = confocal();
+  Object.assign(items[4], { specimen: "mature", chlorophyll: true });
+  return items;
+}
 
 test("the source, excitation filter, dichroic and label have independent spectra", () => {
   const items = confocal();
@@ -61,10 +66,41 @@ test("the confocal example starts with one detector and one return path", () => 
   assert(scans[0].signal > 0);
 });
 
+test("adding a detector preserves the specimen, stage and first scan", () => {
+  for (const settings of [
+    {},
+    {
+      specimen: "root",
+      stageYUm: 5,
+      stageZUm: 42,
+      focusUm: 2,
+      scanWidthUm: 100,
+    },
+    { specimen: "mature", chlorophyll: false },
+    { specimen: "beads" },
+    { specimen: "points" },
+  ]) {
+    const items = confocal();
+    Object.assign(items[4], settings);
+    const slide = { ...items[4] };
+    const [before] = readings(items);
+    const dual = secondChannel(items);
+    assert.deepEqual(dual[4], slide);
+    const [first, second] = readings(dual);
+    assert.equal(first.span, before.span);
+    assert(Math.abs(first.signal - before.signal) < 1e-6);
+    assert.equal(first.image.length, before.image.length);
+    assert(first.image.every((v, i) => Math.abs(v - before.image[i]) < 1e-6));
+    assert.equal(second.signal, 0);
+    if ((settings.specimen ?? "root") === "root")
+      assert.match(second.status, /Negligible chlorophyll/);
+  }
+});
+
 test("the second channel routes two wavelengths to separate detectors for every filter set", () => {
-  const base = confocal();
+  const base = matureRoot();
   const dual = secondChannel(base);
-  assert.deepEqual(base, confocal());
+  assert.deepEqual(base, matureRoot());
   assert.equal(secondChannel(dual), undefined);
   for (const a of dual) {
     assert(fitsTable(a) && travel(a).fits);
@@ -86,7 +122,7 @@ test("the second channel routes two wavelengths to separate detectors for every 
 });
 
 test("chlorophyll, the red filter, pinhole and detector can change independently", () => {
-  const items = secondChannel(confocal());
+  const items = secondChannel(matureRoot());
   const slide = items.find((a) => a.optic === "Slide");
   const filter = items.findLast((a) => a.optic === "Emission");
   const hole = items.findLast((a) => a.optic === "Pinhole");
@@ -252,7 +288,7 @@ test("a positive lens focuses and collects in either orientation at its actual w
 });
 
 test("the collection lens cannot stand in for the tube lens and the pinhole still sections the sample", () => {
-  const items = confocal();
+  const items = matureRoot();
   items[3] = focusingChoices(items[3]).find((a) => a.optic === "Generic");
   assert.equal(nextPart("Confocal image", items, 105), undefined);
   const shifted = items.slice();
@@ -310,7 +346,7 @@ test("refocusing respects the stage and pinhole travel limits", () => {
 });
 
 test("the 50× pupil limits the excitation cone and a narrower beam clears it", () => {
-  const items = confocal();
+  const items = matureRoot();
   items[3].optic = "MY50X-805";
   const beam = traceFree(items[0], items);
   const emission = fluorescence(beam, items);
@@ -436,13 +472,6 @@ test("switching samples replaces cached slices and limits chlorophyll to mature 
     fluorescence(traceFree(items[0], items), items, true),
     undefined,
   );
-  const dual = secondChannel(items);
-  assert.equal(dual[4].specimen, "mature");
-  assert(readings(dual)[1].signal > 0);
-  dual[4].specimen = "root";
-  const [, red] = readings(dual);
-  assert.equal(red.signal, 0);
-  assert.match(red.status, /Negligible chlorophyll/);
   slide.specimen = "root";
   assert.equal(
     fluorescence(traceFree(items[0], items), items, true),

@@ -196,6 +196,7 @@ test("the confocal project preserves a second channel and a removed pinhole", ()
 
 test("legacy greened roots reopen as mature sections and keep their detector path", () => {
   const assemblies = secondChannel(confocal());
+  Object.assign(assemblies[4], { specimen: "mature", chlorophyll: true });
   const file = serializeProject({ assemblies, beamHeightMm: 105 });
   const old = JSON.parse(file);
   old.assemblies.find((a) => a.optic === "Slide").specimen = "root";

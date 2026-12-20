@@ -1215,7 +1215,7 @@ button("addChannel").onclick = () => {
   }
   addMenu(`<p>viopta will move the emission filter behind its lens and put a channel splitter in its place.</p>
   <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole.</p>
-  <p>This selects a mature, light-exposed Arabidopsis root. The first channel shows labeled cell outlines. The new channel shows chlorophyll in the central vascular tissue.</p>
+  <p>Your sample and stage settings stay the same. The new channel stays dark at the root tip. To see chlorophyll, choose <strong>Mature Arabidopsis root</strong> on the XYZ stage.</p>
   <button class="primary" id="confirmChannel">Add ${chlorophyllNm} nm channel</button>`);
   button("confirmChannel").onclick = () => {
     selected = next.findIndex((a) => a.optic === "Slide");

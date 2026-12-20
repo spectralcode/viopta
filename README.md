@@ -115,9 +115,9 @@ Try **Point targets** to compare resolution. The 50× objective clips the defaul
 
 The confocal example opens with one photodetector and one 520 nm scan. **Reset demo** restores this single channel. To build a second path yourself, use **Add** to place a **Channel splitter**, **Generic lens**, **Emission filter**, **Pinhole** and **Photodetector**. You can also add a preassembled channel with the following steps.
 
-1. Choose **Add second channel**, then **Add 680 nm channel**. This switches the sample to **Mature Arabidopsis root** with **Chlorophyll autofluorescence** enabled. Undo restores the previous layout and sample.
+1. Choose **Add second channel**, then **Add 680 nm channel**. The sample, stage position and scan width stay the same. With the default slide, the first detector still shows the root tip. The second stays dark because the model treats chlorophyll at the tip as negligible.
 2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable.
-3. Click the images to enlarge them or select a detector reading to locate its hardware. Under **XYZ stage**, turn chlorophyll off to compare the scans. Try changing the second filter's lower edge to 690 nm. Only its 680 nm signal should disappear.
+3. To see both channels, select **Mature Arabidopsis root** on the **XYZ stage** and enable **Chlorophyll autofluorescence**. Click the images to enlarge them or select a detector reading to locate its hardware. Try changing the second filter's lower edge to 690 nm. Only its 680 nm signal should disappear.
 
 ### Reading the Arabidopsis scans
 
