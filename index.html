@@ -213,6 +213,25 @@
           <button class="link" id="addChannel">Add second channel</button>
           <button class="link" id="resetMicroscope">Reset demo</button>
         </details>
+        <section id="livePlot" class="float" aria-label="Live plot" hidden>
+          <div class="plot-head">
+            <div
+              id="plotGrip"
+              tabindex="0"
+              data-icon="pan"
+              title="Drag or use the arrow keys to move the plot"
+            >
+              Live plot
+            </div>
+            <button
+              id="closePlot"
+              data-icon="close"
+              aria-label="Close live plot"
+              title="Turn off all plots"
+            ></button>
+          </div>
+          <div id="traces"></div>
+        </section>
         <div id="popup" class="float" hidden></div>
         <p id="message" role="status" hidden></p>
         <div id="navigation" class="float">

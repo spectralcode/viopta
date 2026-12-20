@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
 import { collectedPower, formatPower, zoomDetector } from "../src/detector.ts";
+import { plotLine } from "../src/plot.ts";
 import thumbnails from "../src/thumbnails.json" with { type: "json" };
 import {
   bases,
@@ -227,6 +228,32 @@ function picture(result, size = 128, area) {
   pattern(result, image, size, area);
   return image;
 }
+test("the live plot holds readings until they change and drops expired peaks", () => {
+  const points = [
+    { time: 0, value: 5 },
+    { time: 6000, value: 2 },
+    { time: 11000, value: 0 },
+  ];
+  const first = plotLine(points, 12000);
+  assert.ok(first.scale >= 5);
+  assert.match(first.path, /^M0\.00 .*H80\.00V.*H180\.00V60\.00H200$/);
+  const next = plotLine(points, 16000);
+  assert.equal(points.length, 2);
+  assert.ok(next.scale >= 2 && next.scale < 5);
+  assert.match(next.path, /^M0\.00 .*H100\.00V60\.00H200$/);
+  const dark = plotLine(points, 25000);
+  assert.equal(points.length, 1);
+  assert.equal(dark.path, "M0.00 60.00H200");
+  assert.ok(dark.scale > 0);
+});
+
+test("the live plot leaves time before the first reading blank", () => {
+  const points = [{ time: 5000, value: 0.0007 }];
+  const result = plotLine(points, 6000);
+  assert.match(result.path, /^M180\.00 /);
+  assert.ok(result.scale < 0.001);
+});
+
 test("the photodetector integrates the front aperture even when the beam center misses", () => {
   const source = {
     ...standardAssembly("direct", "Source"),

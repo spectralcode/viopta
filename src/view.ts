@@ -22,8 +22,10 @@ import {
   createDetector,
   expose,
   formatPower,
+  formatSignal,
 } from "./detector";
 import { scan } from "./oct";
+import { createPlot } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
 export const byId = (id: string) => document.getElementById(id)!;
@@ -213,7 +215,8 @@ paths.onclick = () => {
   draw();
 };
 const meterList = byId("meterList");
-function buildMeters() {
+const plot = createPlot(byId("livePlot"), meterList);
+function buildMeters(previous: Assembly[]) {
   let number = 0;
   meterList.innerHTML = items
     .map((a, i) => {
@@ -224,21 +227,30 @@ function buildMeters() {
             ? a.role
             : "";
       return name
-        ? `<button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>`
+        ? `<div><button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>
+          <label title="Plot ${name} over time"><input type="checkbox" data-plot="${i}" value="${name}" aria-label="Plot ${name} over time">Plot</label></div>`
         : "";
     })
     .join("");
   byId("meters").hidden = !meterList.childElementCount;
+  plot.bind(previous, items);
 }
 function reading(
   sensor: Assembly,
-  value: string,
+  value: number,
   detail: string,
   fraction?: number,
 ) {
-  const row = byId("meter" + items.indexOf(sensor)) as HTMLButtonElement;
+  const index = items.indexOf(sensor);
+  const row = byId("meter" + index) as HTMLButtonElement;
+  const relative = fraction === undefined;
+  plot.record(index, value, relative);
   row.disabled = canvas.classList.contains("placing");
-  row.querySelector("output")!.textContent = value;
+  row.querySelector("output")!.textContent = relative
+    ? formatSignal(value)
+    : sensor.role?.startsWith("Detector")
+      ? value.toFixed(3) + " mW"
+      : formatPower(value);
   row.querySelector("small")!.textContent = detail;
   if (fraction === undefined) row.style.removeProperty("--level");
   else row.style.setProperty("--level", Math.min(100, 100 * fraction) + "%");
@@ -277,8 +289,6 @@ function simulate() {
     }
     const sample = items.find((a) => a.optic === "Slide");
     const sensors = items.filter((a) => a.optic === "Photodiode");
-    const signal = (n: number) =>
-      n > 0 && n < 0.001 ? n.toExponential(2) : n.toFixed(3);
     sensors.forEach((sensor, i) => {
       const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
         sensor,
@@ -288,7 +298,7 @@ function simulate() {
         const fraction = powerMw / sourceMw;
         reading(
           sensor,
-          formatPower(powerMw),
+          powerMw,
           `${wavelengths.join(" + ")} nm${swept ? " center" : ""} · ${Number((fraction * 100).toPrecision(3))}% of source`,
           fraction,
         );
@@ -299,15 +309,11 @@ function simulate() {
           : r.signal
             ? "Combined"
             : "No signal";
-        reading(
-          sensor,
-          signal(r.signal),
-          line + " · Relative signal at center",
-        );
+        reading(sensor, r.signal, line + " · Relative signal at center");
       } else {
         reading(
           sensor,
-          "0 mW",
+          0,
           !sources.length
             ? "Add a light source"
             : direct.some((beam) => output(beam.light))
@@ -332,12 +338,12 @@ function simulate() {
         : results[0].status;
       byId("microSignal").textContent = multiple
         ? "Relative signal at center"
-        : "Relative signal at center · " + signal(results[0].signal);
+        : "Relative signal at center · " + formatSignal(results[0].signal);
       byId("microDetail").innerHTML = multiple
         ? sensors
             .map((a, i) => {
               const r = results[i] ?? results[0];
-              return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${signal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
+              return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${formatSignal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
             })
             .join("")
         : results[0].detail;
@@ -382,7 +388,7 @@ function simulate() {
       if (!i)
         reading(
           items.find((a) => a.role === "Screen")!,
-          formatPower(power),
+          power,
           light.wavelengthNm + " nm · Full screen estimate",
           power / (output(light) || 1),
         );
@@ -442,7 +448,7 @@ function showScan() {
     const power = sensor.role === "Detector +" ? plusMw : minusMw;
     reading(
       sensor,
-      power.toFixed(3) + " mW",
+      power,
       light.wavelengthNm + " nm · Sweep center",
       power / (output(light) || 1),
     );
@@ -782,8 +788,9 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
     scene.add(model.root);
     return model;
   });
+  const previous = items;
   items = [...list];
-  buildMeters();
+  buildMeters(previous);
   select(index, rotationTarget);
 }
 export function select(

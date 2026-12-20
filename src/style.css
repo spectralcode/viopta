@@ -732,6 +732,23 @@ aside {
 #meters summary {
   padding: 4px 8px;
 }
+#meterList > div {
+  position: relative;
+}
+#meterList label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 4px;
+  font-size: 12px;
+}
+#meterList input {
+  margin: 0;
+}
 #meterList button {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -760,10 +777,95 @@ aside {
 }
 #meterList small {
   grid-column: 1/-1;
+  padding-right: 52px;
   white-space: normal;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
+}
+#livePlot {
+  position: absolute;
+  z-index: 2;
+  top: 96px;
+  left: max(8px, 100% - 344px);
+  width: min(320px, 100% - 16px);
+  max-height: calc(100% - 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.plot-head,
+#plotGrip,
+.plot-title,
+.time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.plot-head {
+  padding-right: 4px;
+  border-bottom: 1px solid var(--line);
+}
+#plotGrip {
+  flex: 1;
+  justify-content: start;
+  gap: 8px;
+  padding: 12px;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  outline-offset: -2px;
+}
+#plotGrip:active {
+  cursor: grabbing;
+}
+#traces {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 16px 12px 12px;
+}
+.plot-title {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.plot-title strong {
+  color: var(--link);
+  font-size: 16px;
+}
+.plot-grid {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  grid-template-rows: 1fr 1fr auto;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  text-align: right;
+  color: var(--muted);
+}
+.plot-grid svg {
+  grid-area: 1/2/3/3;
+  width: 100%;
+  height: 72px;
+  overflow: visible;
+  fill: var(--link);
+}
+.plot-grid path {
+  fill: none;
+  stroke: var(--line);
+}
+.plot-grid .trace {
+  stroke: var(--link);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.plot-grid .zero {
+  align-self: end;
+}
+.time {
+  grid-column: 2;
 }
 #controls {
   flex: 1;
@@ -1223,6 +1325,14 @@ dialog::backdrop {
   #meters {
     padding: 4px 12px;
     max-height: 42%;
+  }
+  #livePlot {
+    top: 60px;
+    left: max(8px, 100% - 292px);
+    width: min(280px, 100% - 16px);
+  }
+  .plot-grid svg {
+    height: 48px;
   }
   #meterList {
     display: grid;

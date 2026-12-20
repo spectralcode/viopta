@@ -80,6 +80,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Screen | `screen` | Surface that shows where light lands. |
 | Detector | `detector` | Measures a signal from incident light. |
 | Detector readings | `meters` | Live optical power or relative fluorescence for each sensor in the sidebar. |
+| Live plot | `livePlot` | Movable panel showing the last 10 seconds of the selected detector readings. |
 | Detector width | `spanMm` | Width of the screen area visible in the Michelson detector panel. |
 | Balanced detector | `signal` | The difference between the two detector channels, PD+ minus PD−. |
 | Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |

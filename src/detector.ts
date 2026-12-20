@@ -41,6 +41,8 @@ export function formatPower(mw: number) {
     ["mW", "µW", "nW", "pW"][scale]
   );
 }
+export const formatSignal = (n: number) =>
+  n > 0 && n < 0.1 ? n.toPrecision(3) : n.toFixed(3);
 
 // Keep the same point on the screen under the cursor or the midpoint of a pinch.
 export function zoomDetector(

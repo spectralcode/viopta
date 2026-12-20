@@ -33,6 +33,10 @@ Use the moon button to switch between light and dark themes. viota follows your 
 
 Choose **Add → Photodetector** and place it on a beam. **Detector readings** stays above the inspector while you adjust the source or move other optics. Click a reading to select its sensor. Click the heading to collapse the panel.
 
+Check **Plot** beside a reading to follow the last 10 seconds over the table. Drag the **Live plot** title bar or focus it and use the arrow keys to move it. Each trace scales independently. Uncheck **Plot** to clear one trace or close the panel to clear them all.
+
+The horizontal axis shows elapsed time while you work. A steady beam gives a flat line. For OCT, the live plot tracks power at the sweep center. Use the balanced detector display to see the signal within a sweep.
+
 - A photodetector measures optical power through its 4 mm front aperture. The bar shows the fraction of source power collected. Try increasing **Beam diameter** to 6 mm or shifting the detector across the beam. Independent sources add in power. Swept sources use the center wavelength.
 - A confocal channel shows relative fluorescence at the center of the scan. **Display gain** only changes the image. When a direct beam hits the same sensor, the sidebar shows its optical power and the scan panel keeps the fluorescence reading separate.
 - The Michelson screen estimates power across the full screen, independent of zoom. The OCT heads show separate powers at the sweep center. The balanced display plots their difference over the sweep.
