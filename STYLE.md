@@ -1,0 +1,64 @@
+# viota style guide
+
+Choose the shortest clear solution that preserves correctness. Apply this guide to the interface, code, tests, examples and documentation.
+
+## Code
+
+- Start with a function and plain data. Add a layer or dependency only when it removes more complexity than it adds.
+- Keep each fact in one place. Derive the view, parts list and simulation inputs from the project. Keep rendering preferences outside it.
+- Put dimensions and part differences in catalog data. Share behavior across manufacturers.
+- Use strict TypeScript, named exports and the default Prettier format. Use `camelCase` for values and functions, `PascalCase` for types and `kebab-case` for source files.
+- Name actions with verbs such as `placeAssembly` and `replacePart`. Use the glossary for nouns. Spell out names unless a standard symbol is clearer.
+- Keep formulas readable. Comment on physical assumptions, units or surprising decisions. Test a known result and the boundary that could break it.
+
+## Interface
+
+- Keep the table in view. Show the common action first and details on selection. Prefer one control for one decision.
+- Use native controls, one system font, a 4 px spacing scale and one accent for selection. Give optical paths and warnings distinct marks and text.
+- Write **viota** in lowercase. Use US English, sentence case and short verb labels such as **Add mirror**, **Replace part** and **Save image**.
+- Explain the problem and give a next step. “The post is 5 mm too short. Choose a longer post.”
+- Keep the rendering control visible. **Realistic** and **Fast** change appearance only. Keep the same tools, controls and results.
+
+## Glossary
+
+Use these terms in labels, project files and code. Add a term here when introducing a new concept. Keep manufacturer part numbers exactly as published.
+
+| Term | Code | Meaning |
+| --- | --- | --- |
+| Project | `project` | Experiment, including its layout and optical settings. |
+| Layout | `layout` | Positions, orientations and connections of parts on the table. |
+| Table | `table` | Mounting surface. A breadboard is one type of table. |
+| Catalog | `catalog` | Available parts and assemblies. |
+| Part | `part` | One item, such as a mirror, post or screw. |
+| Assembly | `assembly` | Connected parts that move together and can be edited individually. |
+| Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
+| Mount | `mount` | Holds an optic. A mirror mount may also adjust its tilt. |
+| Post | `post` | Supports a mount and sets its height. |
+| Post holder | `postHolder` | Grips the post at the chosen height and rotation. |
+| Base | `base` | Attaches the assembly to the table. |
+| Fit | `fit` | Whether the assembly can be attached without a collision. |
+| Alignment | `alignment` | How closely the optic or beam matches its target position and direction. |
+| Clearance | `clearanceMm` | Free distance between surfaces. |
+| Source | `source` | Emits a beam. |
+| Beam | `beam` | Light traveling through the experiment. |
+| Ray | `ray` | One calculated path used to model light propagation. |
+| Beam splitter | `beamSplitter` | Optic that divides an incoming beam or combines returning beams. |
+| Screen | `screen` | Surface that shows where light lands. |
+| Detector | `detector` | Measures a signal from incident light. |
+| Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |
+| Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
+| Center height | `heightMm` | Actual height of the optical center above the table. For a bare post, show **Post height** to its top. |
+| Optical path length | `opticalPathLengthMm` | Sum of each segment's length times its refractive index. Specify one-way or round trip. |
+| Rendering mode | `renderingMode` | Local display preference, `realistic` or `fast`. |
+
+## Units
+
+Use millimeters for geometry, radians for calculations and nanometers for wavelength. Include units on quantities such as `beamHeightMm`, `tiltRad` and `wavelengthNm`. Convert at the boundary. Show **75 mm**, **45°** and **532 nm**. Round only for display.
+
+## Commits
+
+Keep one change per commit, including its tests and documentation. Use `type: short imperative summary` in lowercase, preserving product names and part numbers. Omit the final period. Use `feat` for features, `fix` for bugs, `refactor` for internal changes, `test` for tests, `docs` for documentation and `chore` for tooling. Add a body only when the reason or a compatibility change needs explanation.
+
+- `feat: match new mirrors to the beam height`
+- `fix: preserve center height when replacing a post`
+- `docs: explain the PH50/M travel limits`
