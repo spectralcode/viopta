@@ -641,7 +641,7 @@ export function setMode(realistic: boolean) {
   surface.screw.visible = lost;
   scene.add(surface.root);
   resize();
-  sync(items, selected);
+  sync(items, selected, true);
 }
 
 function resize() {
@@ -672,18 +672,25 @@ function resize() {
 }
 new ResizeObserver(resize).observe(canvas);
 
-export function sync(list: Assembly[], index: number) {
+export function sync(list: Assembly[], index: number, rebuild = false) {
   dirty = true;
-  highlighted = "";
+  highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
     rotationTarget = "";
-  items = [...list];
-  for (const { root } of models) {
+  // Starting or canceling placement changes only the last model.
+  const keep = (i: number) => !rebuild && list[i] === items[i];
+  models.forEach(({ root }, i) => {
+    if (keep(i)) return;
     scene.remove(root);
     dispose(root);
-  }
-  models = list.map((a) => makeAssembly(a, real));
-  for (const { root } of models) scene.add(root);
+  });
+  models = list.map((a, i) => {
+    if (keep(i)) return models[i];
+    const model = makeAssembly(a, real);
+    scene.add(model.root);
+    return model;
+  });
+  items = [...list];
   select(index, rotationTarget);
 }
 export function select(

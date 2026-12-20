@@ -115,6 +115,7 @@ Use environmental reflections first. They approximate the room. A mirror needs a
 - **Appearance** — Compare a fixed close-up of the first assembly with a reference photo at a similar angle. Check steel highlights, black mount detail, glass edges and contact shadows. In a full-table view check silhouettes, holes and beam readability.
 - **Consistency** — Toggle modes with a mirror selected. Compare camera, selection, part positions, occupied holes, clearances, beam hits and path lengths. The project file and undo history must stay unchanged.
 - **Speed** — Test both modes on the same integrated GPU at 1920 × 1080 with 50 mounted optics and live paths. Record the device and browser. Aim for at least 30 frames/s during a drag in Fast and a path update within 100 ms. Verify a fresh Fast load skips detailed assets and an idle view stops drawing.
+- **Add** — In each mode, open the confocal example on a fresh page. The first click on **Add** should show searchable previews without a WebGL draw. Start placing a post assembly and click **Add** again. Verify that only the pending assembly disappears and the original scan returns.
 
 ## 6. Files and release
 
