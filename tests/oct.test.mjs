@@ -9,13 +9,145 @@ import {
   travel,
   turnAssembly,
 } from "../src/catalog.ts";
-import { oct } from "../src/builder.ts";
+import { leafOct, oct, nextPart, placement } from "../src/builder.ts";
+import { traceBranches } from "../src/interference.ts";
+import { parseProject, serializeProject } from "../src/project.ts";
+import { glassIndex } from "../src/source.ts";
+import { plotLine } from "../src/plot.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
-import { scan } from "../src/oct.ts";
+import { scan, receiverChannels, balanced } from "../src/oct.ts";
 
 function near(actual, expected, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`);
 }
+
+function readLeaf(items) {
+  const source = items.find((a) => a.optic === "Source");
+  const beams = traceBranches(source, items);
+  const { plus, minus } = receiverChannels(items, beams, source);
+  return { beams, plus, minus, ...balanced(plus, minus) };
+}
+
+test("six steering mirrors deliver both leaf OCT outputs to one balanced receiver", () => {
+  const items = leafOct();
+  const file = serializeProject({
+    example: "Leaf OCT",
+    assemblies: items,
+    beamHeightMm: 105,
+  });
+  const { assemblies } = parseProject(file);
+  assert.equal(assemblies.filter((a) => a.centered).length, 6);
+  const { beams, plus, minus, plusPathMm, minusPathMm, maxBeatMhz } =
+    readLeaf(assemblies);
+  assert.equal(plus.detector, minus.detector);
+  near(plus.screen.distanceTo(minus.screen), 50.8);
+  near(plusPathMm, 357.6 + 12.7 * (glassIndex(850) - 1));
+  near(minusPathMm, plusPathMm, 0.00001);
+  assert.ok(maxBeatMhz < 1);
+  for (const { a, b, count, screen } of [plus, minus]) {
+    assert.equal(count, 2);
+    for (const path of [a, b]) {
+      near(path.spot.distanceTo(screen), 0);
+      assert.equal(path.clipped, 0);
+    }
+    assert.equal(a.lensCount, 2);
+    near(a.opticalLength - b.opticalLength, 0.24);
+    near(b.weight, 10 ** -2.4 / 4);
+  }
+  assert.equal(beams.filter((b) => b.stop === "Optical isolator").length, 1);
+  for (const a of items) {
+    const { root } = makeAssembly(a, false);
+    const screws = root.getObjectByName("screws");
+    if (screws)
+      assert.ok(
+        screws.children.every((s) => s.visible),
+        a.role ?? a.optic,
+      );
+    dispose(root);
+  }
+});
+
+test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter", () => {
+  const items = leafOct();
+  const initial = readLeaf(items);
+  near(initial.peakMm, 0.12, 0.001);
+  const at = (result, z) => result.profile[Math.round(z / result.binMm)];
+  for (const z of [0.146, 0.225, 0.37]) assert.ok(at(initial, z) > 0.002);
+  const stage = items.findIndex((a) => a.role === "Reference 1");
+  const moved = readLeaf(
+    replaceAssembly(items, stage, {
+      ...items[stage],
+      stageMm: items[stage].stageMm + 0.05,
+    }),
+  );
+  near(moved.peakMm, 0.07, 0.001);
+  assert.ok(at(moved, 0.32) > 0.002);
+  const nd = items.find((a) => a.optic === "ND");
+  nd.opticalDensity = 3.4;
+  const dim = readLeaf(items);
+  near(dim.plus.b.weight / initial.plus.b.weight, 0.1);
+  near(at(dim, 0.12) / at(initial, 0.12), Math.sqrt(0.1), 0.0001);
+  const sample = items.find((a) => a.role === "Sample");
+  sample.leaf = false;
+  assert.ok(at(readLeaf(items), 0.37) < 1e-6);
+  sample.reflectivity = 0;
+  const dark = readLeaf(items);
+  near(dark.plusMw, dark.minusMw);
+  assert.equal(dark.peakMm, null);
+});
+
+test("moving the shared detector and removing one steering mirror change physical hits", () => {
+  const items = leafOct();
+  const { plus, minus } = readLeaf(items);
+  const last = plus.a.route.at(-2);
+  last.yawRad = 0.005;
+  const tilted = readLeaf(items);
+  assert.ok(tilted.plus.a.spot.distanceTo(plus.screen) > 0.8);
+  near(tilted.minus.a.spot.distanceTo(minus.screen), 0);
+  const removed = readLeaf(items.filter((a) => a !== last));
+  assert.equal(removed.plusMw, 0);
+  assert.ok(removed.minusMw > 0);
+  plus.detector.yMm += 5;
+  const shifted = readLeaf(items);
+  assert.ok(shifted.plusMw + shifted.minusMw < 1e-7);
+});
+
+test("starting with a balanced receiver guides a complete editable leaf setup", () => {
+  const items = [leafOct().find((a) => a.role === "Balanced detector")];
+  for (let i = 0; i < 20; i++) {
+    const next = nextPart("OCT signal", items, 105);
+    if (!next) break;
+    items.push(...placement(next));
+  }
+  assert.equal(items.length, leafOct().length);
+  const { assemblies } = parseProject(
+    serializeProject({ beamHeightMm: 105, assemblies: items }),
+  );
+  near(readLeaf(assemblies).peakMm, 0.12, 0.001);
+});
+
+test("the balanced live plot spans both signs and centers zero", () => {
+  const points = [
+    { time: 0, value: -2 },
+    { time: 1, value: 1 },
+    { time: 2, value: 0 },
+  ];
+  const { path, scale, end } = plotLine(points, 2, true);
+  near(scale, 2.2);
+  assert.match(path, / 57\.27H.*V16\.36/);
+  assert.equal(end, "30.00");
+});
+
+test("receiver bandwidth attenuates fast sweeps and the cube delay shifts the echo", () => {
+  const rig = leafOct();
+  const slow = readLeaf(rig);
+  rig[0].light.sweepRateKhz = 200;
+  const fast = readLeaf(rig);
+  assert.ok(fast.maxBeatMhz > 1);
+  assert.ok(Math.max(...fast.profile) < 0.6 * Math.max(...slow.profile));
+  rig.find((a) => a.role === "Beam splitter").glassCube = false;
+  near(readLeaf(rig).pathDifferenceMm, 0.24 - 25.4 * (glassIndex(850) - 1));
+});
 
 test("two right-angle folds bring both arms to each balanced detector head", () => {
   const rig = oct();

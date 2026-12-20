@@ -6,7 +6,11 @@ import {
   baseSlot,
   cageScrew,
   carriage,
-  detectorHead,
+  receiverFor,
+  balancedReceiver,
+  centeredMirror,
+  ndThicknessMm,
+  cubeWidthMm,
   diodeRadiusMm,
   screenWidthMm,
   lensData,
@@ -603,7 +607,7 @@ export function makeAssembly(
   else if (a.role === "Screen") addScreen();
   else if (a.role === "Beam splitter" || a.role === "Recombiner") addSplitter();
   else if (opticType(a.optic) === "Mirror") addMirror();
-  else if (isMicroscopy(a)) addMicroscopy();
+  else if (isMicroscopy(a) || opticType(a.optic) === "Filter") addMicroscopy();
   else if (a.optic) addLens();
 
   function addBase() {
@@ -923,20 +927,94 @@ export function makeAssembly(
       mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x = -Math.PI / 2;
       mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
         -Math.PI / 2;
+      if (a.leaf) return addLeaf();
       mesh(
         optic,
         new T.CircleGeometry(port, 80),
         finish(0x74b5b7, 0.42, 0.24, real),
       ).rotation.x = Math.PI / 2;
+    } else if (a.role === "Balanced detector") {
+      const {
+        widthMm: w,
+        heightMm: h,
+        frontMm,
+        diskYMm,
+        depthMm,
+        spacingMm,
+        collarRadiusMm,
+        radiusMm,
+        id,
+      } = balancedReceiver;
+      const front = diskYMm + frontMm;
+      face(
+        plate(rounded(-w / 2, -h / 2, w, h, 2), depthMm, edge),
+        anodized,
+        0,
+        front + depthMm,
+        0,
+        optic,
+      );
+      for (const x of [-spacingMm / 2, spacingMm / 2]) {
+        face(
+          ring(collarRadiusMm, radiusMm, frontMm, real),
+          black,
+          x,
+          front,
+          0,
+          optic,
+        );
+        face(ring(7, radiusMm, 1), steel, x, diskYMm + 0.9, 0, optic);
+        face(
+          new T.CircleGeometry(radiusMm, 64),
+          finish(0x243065, 0.5, 0.14, real),
+          x,
+          diskYMm,
+          0,
+          optic,
+        );
+        if (real) {
+          marking(
+            optic,
+            x > 0 ? "+" : "−",
+            9,
+            Math.sign(x) * 9,
+            front - 0.05,
+            0,
+          );
+          for (const z of [-14.5, 14.5])
+            face(
+              ring(1.7, 0.9, 1),
+              steel,
+              Math.sign(x) * (w / 2 - 4),
+              front + 0.3,
+              z,
+              optic,
+            );
+        }
+      }
+      // Two monitor outputs and a differential RF output share one enclosure.
+      for (const x of [-spacingMm / 2, 0, spacingMm / 2]) {
+        mesh(optic, ring(6, 1, 2), black, x, 3, h / 2);
+        mesh(optic, ring(4.8, 3.8, 10), steel, x, 3, h / 2 + 1);
+        mesh(
+          optic,
+          ring(3.8, 1, 6),
+          finish(0xe5dfcf, 0, 0.6, real),
+          x,
+          3,
+          h / 2 + 1,
+        );
+        mesh(optic, ring(1, 0.5, 8), brass, x, 3, h / 2 + 1);
+      }
+      if (real) marking(optic, id, 23, 0, -6, h / 2 + 0.05, "top");
     } else {
-      // A matched pair of free-space heads feeds one differential receiver.
       const {
         widthMm: w,
         heightMm: h,
         depthMm,
         frontMm,
         collarRadiusMm,
-      } = detectorHead;
+      } = receiverFor(a);
       mesh(
         mount,
         plate(rounded(-w / 2, -h / 2, w, h, 3), depthMm, edge),
@@ -967,6 +1045,29 @@ export function makeAssembly(
     }
   }
 
+  function addLeaf() {
+    const blade = new T.Shape();
+    blade.moveTo(0, -16);
+    blade.bezierCurveTo(-17, -11, -16, 5, 0, 21);
+    blade.bezierCurveTo(16, 5, 17, -11, 0, -16);
+    face(
+      plate(blade, 0.18, 0),
+      finish(0x4b822f, 0, 0.78, real),
+      0,
+      0.18,
+      0,
+      optic,
+    );
+    const vein = finish(0x90ad4a, 0, 0.75, real);
+    mesh(optic, ring(0.35, 0, 36), vein, 0, 0.21, -19);
+    for (const side of [-1, 1])
+      for (let z = -11; z < 11; z += 4) {
+        const length = 11 - 0.045 * (z + 2) ** 2;
+        mesh(optic, ring(0.12, 0, length), vein, 0, -0.02, z).rotation.y =
+          side * 1.05;
+      }
+  }
+
   function addScreen() {
     mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
     mesh(
@@ -987,7 +1088,7 @@ export function makeAssembly(
       opacity: 0.26,
       depthWrite: false,
     });
-    mesh(optic, new T.BoxGeometry(25.4, 25.4, 25.4), cube);
+    mesh(optic, new T.BoxGeometry(cubeWidthMm, cubeWidthMm, cubeWidthMm), cube);
     mesh(
       optic,
       new T.BoxGeometry(35, 0.12, 25),
@@ -1113,8 +1214,8 @@ export function makeAssembly(
       coating.opacity = 0.24;
     }
     face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, glass);
-    // The reference mounts sit on offset plates with each face over its post.
-    if (foldMirror(a))
+    // An offset plate puts the reflecting surface over the post.
+    if (centeredMirror(a))
       mesh(
         mount,
         plate(rounded(-10, -23, 20, 31, 2), 5, edge),
@@ -1133,11 +1234,13 @@ export function makeAssembly(
     const limits = band(a);
     const glass = new T.MeshPhongMaterial({
       color:
-        a.optic === "Dichroic"
-          ? 0xcb78cb
-          : limits
-            ? spectrum((limits[0] + limits[1]) / 2).color
-            : 0x49d5a5,
+        a.optic === "ND"
+          ? 0x222533
+          : a.optic === "Dichroic"
+            ? 0xcb78cb
+            : limits
+              ? spectrum((limits[0] + limits[1]) / 2).color
+              : 0x49d5a5,
       transparent: true,
       opacity: a.optic === "Slide" ? 0.3 : 0.65,
       shininess: 100,
@@ -1145,7 +1248,13 @@ export function makeAssembly(
     if (a.optic === "Slide") return addSlide(glass);
     const foot = rounded(-7.5, -6, 15, 12, 1);
     mesh(mount, plate(foot, 12, edge), black, 0, 0, -offset(a));
-    if (isObjective(a.optic)) {
+    if (a.optic === "Isolator") {
+      face(ring(15, 4, 30), black, 0, 15, 0, optic);
+      for (const y of [-14, 17])
+        face(ring(12, 4, 3, true), anodized, 0, y, 0, optic);
+      face(ring(4, 0, 1), glass, 0, 0.5, 0, optic);
+      if (real) marking(optic, "OUT", 9, 0, -17.05, -6);
+    } else if (isObjective(a.optic)) {
       const { frontMm, lengthMm, workingDistanceMm, pupilMm, na, stripe } =
         objectives[a.optic];
       const rear = lengthMm - frontMm;
@@ -1182,7 +1291,8 @@ export function makeAssembly(
         mesh(knob, new T.BoxGeometry(0.6, 3, 0.2), dark, 0, 2.5, 29);
       }
     } else {
-      const t = a.optic === "Excitation" ? 5 : 3.5;
+      const t =
+        a.optic === "ND" ? ndThicknessMm : a.optic === "Excitation" ? 5 : 3.5;
       face(ring(16, 11.5, 9), black, 0, 4.5, 0);
       face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
       face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
@@ -1371,7 +1481,7 @@ export function makeAssembly(
       group.rotation.z =
         data.rotationRad + (data.optic === "Photodiode" ? Math.PI : 0);
       group.position.z = data.heightMm;
-      if (foldMirror(data)) group.translateY(mirrorOffsetMm);
+      if (centeredMirror(data)) group.translateY(mirrorOffsetMm);
     }
     moveSlide?.(data);
     if (data.optic === "Pinhole") {

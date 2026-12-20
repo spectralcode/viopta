@@ -5,6 +5,7 @@ export const defaultHeightMm = 105;
 export const beamHeightLimits = [1, 300] as const;
 export const maxDepthMm = 2;
 export const settingLimits = {
+  opticalDensity: [0, 4],
   pinholeUm: [1, 100],
   axialUm: [-1000, 1000],
   analyzerDeg: [-180, 180],
@@ -24,6 +25,10 @@ export const directions = [
 export type Direction = (typeof directions)[number];
 export const defaultFocalLengthMm = 100;
 export const lensMount = { radiusMm: 15.25, clearRadiusMm: 11.45 };
+export const ndThicknessMm = 2;
+export const cubeWidthMm = 25.4;
+export const opticalDensity = (a: Assembly) => a.opticalDensity ?? 2.4;
+export const ndTransmission = (a: Assembly) => 10 ** -opticalDensity(a);
 type Profile = {
   radiusMm: number;
   thicknessMm: number;
@@ -160,6 +165,20 @@ export const optics = {
   LC1715: plano(-50, -25.7, 3.5),
   LC1120: plano(-100, -51.5, 4),
   Generic: lens("Generic lens"),
+  ND: {
+    name: "Neutral density filter",
+    type: "Filter",
+    mount: "ND filter holder",
+    offset: 25.4,
+    description: "Adjustable optical density · 0–4 OD",
+  },
+  Isolator: {
+    name: "Optical isolator",
+    type: "Filter",
+    mount: "Isolator clamp",
+    offset: 25.4,
+    description: "Blocks light returning to the source",
+  },
   Excitation: microscopy(
     "Excitation filter",
     "Filter holder",
@@ -229,6 +248,10 @@ export type Assembly = {
   post: number;
   postHolder: number;
   optic?: Optic;
+  centered?: boolean;
+  opticalDensity?: number;
+  leaf?: boolean;
+  glassCube?: boolean;
   focalLengthMm?: number;
   pinholeUm?: number;
   offsetUm?: number;
@@ -252,8 +275,8 @@ export type Assembly = {
     | "Reference 2"
     | "Recombiner"
     | "Sample"
-    | "Detector +"
-    | "Detector −";
+    | "Balanced detector"
+    | DetectorPort;
   depthMm?: number;
   reflectivity?: number;
   pitchRad?: number;
@@ -263,8 +286,11 @@ export type Assembly = {
 };
 export const opticType = (id?: Optic) => id && optics[id].type;
 export const isLens = (a: Assembly) => opticType(a.optic) === "Lens";
-export const isDetector = (a: Assembly) =>
-  a.role === "Detector +" || a.role === "Detector −";
+export type DetectorPort = "Detector +" | "Detector −";
+export const isDetector = (a: Pick<Assembly, "role">) =>
+  a.role === "Balanced detector" ||
+  a.role === "Detector +" ||
+  a.role === "Detector −";
 function lensFor(a: Assembly) {
   const optic = a.optic && optics[a.optic];
   return optic?.type === "Lens" ? optic : undefined;
@@ -283,6 +309,7 @@ export const isOct = (items: Assembly[]) =>
   items.some((a) => a.role === "Recombiner");
 export const foldMirror = (a: Assembly) =>
   a.role === "Reference 1" || a.role === "Reference 2";
+export const centeredMirror = (a: Assembly) => foldMirror(a) || a.centered;
 export const adapter = { width: 75, depth: 140, height: 10, spacing: 100 };
 export const mirrorOffsetMm = 15.04;
 export const diodeRadiusMm = 2;
@@ -293,15 +320,38 @@ export const detectorHead = {
   depthMm: 23,
   frontMm: 6,
   collarRadiusMm: 13,
+  radiusMm: diodeRadiusMm,
+  spacingMm: 0,
+  diskYMm: 0,
 };
+// The two active disks share one post and enclosure. Local +Y points into it.
+export const balancedReceiver = {
+  id: "PDB210A/M",
+  widthMm: 83.8,
+  heightMm: 36.8,
+  depthMm: 23,
+  frontMm: 6,
+  collarRadiusMm: 13,
+  radiusMm: 2.5,
+  spacingMm: 50.8,
+  diskYMm: -17,
+  bandwidthMhz: 1,
+  saturationUwAt920: 33,
+  bandNm: [320, 1060],
+};
+export const receiverFor = (a: Assembly) =>
+  a.role === "Balanced detector" ? balancedReceiver : detectorHead;
 export const screenWidthMm = 25.4;
 export function title(a: Assembly) {
   if (a.optic === "Source")
     return a.light?.sweepNm ? "Swept source" : "Light source";
   if (foldMirror(a)) return "Reference mirror " + a.role!.slice(-1);
+  if (a.centered) return "Steering mirror";
+  if (a.leaf) return "Plant leaf";
   if (a.role === "Recombiner") return "Recombining splitter";
   if (a.role) return a.optic ? "Mirror " + a.role : a.role;
-  if (isMicroscopy(a)) return optics[a.optic!].name;
+  if (isMicroscopy(a) || opticType(a.optic) === "Filter")
+    return optics[a.optic!].name;
   if (a.optic) return "Mounted " + optics[a.optic].type.toLowerCase();
   if (!a.post) return "Base";
   return a.base === "direct" ? "Post with holder" : "Post assembly";
@@ -344,7 +394,7 @@ export function replaceAssembly(
 }
 export const offset = (a: Assembly) =>
   (a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0) +
-  (foldMirror(a) ? 5 : 0);
+  (centeredMirror(a) ? 5 : 0);
 export const round = (n: number) => Math.round(n * 10) / 10;
 export const validFocalLength = (n: unknown) => Number.isFinite(n) && n !== 0;
 export const clamp = (n: number, min: number, max: number) =>

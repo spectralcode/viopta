@@ -1,12 +1,18 @@
 import {
+  adapter,
+  balancedReceiver,
+  cubeWidthMm,
   defaultHeightMm,
   defaultLabel,
   defaultMirror,
   defaultObjective,
   foldMirror,
+  focalLength,
   isObjective,
   isDetector,
   isLens,
+  lensData,
+  ndThicknessMm,
   opticType,
   standardAssembly,
   title,
@@ -14,7 +20,7 @@ import {
   type Base,
   type Optic,
 } from "./catalog.ts";
-import { defaults, sweptSource } from "./source.ts";
+import { defaults, glassIndex, sweptSource } from "./source.ts";
 
 export const measurements = {
   Interferogram: {
@@ -34,11 +40,12 @@ export type Measurement = keyof typeof measurements | "Off";
 export const examples = {
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
+  "Leaf OCT": "OCT signal",
   "Confocal microscope": "Confocal image",
 } as const;
 export type Example = keyof typeof examples;
 export const exampleLayout = (name: Example) =>
-  measurements[examples[name]].build();
+  name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
   if (items.some((a) => a.role === "Screen")) return "Interferogram";
   if (items.some(isDetector)) return "OCT signal";
@@ -55,7 +62,8 @@ export const instruments = {
   "Beam splitter": "50/50 cube · Split or recombine beams",
   Screen: "25.4 mm · Spot and interferogram",
   "Swept source": `${sweptSource.wavelengthNm} nm · ${sweptSource.sweepNm} nm sweep · ${sweptSource.sweepRateKhz} kHz`,
-  Sample: "OCT reflector · Adjustable depth and reflectivity",
+  Sample: "OCT reflector or plant leaf · Adjustable depth and return",
+  "Balanced detector": `${balancedReceiver.id} · Two inputs in one housing`,
   "Detector +": "Balanced photodetector · Positive input",
   "Detector −": "Balanced photodetector · Negative input",
   "Reference 1": "Two right-angle mirrors · Shared PT1 stage",
@@ -65,9 +73,22 @@ export const instrumentName = (id: Instrument) =>
   id === "Reference 1"
     ? "Reference mirror pair"
     : id === "Sample"
-      ? "Reflective sample"
+      ? "OCT sample"
       : id;
 export const uniquePart = (a: Assembly) => foldMirror(a) || isDetector(a);
+export function instrumentUsed(
+  items: Assembly[],
+  role: Assembly["role"] | "Swept source",
+) {
+  if (role === "Swept source") return false;
+  return items.some((a) => {
+    if (a.role === role) return uniquePart(a);
+    // A common housing occupies both inputs of the balanced readout.
+    return role === "Balanced detector"
+      ? isDetector(a)
+      : a.role === "Balanced detector" && isDetector({ role });
+  });
+}
 export const alignToBeam = (a: Assembly) =>
   !foldMirror(a) &&
   a.role !== "Beam splitter" &&
@@ -178,6 +199,76 @@ export function oct(heightMm = defaultHeightMm): Assembly[] {
   ];
 }
 
+// Trace this layout as an ordinary editable table, including the output folds.
+export function leafOct(heightMm = defaultHeightMm): Assembly[] {
+  const place = layout(heightMm);
+  const quarter = Math.PI / 2;
+  const steer = (x: number, y: number, rotationRad: number) => ({
+    ...place(defaultMirror, x, y),
+    centered: true,
+    rotationRad,
+    baseRotationRad: quarter,
+  });
+  const row = (id: Optic | Instrument, x: number, y: number) => ({
+    ...place(id, x, y),
+    baseRotationRad: quarter,
+  });
+  const x = 312.5,
+    y = 212.5;
+  const inputY = y + adapter.spacing;
+  const sampleY = 437.5;
+  const lens = { ...place("LA1608", x, sampleY), rotationRad: Math.PI };
+  lens.yMm -= focalLength(lens);
+  // The sample makes two lens passes and an extra cube pass. The reference
+  // crosses one ND plate and gains twice the PT1 displacement.
+  const extraGlass =
+    2 * lensData(lens)!.thicknessMm + cubeWidthMm - ndThicknessMm;
+  const stageMm = (extraGlass * (glassIndex(sweptSource.wavelengthNm) - 1)) / 2;
+  const pair = {
+    ...place("Reference 1", x + sampleY - inputY, (y + inputY) / 2),
+    stageMm,
+  };
+
+  const receiver = {
+    ...row("Balanced detector", 37.5, 87.5),
+    rotationRad: quarter,
+  };
+  const spacing = balancedReceiver.spacingMm;
+  const upper = receiver.yMm + spacing / 2,
+    lower = receiver.yMm - spacing / 2;
+  // The diagonal saves one port spacing since run + drop − hypot(run, drop)
+  // equals the spacing. Mount positions resolve to 1 µm.
+  const run = 100;
+  const drop =
+    Math.round(1000 * (spacing + spacing ** 2 / (2 * (run - spacing)))) / 1000;
+  const angle = Math.atan2(drop, run);
+  return [
+    {
+      ...row("Swept source", 87.5, 387.5),
+      light: { ...sweptSource, powerMw: 2.5 },
+    },
+    { ...row("Isolator", 137.5, 387.5), rotationRad: quarter },
+    steer(212.5, 387.5, -quarter / 2),
+    steer(212.5, inputY, 1.5 * quarter),
+    { ...place("Beam splitter", x, inputY), glassCube: true },
+    lens,
+    {
+      ...place("Sample", x, sampleY),
+      leaf: true,
+      depthMm: 0.12,
+      reflectivity: 0.008,
+    },
+    { ...row("ND", x + 50, inputY), rotationRad: quarter },
+    ...placement(pair),
+    { ...place("Beam splitter", x, y), glassCube: true },
+    steer(137.5, y, quarter / 2),
+    steer(137.5, upper, -1.5 * quarter),
+    steer(x, lower + drop, -1.5 * quarter + angle / 2),
+    { ...steer(x - run, lower, -Math.PI + angle / 2), baseRotationRad: 0 },
+    receiver,
+  ];
+}
+
 // Keep physical heads and shared hardware, remove the demo's fixed path assignments.
 export function freeLayout(items: Assembly[]) {
   return items.map((a): Assembly => {
@@ -193,7 +284,7 @@ function kind(a: Assembly) {
   if (isObjective(a.optic)) return "Objective";
   if (a.optic === "Source") return title(a);
   const type = opticType(a.optic);
-  return type === "Microscopy" ? a.optic : type;
+  return type === "Microscopy" || type === "Filter" ? a.optic : type;
 }
 export function stepName(a: Assembly) {
   if (foldMirror(a)) return instrumentName("Reference 1");
@@ -210,7 +301,11 @@ export function nextPart(
   heightMm: number,
 ) {
   if (measurement === "Off") return;
-  const plan = measurements[measurement].build(heightMm);
+  const plan =
+    measurement === "OCT signal" &&
+    items.some((a) => a.role === "Balanced detector")
+      ? leafOct(heightMm)
+      : measurements[measurement].build(heightMm);
   const remaining = [...items];
   const order = (a: Assembly) =>
     a.optic === "Source" ? 0 : a.role === "Beam splitter" ? 1 : 2;

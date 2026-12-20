@@ -50,6 +50,12 @@
         <span>Swept-source </span>OCT
       </button>
       <button
+        id="leafOct"
+        title="Swept-source OCT with a scattering leaf, alignment mirrors and a balanced detector"
+      >
+        Leaf OCT
+      </button>
+      <button
         id="confocal"
         title="Open the confocal fluorescence microscope example"
       >
@@ -189,10 +195,15 @@
               aria-label="Balanced signal over one sweep and the reconstructed A-scan"
             ></canvas>
             <div id="power"></div>
+            <button id="editReceiver" hidden></button>
           </div>
           <div id="losses"></div>
           <button id="editSample" hidden>
-            Sample depth <span id="sampleDepth"></span>
+            <span id="sampleLabel">Sample depth</span>
+            <span id="sampleDepth"></span>
+          </button>
+          <button id="editND" hidden>
+            ND filter <span id="filterOD"></span>
           </button>
           <button id="editStage" title="Adjust the PT1 micrometer on mirror A">
             <span id="stageLabel">Mirror A · PT1</span>
@@ -386,10 +397,13 @@
       <p>
         Swept-source OCT uses two ideal 50/50 cubes. The reference mirrors fold
         the beam through two right angles. Two matched detector heads measure
-        complementary outputs. The A-scan shows absolute depth in air for a
-        single reflector, relative to equal paths. Beam geometry and spatial
-        overlap use the center wavelength. Beam path brightens weak OCT returns
-        for visibility without changing the detector readings.
+        complementary outputs. Leaf OCT uses two steering mirrors before the
+        first cube and two on each output. Match the two distances from the
+        second cube to the balanced detector. Adjust the reference ND filter and
+        move the PT1 to compare the leaf echoes with a single reflector. The
+        A-scan shows optical depth in air relative to equal paths. Beam geometry
+        and spatial overlap use the center wavelength. Beam path brightens weak
+        OCT returns for visibility without changing the detector readings.
       </p>
       <p>
         The confocal microscope simulates an Arabidopsis root, fluorescent beads

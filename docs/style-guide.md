@@ -96,6 +96,10 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Live plot | `livePlot` | Movable panel showing the last 10 seconds of the selected detector readings. |
 | Detector width | `spanMm` | Width of the screen area visible in the Michelson detector panel. |
 | Balanced detector | `signal` | The difference between the two detector channels, PD+ minus PD−. |
+| Steering mirror | `centered` | Adjustable mirror with an offset plate that places the reflecting surface over the post. |
+| Optical density | `opticalDensity` | A neutral density (ND) filter with density OD transmits a power fraction of 10 raised to −OD per pass. |
+| Collected return | `reflectivity` | Fraction of incident power coupled back into the collected mode of the OCT sample arm. |
+| Output paths | `plusPathMm`, `minusPathMm` | Optical lengths from the recombiner coating to the two receiver disks. |
 | Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |
 | A-scan | `profile` | Depth profile recovered from one sweep. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |

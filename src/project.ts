@@ -6,6 +6,7 @@ import {
   settingLimits,
   validFocalLength,
   fitsTable,
+  fixedStations,
   foldMirror,
   holders,
   labels,
@@ -25,7 +26,7 @@ import {
   exampleLayout,
   instruments,
   measurements,
-  uniquePart,
+  instrumentUsed,
   type Example,
   type Measurement,
 } from "./builder.ts";
@@ -111,6 +112,10 @@ function validAssembly(
     light,
     depthMm,
     reflectivity,
+    centered,
+    glassCube,
+    leaf,
+    opticalDensity,
     ...settings
   } = v;
   if (
@@ -138,6 +143,23 @@ function validAssembly(
       return false;
   }
   if (station && opticType(optic) !== opticType(station.optic)) return false;
+  if (
+    glassCube !== undefined &&
+    (fixed || role !== "Beam splitter" || typeof glassCube !== "boolean")
+  )
+    return false;
+  if (
+    centered !== undefined &&
+    (typeof centered !== "boolean" || opticType(optic) !== "Mirror")
+  )
+    return false;
+  if (leaf !== undefined && (typeof leaf !== "boolean" || role !== "Sample"))
+    return false;
+  if (
+    opticalDensity !== undefined &&
+    (optic !== "ND" || !between(opticalDensity, settingLimits.opticalDensity))
+  )
+    return false;
   if (
     role === "Sample"
       ? !between(depthMm, [0, maxDepthMm]) || !between(reflectivity, [0, 1])
@@ -192,14 +214,15 @@ export function parseProject(text: string): Project {
     throw new Error("Invalid project settings. Choose another file.");
 
   // Interferometers depend on fixed stations. Lenses and other additions are optional.
-  const stations = example ? exampleLayout(example).filter((a) => a.role) : [];
+  const layout = example ? exampleLayout(example) : [];
+  const stations = fixedStations(layout) ? layout.filter((a) => a.role) : [];
   if (assemblies.length < stations.length)
     throw new Error("The project is missing required assemblies.");
   const items: Assembly[] = [];
   for (const a of assemblies) {
     if (
       !validAssembly(a, !!stations.length, stations[items.length]) ||
-      (uniquePart(a) && items.some((b) => b.role === a.role)) ||
+      (a.role && instrumentUsed(items, a.role)) ||
       !fitsTable(a) ||
       overlaps(a, items) ||
       ((a.post || a.optic === "Slide") && !travel(a).fits)

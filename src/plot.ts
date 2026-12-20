@@ -7,11 +7,12 @@ const windowMs = seconds * 1000;
 
 // Hold each simulated reading until it changes. Keep the point that defines
 // the left edge, even if the table has been still for the entire window.
-export function plotLine(points: Point[], now: number) {
+export function plotLine(points: Point[], now: number, bipolar = false) {
   const start = now - windowMs;
   while (points.length > 1 && points[1].time <= start) points.shift();
-  const scale = Math.max(...points.map((p) => p.value)) * 1.1 || 1;
-  const y = (value: number) => (60 - (60 * value) / scale).toFixed(2);
+  const scale = Math.max(...points.map((p) => Math.abs(p.value))) * 1.1 || 1;
+  const height = bipolar ? 30 : 60;
+  const y = (value: number) => (height - (height * value) / scale).toFixed(2);
   let path = "";
   for (const point of points) {
     const x = ((200 * Math.max(0, point.time - start)) / windowMs).toFixed(2);
@@ -70,6 +71,7 @@ export function draggable(panel: HTMLElement) {
 }
 
 type Channel = {
+  bipolar: boolean;
   input: HTMLInputElement;
   points: Point[];
   value: number;
@@ -85,13 +87,20 @@ export function createPlot(panel: HTMLElement, meters: HTMLElement) {
 
   function draw() {
     const now = performance.now();
-    for (const { chart, points, relative, value } of channels.values()) {
+    for (const {
+      chart,
+      points,
+      relative,
+      value,
+      bipolar,
+    } of channels.values()) {
       if (!chart || !points.length) continue;
-      const { path, scale, end } = plotLine(points, now);
+      const { path, scale, end } = plotLine(points, now, bipolar);
       const label = (n: number) =>
         relative ? formatSignal(n) + " rel." : formatPower(n);
       chart.querySelector("strong")!.textContent = label(value);
       chart.querySelector(".scale")!.textContent = label(scale);
+      if (bipolar) chart.querySelector(".zero")!.textContent = label(-scale);
       chart.querySelector(".trace")!.setAttribute("d", path);
       chart.querySelector("circle")!.setAttribute("cy", end);
     }
@@ -145,7 +154,13 @@ export function createPlot(panel: HTMLElement, meters: HTMLElement) {
         before.length === after.length &&
         before.every((a, i) => i === index || a === after[i]);
       const old = previous.get(edited ? index : prior);
-      const channel = old ?? { input, points: [], value: 0, relative: false };
+      const channel = old ?? {
+        input,
+        points: [],
+        value: 0,
+        relative: false,
+        bipolar: after[index].role === "Balanced detector",
+      };
       input.checked = !!channel.chart;
       input.onchange = display;
       channel.input = input;

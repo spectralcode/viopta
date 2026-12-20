@@ -359,6 +359,8 @@ summary {
 }
 .increments button,
 #editSample,
+#editND,
+#editReceiver,
 #editStage {
   background: var(--tint);
   color: var(--link);
@@ -371,6 +373,8 @@ summary {
 }
 .increments button:enabled:hover,
 #editSample:enabled:hover,
+#editND:enabled:hover,
+#editReceiver:enabled:hover,
 #editStage:enabled:hover {
   background: var(--active);
 }
@@ -378,6 +382,8 @@ summary {
   align-items: center;
   color: var(--muted);
 }
+#editND,
+#editReceiver,
 #editStage,
 #editSample {
   width: 100%;
@@ -595,11 +601,11 @@ select {
 .source input[type="checkbox"] {
   vertical-align: middle;
 }
-.chlorophyll {
+.option {
   display: block;
   margin: 12px 0 4px;
 }
-.chlorophyll + small {
+.option + small {
   display: block;
   margin-bottom: 16px;
   color: var(--muted);
@@ -1273,7 +1279,7 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1260px) {
   .hints,
   #oct span,
   #confocal span {
@@ -1301,7 +1307,8 @@ dialog::backdrop {
     padding: 8px;
   }
 }
-@media (max-width: 840px) {
+@media (max-width: 880px) {
+  #leafOct,
   #confocal,
   #demo,
   #oct {
@@ -1434,10 +1441,11 @@ dialog::backdrop {
     font-size: 16px;
   }
 }
-@media (max-width: 580px) {
+@media (max-width: 680px) {
   #measure span,
   #file .icon,
   #demo[aria-pressed="false"],
+  #leafOct,
   #oct,
   #confocal {
     display: none;

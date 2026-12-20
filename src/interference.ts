@@ -6,7 +6,12 @@ import {
   table,
   clamp,
   carriage,
-  detectorHead,
+  receiverFor,
+  centeredMirror,
+  ndThicknessMm,
+  cubeWidthMm,
+  ndTransmission,
+  type DetectorPort,
   diodeRadiusMm,
   screenWidthMm,
   lensData,
@@ -24,7 +29,6 @@ import {
   isObjective,
   type Objective,
   pinholeUm,
-  foldMirror,
   mirrorOffsetMm,
   isOct,
   fixedStations,
@@ -125,7 +129,7 @@ function mirrorPlane(a: Assembly) {
   return {
     point: center(a).addScaledVector(
       facing(a),
-      foldMirror(a) ? 0 : mirrorOffsetMm,
+      centeredMirror(a) ? 0 : mirrorOffsetMm,
     ),
     normal,
   };
@@ -157,6 +161,9 @@ function beamPath(start: V, source: Assembly) {
     wave,
     transverse,
     receiver: undefined as Assembly | undefined,
+    port: undefined as DetectorPort | undefined,
+    splitterLength: 0,
+    leaf: false,
     pinhole: undefined as Aperture | undefined,
     right,
     up,
@@ -351,39 +358,65 @@ function throughObjective(
   return true;
 }
 
-const { widthMm, heightMm, frontMm, depthMm, collarRadiusMm } = detectorHead;
-const headReachMm = Math.hypot(widthMm / 2, frontMm + depthMm);
-const housing = new Box3(
-  new V(-widthMm / 2, frontMm, -heightMm / 2),
-  new V(widthMm / 2, frontMm + depthMm, heightMm / 2),
-);
+function diskCenter(a: Assembly, port?: DetectorPort) {
+  const { diskYMm, spacingMm } = receiverFor(a);
+  const x = ((port === "Detector −" ? -1 : 1) * spacingMm) / 2;
+  return new V(x, diskYMm, 0)
+    .applyAxisAngle(axis, a.rotationRad)
+    .add(center(a));
+}
 
 // In head coordinates, +Y goes into the detector. A side or rear hit
 // stops at the casing, even when the ray is parallel to the active disk.
-function detectorHit(a: Assembly, p: V, d: V) {
+function detectorHit(
+  a: Assembly,
+  p: V,
+  d: V,
+): { distance: number; normal?: V; port?: DetectorPort } {
+  const {
+    widthMm,
+    heightMm,
+    frontMm,
+    depthMm,
+    collarRadiusMm,
+    spacingMm,
+    diskYMm,
+  } = receiverFor(a);
   const q = p.clone().sub(center(a)).applyAxisAngle(axis, -a.rotationRad);
+  q.y -= diskYMm;
   const v = d.clone().applyAxisAngle(axis, -a.rotationRad);
   const t = -q.y / v.y;
+  const x = q.x + t * v.x;
   if (
     v.y > 1e-9 &&
     t > 0.001 &&
-    Math.hypot(q.x + t * v.x, q.z + t * v.z) <= collarRadiusMm
+    Math.hypot(Math.abs(x) - spacingMm / 2, q.z + t * v.z) <= collarRadiusMm
   )
-    return { distance: t, normal: facing(a) };
+    return {
+      distance: t,
+      normal: facing(a),
+      port: spacingMm ? (x > 0 ? "Detector +" : "Detector −") : undefined,
+    };
 
+  const housing = new Box3(
+    new V(-widthMm / 2, frontMm, -heightMm / 2),
+    new V(widthMm / 2, frontMm + depthMm, heightMm / 2),
+  );
   const hit = new Ray(q, v).intersectBox(housing, new V());
   let distance = hit ? q.distanceTo(hit) : Infinity;
   // First intersection with the cylindrical collar between disk and case.
-  const b = q.x * v.x + q.z * v.z;
   const k = v.x ** 2 + v.z ** 2;
-  const disc = b * b - k * (q.x ** 2 + q.z ** 2 - collarRadiusMm ** 2);
-  if (k > 0 && disc >= 0) {
+  for (const offset of spacingMm ? [-spacingMm / 2, spacingMm / 2] : [0]) {
+    const dx = q.x - offset;
+    const b = dx * v.x + q.z * v.z;
+    const disc = b * b - k * (dx ** 2 + q.z ** 2 - collarRadiusMm ** 2);
+    if (!k || disc < 0) continue;
     const side = (-b - Math.sqrt(disc)) / k;
     const y = q.y + side * v.y;
     if (side > 0.001 && y >= -1e-8 && y <= frontMm)
       distance = Math.min(distance, side);
   }
-  return { distance, normal: undefined };
+  return { distance };
 }
 
 // Find the nearest additional optic or obstruction on a flight to the next plane.
@@ -399,6 +432,7 @@ function nearest(
     hit: Assembly | undefined,
     normal: V | undefined;
   let kind = "clear";
+  let port: DetectorPort | undefined;
   if (d.z < 0 && -p.z / d.z < distance) {
     distance = -p.z / d.z;
     kind = "Table";
@@ -410,6 +444,16 @@ function nearest(
       ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,
       r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
+    // Most elements on a folded bench are far from this ray. Allow for the
+    // largest mount and an offset mirror before solving its plane intersection.
+    if (
+      !reference &&
+      r > 22 + mirrorOffsetMm &&
+      a.stageMm === undefined &&
+      !isMicroscopy(a) &&
+      !isDetector(a)
+    )
+      continue;
     if (
       a.role === "Beam splitter" ||
       a.role === "Screen" ||
@@ -439,35 +483,38 @@ function nearest(
       }
     }
     if (isDetector(a)) {
-      if (r > headReachMm) continue;
+      const { widthMm, heightMm, frontMm, depthMm } = receiverFor(a);
+      if (r > Math.hypot(widthMm / 2, frontMm + depthMm)) continue;
       const head = detectorHit(a, p, d);
       if (head.distance < distance) {
         distance = head.distance;
         normal = head.normal;
         hit = a;
         kind = normal ? "Detector" : a.role + " housing";
+        port = head.port;
       }
       if (h >= a.heightMm - heightMm / 2) continue;
     }
     if (a.optic && a.optic !== "Source") {
       const lens = isLens(a);
-      const micro = isMicroscopy(a);
-      const plane = lens || micro ? opticPlane(a, d) : mirrorPlane(a);
+      const type = opticType(a.optic);
+      const plane = type === "Mirror" ? mirrorPlane(a) : opticPlane(a, d);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
         if (
           radial < (lens ? lensMount.radiusMm : a.optic === "Pinhole" ? 18 : 22)
         ) {
-          kind = micro
-            ? "microscopy"
-            : lens
-              ? radial <= lensMount.clearRadiusMm
-                ? "lens"
-                : "Lens mount"
-              : radial <= 12 && d.dot(plane.normal) < 0
-                ? "mirror"
-                : "Mirror mount";
+          kind =
+            type === "Microscopy" || type === "Filter"
+              ? type
+              : lens
+                ? radial <= lensMount.clearRadiusMm
+                  ? "lens"
+                  : "Lens mount"
+                : radial <= 12 && d.dot(plane.normal) < 0
+                  ? "mirror"
+                  : "Mirror mount";
           distance = t;
           hit = a;
           normal = plane.normal;
@@ -488,7 +535,7 @@ function nearest(
     hit = a;
     normal = undefined;
   }
-  return { kind, hit, normal, distance };
+  return { kind, hit, normal, distance, port };
 }
 
 type Emitter = Assembly & { collectionNa?: number };
@@ -520,7 +567,7 @@ function flight(
       1500,
     );
     const missed = !(limit > 0.001 && limit <= boundary);
-    const { hit, kind, distance, normal } = nearest(
+    const { hit, kind, distance, normal, port } = nearest(
       p,
       d,
       missed ? boundary : limit,
@@ -551,7 +598,15 @@ function flight(
       const clear = cube ? splitterClearMm : 12;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
       beam?.aperture(p, d, point, normal, clear, cube);
-      if (beam) beam.weight *= cube ? 0.5 : hit.reflectivity!;
+      if (beam) {
+        if (cube) {
+          // Measure the output path from the coating halfway through the cube.
+          const extra = hit.glassCube ? (n - 1) * cubeWidthMm : 0;
+          beam.splitterLength = beam.opticalLength + extra / 2;
+          beam.opticalLength += extra;
+        } else beam.leaf = !!hit.leaf;
+        beam.weight *= cube ? 0.5 : hit.reflectivity!;
+      }
       const reflect = cube ? split?.() : true;
       if (reflect === undefined) return "Split limit";
       if (reflect) {
@@ -566,12 +621,30 @@ function flight(
     }
     if (kind === "Detector" && hit) {
       // Integrate the whole field over the disk, even for an off-center beam.
-      if (beam) beam.receiver = hit;
-      else if (p.distanceTo(center(hit)) > diodeRadiusMm)
+      if (beam) {
+        beam.receiver = hit;
+        beam.port = port;
+      } else if (
+        p.distanceTo(diskCenter(hit, port)) > receiverFor(hit).radiusMm
+      )
         return hit.role + " housing";
-      return target === "detector" ? "" : hit.role!;
+      return target === "detector" ? "" : (port ?? hit.role!);
     }
-    if (kind === "microscopy" && hit && normal && source) {
+    if (kind === "Filter" && hit && normal) {
+      const radius = hit.optic === "ND" ? 11.5 : 4;
+      const point = center(hit);
+      beam?.aperture(p, d, point, normal, radius);
+      if (p.distanceTo(point) > radius) return "Filter mount";
+      if (hit.optic === "Isolator") {
+        if (d.dot(normal) <= 0) return "Optical isolator";
+      } else if (beam) {
+        beam.weight *= ndTransmission(hit);
+        // Nominal glass delay relative to the same thickness in air.
+        beam.opticalLength += (n - 1) * ndThicknessMm;
+      }
+      continue;
+    }
+    if (kind === "Microscopy" && hit && normal && source) {
       const nm = lightFor(source).wavelengthNm;
       const { point } = opticPlane(hit, d);
       if (isObjective(hit.optic)) {
@@ -872,7 +945,8 @@ export function lensAlignment(items: Assembly[]) {
     let best = lensMount.clearRadiusMm,
       rotationRad = a.rotationRad;
     for (const line of lines) {
-      const gap = line.closestPointToPoint(c, true, q).distanceTo(c);
+      const separation = line.closestPointToPoint(c, true, q).distanceTo(c);
+      const gap = Math.abs(separation - receiverFor(a).spacingMm / 2);
       if (gap >= best - 1e-6) continue;
       const d = line.delta(q);
       best = gap;
@@ -936,7 +1010,7 @@ function detectorField(
 
 export type Beam = ReturnType<typeof traceFree>;
 
-function detectorPlane(detector: Assembly, light: Light) {
+function detectorPlane(detector: Assembly, light: Light, port?: DetectorPort) {
   const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
   const analyzer = detector.analyzerDeg;
   const transmission =
@@ -946,20 +1020,28 @@ function detectorPlane(detector: Assembly, light: Light) {
   return {
     detector,
     light,
-    screen: center(detector),
+    screen: diskCenter(detector, port),
     horizontal,
     transmission,
   };
 }
-export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
+export function incident(
+  detector: Assembly,
+  beams: Beam[],
+  source?: Assembly,
+  port?: DetectorPort,
+) {
   const hits = beams.filter(
-    (b) => b.receiver === detector && (!source || b.source === source),
+    (b) =>
+      b.receiver === detector &&
+      b.port === port &&
+      (!source || b.source === source),
   );
   const strength = (b: Beam) => output(b.light) * b.weight * b.transverse.power;
   hits.sort((a, b) => strength(b) - strength(a));
   source ??= hits[0]?.source;
   const light = source ? lightFor(source) : defaults;
-  const plane = detectorPlane(detector, light);
+  const plane = detectorPlane(detector, light, port);
   const arms = hits.filter((b) => b.source === source);
   // Keep the sample first for signed OCT delay. Each reflection at a
   // lossless symmetric cube adds a quarter cycle relative to transmission.
@@ -985,9 +1067,7 @@ export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
 // Follow both contributions to one detector port. A is the OCT sample path.
 export function trace(
   assemblies: Assembly[],
-  port: "Screen" | "Detector +" | "Detector −" = isOct(assemblies)
-    ? "Detector +"
-    : "Screen",
+  port: "Screen" | DetectorPort = isOct(assemblies) ? "Detector +" : "Screen",
 ) {
   const station = (role: Assembly["role"]) =>
     assemblies.find((a) => a.role === role)!;
@@ -1072,7 +1152,10 @@ export function trace(
         beam?.aperture(p, d, s.point, s.normal, clear, s.splitter);
         if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
         if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
-        if (beam && s === surfaces.at(-1)) returnIndex = beam.path.length - 1;
+        if (beam && s === surfaces.at(-1)) {
+          returnIndex = beam.path.length - 1;
+          beam.splitterLength = beam.opticalLength;
+        }
         if (beam) beam.weight *= s.power;
         if (s.reflect) {
           beam?.reflect(s.normal);
@@ -1099,6 +1182,7 @@ export function trace(
       exit = direction.clone(),
       spot = start.clone();
     const stop = walk(spot, exit, beam);
+    if (oct && id === "A") beam.leaf = !!station("Sample").leaf;
     const centerLoss = walk(start.clone(), direction.clone());
     const losses = new Set<string>(),
       hits: V[] = [];

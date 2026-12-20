@@ -28,6 +28,11 @@ The refractive index at each source wavelength is calculated from the Sellmeier 
 - [BelMetric M6 ISO 7089 flat washer drawing](https://belmetric.com/content/A-PDF_Drawings/WFHV-ISO7089-6-SS.pdf) supplies the nominal washer dimensions. The generic M6 × 20 mm screws are a planning choice.
 - The [Thorlabs PT1 drawing, 2824-E0W, revision K](https://media.thorlabs.com/globalassets/items/p/pt/pt1/pt1/2824-e0w.pdf) gives the nominal envelope, hole pattern and 25.4 mm travel. The [150-811ST micrometer specifications](https://www.thorlabs.com/catalogpages/obsolete/2016/150-801ST.PDF#page=1) give 0.025 in per turn and 0.001 in per division. viota treats the illustrated length as mid-travel. The rails, fasteners, scale and transverse BA1/M mounting arrangement are approximate.
 
+## Leaf OCT references
+
+- The [Thorlabs PDB210A/M catalog](https://www.thorlabs.com/catalogpages/V21/1584.pdf) supplies the detector spacing, disk diameter, case width, silicon wavelength range, 3 dB bandwidth and CW saturation reference at 920 nm. The case depth, port recess, mounting details, connectors and first-order response are approximations. The [Thorlabs neutral density filter guide](https://www.thorlabs.com/catalogpages/V21/828.PDF) defines optical density. viota uses a generic adjustable attenuator with a 2 mm glass delay and constant transmission across the sweep.
+- [Plant OCT review](https://www.mdpi.com/1424-8220/25/8/2467) and [leaf A-scans](https://pmc.ncbi.nlm.nih.gov/articles/PMC13341754/) informed the choice of epidermal and mesophyll echoes. Depths, strengths, scatterer positions, geometry and the 3D leaf are original illustrations. No instrument files or measured tissue data are bundled.
+
 ## Confocal microscope references
 
 - [Kobayashi et al. on root greening in Arabidopsis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3336121/) report weak chlorophyll fluorescence near root tips and stronger signals in inner tissues of mature roots. [Kodama on chloroplast autofluorescence](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0152484) describes excitation at 488 nm and red emission around 680 nm, as well as shorter-wavelength background. viota uses a single 680 nm line, synthetic spatial distribution and illustrative excitation strengths. It omits the shorter-wavelength background. No biological images or spectral datasets are bundled.

@@ -1,6 +1,8 @@
 import {
   adapter,
   bases,
+  balancedReceiver,
+  centeredMirror,
   diodeRadiusMm,
   foldMirror,
   focalLength,
@@ -46,10 +48,20 @@ export function partList(a: Assembly) {
         `${screenWidthMm} mm screen`,
         "Use Measure → Interferogram to inspect the screen. Scroll to zoom in on fringes.",
       );
+    else if (a.leaf)
+      head(
+        "Scattering leaf",
+        "Synthetic leaf section with two surfaces and distributed internal backscatter. Select the sample to change depth and collected return.",
+      );
     else if (a.role === "Sample")
       head(
         "Single reflector",
         "A single reflecting surface moves along the sample arm. Depth is measured in air.",
+      );
+    else if (a.role === "Balanced detector")
+      head(
+        balancedReceiver.id,
+        `Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs, ${balancedReceiver.spacingMm} mm apart. Aim the two outputs of the recombiner at the + and − ports. The ${balancedReceiver.bandwidthMhz} MHz receiver subtracts their signals.`,
       );
     else if (isDetector(a))
       head(
@@ -67,7 +79,7 @@ export function partList(a: Assembly) {
     const micro = o.type === "Microscopy";
     parts.push({
       key: "optic",
-      name: micro ? o.name : o.type,
+      name: micro || o.type === "Filter" ? o.name : o.type,
       id:
         a.optic === "Source"
           ? lightFor(a).wavelengthNm + " nm"
@@ -81,7 +93,7 @@ export function partList(a: Assembly) {
     parts.push({
       key: "mount",
       name: slide ? "XYZ stage" : micro ? "Mount" : o.type + " mount",
-      id: foldMirror(a) ? o.mount + " · Offset plate" : o.mount,
+      id: centeredMirror(a) ? o.mount + " · Offset plate" : o.mount,
       focus: slide ? "focusUm" : undefined,
       details: foldMirror(a)
         ? `Each ${o.mount} sits on an offset plate that centers its mirror face over the post. Both posts ride on one ${adapter.width} × ${adapter.depth} × ${adapter.height} mm adapter with four 1/4-20 screws and flat washers.`

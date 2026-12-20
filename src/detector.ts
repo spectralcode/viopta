@@ -35,7 +35,8 @@ export function collectedPower(sensor: Assembly, beams: Beam[]) {
   return { powerMw, sourceMw, wavelengths: [...wavelengths], swept };
 }
 
-export function formatPower(mw: number) {
+export function formatPower(mw: number): string {
+  if (mw < -Number.EPSILON) return "−" + formatPower(-mw);
   if (mw <= Number.EPSILON) return "0 mW";
   if (mw < 1e-9) return "<1 pW";
   const scale = clamp(-Math.floor(Math.log10(mw) / 3), 0, 3);

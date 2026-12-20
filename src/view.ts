@@ -10,6 +10,8 @@ import {
 import { isKnob, type Knob } from "./knobs";
 import {
   baseHeight,
+  balancedReceiver,
+  opticalDensity,
   carriage,
   directions,
   isOct,
@@ -43,7 +45,7 @@ import {
   formatPower,
   formatSignal,
 } from "./detector";
-import { balanced, diodePower, scan } from "./oct";
+import { balanced, diodePower, receiverChannels, scan } from "./oct";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
@@ -264,9 +266,11 @@ function buildMeters(previous: Assembly[]) {
           ? "Detector " + ++number
           : a.role === "Screen" && screens.length > 1
             ? "Screen " + (screens.indexOf(a) + 1)
-            : a.role === "Screen" || isDetector(a)
-              ? a.role
-              : "";
+            : a.role === "Balanced detector"
+              ? "PD+ − PD−"
+              : a.role === "Screen" || isDetector(a)
+                ? a.role
+                : "";
       return name
         ? `<div><button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>
           <label title="Plot ${name} over time"><input type="checkbox" data-plot="${i}" value="${name}" aria-label="Plot ${name} over time">Plot</label></div>`
@@ -289,7 +293,7 @@ function reading(
   row.disabled = canvas.classList.contains("placing");
   row.querySelector("output")!.textContent = relative
     ? formatSignal(value)
-    : isDetector(sensor)
+    : isDetector(sensor) && sensor.role !== "Balanced detector"
       ? value.toFixed(3) + " mW"
       : formatPower(value);
   row.querySelector("small")!.textContent = detail;
@@ -527,25 +531,34 @@ function showInstruments(beams: Beam[]) {
     if (a?.clipped || b?.clipped) losses.textContent += " Beam clipped.";
   }
   const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
-  const heads = items.filter(isDetector);
-  const head = (role: string) => {
-    const sensor = heads.find((a) => a.role === role);
-    return sensor && incident(sensor, beams, swept);
-  };
-  const plus = head("Detector +"),
-    minus = head("Detector −");
+  const { plus, minus } = receiverChannels(items, beams, swept);
   if (swept && plus && minus && !byId("octDisplay").hidden) {
     const warnings = new Set<string>();
     for (const port of [plus, minus]) {
+      const name = port === plus ? "PD+" : "PD−";
       if (!port.b)
         warnings.add(
-          port.detector.role +
-            (port.a ? " receives only one path." : " receives no light."),
+          name + (port.a ? " receives only one path." : " receives no light."),
         );
-      if (port.count > 2)
-        warnings.add("Using two strongest paths at " + port.detector.role);
+      if (port.count > 2) warnings.add("Using two strongest paths at " + name);
+      if (port.a?.lost || port.b?.lost) warnings.add(name + " beam clipped.");
+      if (port.detector.role === "Balanced detector" && port.a) {
+        const distance = Math.max(
+          port.a.spot.distanceTo(port.screen),
+          port.b?.spot.distanceTo(port.screen) ?? 0,
+        );
+        if (distance > 0.01)
+          warnings.add(`${name} off center by ${distance.toFixed(3)} mm.`);
+      }
     }
     renderScan(balanced(plus, minus), plus.light, warnings);
+  } else if (plus && minus && plus.detector === minus.detector) {
+    differenceReading(
+      plus.detector,
+      diodePower(plus),
+      diodePower(minus),
+      plus.light,
+    );
   } else {
     for (const port of [plus, minus])
       if (port) {
@@ -558,6 +571,19 @@ function showInstruments(beams: Beam[]) {
         );
       }
   }
+}
+function differenceReading(
+  sensor: Assembly,
+  plus: number,
+  minus: number,
+  light: Light,
+) {
+  reading(
+    sensor,
+    plus - minus,
+    `PD+ ${formatPower(plus)} · PD− ${formatPower(minus)}`,
+    Math.abs(plus - minus) / (output(light) || 1),
+  );
 }
 function showScan() {
   const result = scan(items);
@@ -612,6 +638,8 @@ function renderScan(
     pathDifferenceMm,
   } = result;
   for (const sensor of items) {
+    if (sensor.role === "Balanced detector")
+      differenceReading(sensor, plusMw, minusMw, light);
     if (sensor.role !== "Detector +" && sensor.role !== "Detector −") continue;
     const power = sensor.role === "Detector +" ? plusMw : minusMw;
     reading(
@@ -622,12 +650,41 @@ function renderScan(
     );
   }
   const sample = items.find((a) => a.role === "Sample");
+  byId("sampleLabel").textContent = sample?.leaf
+    ? "Leaf depth"
+    : "Sample depth";
+  const filter = items.find((a) => a.optic === "ND");
+  if (filter)
+    byId("filterOD").textContent = opticalDensity(filter).toFixed(2) + " OD";
   if (sample)
     byId("sampleDepth").textContent =
       Math.round(sample.depthMm! * 1000) + " µm";
   byId("readout").textContent = "Balanced detector";
-  byId("power").textContent =
-    `PD+ ${plusMw.toFixed(3)} · PD− ${minusMw.toFixed(3)} mW`;
+  byId("power").textContent = result.integrated
+    ? `PD+ ${formatPower(plusMw)} · PD− ${formatPower(minusMw)}`
+    : `PD+ ${plusMw.toFixed(3)} · PD− ${minusMw.toFixed(3)} mW`;
+  if (result.integrated) {
+    const { plusPathMm: p, minusPathMm: m, maxBeatMhz } = result;
+    const paths = byId("editReceiver");
+    const length = (mm?: number) => (mm === undefined ? "—" : mm.toFixed(3));
+    paths.textContent = `Paths + ${length(p)} / − ${length(m)} mm`;
+    paths.title =
+      "Optical paths from the last beam splitter to the two inputs. Select balanced detector.";
+    if (p !== undefined && m !== undefined && Math.abs(p - m) > 0.001)
+      warnings.add(`Output mismatch · ${Math.abs(p - m).toFixed(3)} mm`);
+    const { bandwidthMhz, bandNm, saturationUwAt920 } = balancedReceiver;
+    if (1000 * Math.max(...signal, -Math.min(...signal)) > saturationUwAt920)
+      warnings.add(
+        `Check attenuation. The 920 nm saturation reference is ${saturationUwAt920} µW.`,
+      );
+    if (maxBeatMhz > bandwidthMhz)
+      warnings.add(`Beat exceeds ${bandwidthMhz} MHz bandwidth.`);
+    if (
+      light.wavelengthNm - light.sweepNm / 2 < bandNm[0] ||
+      light.wavelengthNm + light.sweepNm / 2 > bandNm[1]
+    )
+      warnings.add("Sweep outside silicon detector range.");
+  }
   const ctx = (byId("scan") as HTMLCanvasElement).getContext("2d")!;
   ctx.setTransform(3.2, 0, 0, 3.2, 0, 0);
   ctx.fillStyle = "#0d1d2e";
@@ -642,7 +699,7 @@ function renderScan(
     // Keep loss of contrast visible as an arm falls out of alignment.
     const peak = Math.max(
       0.001,
-      0.15 * output(light),
+      (result.integrated || result.leaf ? 0.002 : 0.15) * output(light),
       ...values,
       -Math.min(...values),
     );
@@ -673,7 +730,7 @@ function renderScan(
     24,
     true,
   );
-  label("±" + amplitude.toFixed(3) + " mW", 16, true);
+  label("±" + formatPower(amplitude), 16, true);
   label("0", 96);
   label(
     Number(((sweepUs * end) / (signal.length - 1)).toPrecision(4)) + " µs",
@@ -692,7 +749,11 @@ function renderScan(
   );
   const count = Math.min(
     profile.length,
-    Math.ceil(scale(1.05 * (peakMm ?? 0)) / binMm) + 1,
+    Math.ceil(
+      (result.leaf
+        ? 0.5 * scale(1.1 * result.maxDelay)
+        : scale(1.05 * (peakMm ?? 0))) / binMm,
+    ) + 1,
   );
   plot(outOfRange ? flat : profile.subarray(0, count), 128, false);
   label("0", 201);
@@ -705,7 +766,7 @@ function renderScan(
       (warnings.size
         ? "<br>"
         : `<div>Sample − reference · ${pathDifferenceMm.toFixed(6)} mm</div>
-    <div>${peakMm === null ? "No peak" : `Mean beat · ${Number(beatMhz.toPrecision(4))} MHz`} · ${Number(sweepUs.toPrecision(4))} µs</div>`) +
+    <div>${peakMm === null ? "No peak" : `${result.leaf ? "Surface" : "Mean"} beat · ${Number(beatMhz.toPrecision(4))} MHz`} · ${Number(sweepUs.toPrecision(4))} µs</div>`) +
       (light.wavelengthNm - light.sweepNm / 2) +
       "–" +
       (light.wavelengthNm + light.sweepNm / 2) +
@@ -1403,8 +1464,12 @@ export function frame(mode = "3D", all = false) {
         : demo
           ? [0.52, -1, 0.98]
           : [0.5, -1, 0.47];
+  // The folded outputs extend across the full diagonal of the bench.
+  const fullWidth = items.some((item) => item.role === "Balanced detector");
   const dist = demo
-    ? Math.max(1090, 1150 / aspect)
+    ? fullWidth
+      ? Math.max(1250, 1500 / aspect)
+      : Math.max(1090, 1150 / aspect)
     : full
       ? extent * 2.35
       : extent * 2.65;
@@ -1534,6 +1599,8 @@ export function thumbnailUrl(a: Assembly, part = "") {
     a.post,
     a.optic,
     a.focalLengthMm,
+    a.centered,
+    a.leaf,
     a.role,
     a.stageMm !== undefined,
     real,

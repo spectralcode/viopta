@@ -1,6 +1,6 @@
 # viota — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, a swept-source OCT system or a confocal fluorescence microscope. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts or a confocal fluorescence microscope. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
 
 ## Try it
 
@@ -42,7 +42,7 @@ Use the moon button to switch between light and dark themes. viota follows your 
 | Measurement | What to place |
 | --- | --- |
 | **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add the LB1471 before the cube and use unequal arm lengths. |
-| **OCT signal** | Place a swept source, two 50/50 cubes, a reflective sample, the reference mirror pair on a shared PT1, and both **Detector +** and **Detector −**. Aim one head at each output of the second cube. |
+| **OCT signal** | Use two 50/50 cubes, a swept source, a sample and the PT1 reference pair. Choose **Detector +** and **Detector −** for separate heads or steer both outputs onto one **Balanced detector**. |
 | **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, objective and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
 
@@ -128,6 +128,15 @@ Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cub
 - **Beam path** uses a logarithmic scale for OCT path losses so you can follow weak returns between the cubes. Set **Reflectivity** to 0% to see the sample return disappear. Detector readings and the A-scan use the original optical powers.
 - Either detector head can intercept light anywhere along the beam path. Aim the front disk toward the incoming beam to measure its power. The housing blocks light from the sides and rear. Intercepting an arm before the second cube removes the interference peak. The model approximates each housing with a box and a cylindrical collar.
 
+### Leaf OCT
+
+Select **Leaf OCT** or open **Examples → Leaf OCT** on a phone. To assemble it yourself, start with **File → New project → Measure → OCT signal → Start Leaf OCT with receiver**. Follow the individual placement suggestions. All 16 assemblies remain editable.
+
+- A 2.5 mW swept source feeds an ideal one-way isolator and two steering mirrors. An LA1608 focuses the sample arm. The PT1 starts at about +8.055 mm to compensate for the second trip through the first cube, both lens passes and the reference filter. The cubes and filter use nominal N-BK7 delay at normal incidence. The **Include glass delay** setting is available on editable cubes.
+- Two steering mirrors per output direct the beams onto the two 5 mm inputs of a [PDB210A/M-style receiver](https://www.thorlabs.com/catalogpages/V21/1584.pdf). The inputs share one housing and are 50.8 mm apart. **Paths** measures from the coating inside the recombiner to each disk. Both paths are about 364.075 mm including glass. The off-grid mirror positions use the base slots. Snapping them to the nearest hole changes alignment.
+- Choose **Leaf depth** to switch between the leaf and a single reflector. The synthetic leaf has a surface at 120 µm and backscatter over another 250 µm of optical depth in air. Advance the PT1 by 50 µm to move the surface peak to about 70 µm. **Collected return** sets the average power fraction coupled back into the beam.
+- **ND filter** adjusts the reference arm. Increasing optical density by 1 reduces reference power tenfold. At the default 2.40 OD, each reference input carries roughly the mean sample power. The individual powers can differ at the sweep center because the two interference signals are complementary. **Plot** tracks their signed difference.
+
 ## Run locally
 
 Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run dev`. Run `npm test` for the mechanical and optical checks. `npm run build` type-checks and writes a static site to `dist/`. Use `npm run preview` to test that build. The relative asset URLs support a GitHub Pages project path.
@@ -141,7 +150,8 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the PT1 carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
 - Mirror A uses the standard Thorlabs PT1 with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse BA1/M base fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.
 - The OCT reference uses one PT1 with a proposed 75 × 140 × 10 mm adapter plate and four 1/4-20 screws with washers. Two posts 100 mm apart support KM100 mounts on offset plates. The coordinates refer to the inner table screw. Verify load, clearances and fastener engagement before using real hardware.
-- The OCT model integrates the fields over two ideal 4 mm detector disks. It assumes constant power during a sweep, Gaussian instantaneous linewidth and fixed beam geometry, dispersion and spatial overlap at the center wavelength. It omits sample scattering, detector electronics, noise and polarization-dependent losses. A wavelength-linear sweep is resampled uniformly in wavenumber. The A-scan uses background subtraction, a Hann window, a zero-padded Fourier transform and peak interpolation. The peak readout suppresses signals below 0.01% of source power and flags undersampling.
+- OCT integrates the fields over two 4 mm disks for the separate heads or two 5 mm disks for the shared receiver. The model assumes constant sweep power, Gaussian instantaneous linewidth and fixed beam geometry, refractive indices and spatial overlap at the center wavelength. It resamples wavelength-linear sweeps uniformly in wavenumber. The A-scan uses background subtraction, a Hann window, a zero-padded Fourier transform and peak interpolation. The peak readout suppresses signals below 0.01% of source power and flags undersampling.
+- The leaf model sums coherent echoes from a single synthetic axial section in the collected beam mode. It omits lateral scanning, multiple scattering and tissue dispersion. The shared receiver uses a first-order 1 MHz response for the difference signal. Its range and 920 nm saturation warnings are planning references. The simulation omits clipping by the amplifier, spectral responsivity, noise and polarization losses.
 - The free table follows the geometry of each source, lens, mirror and splitter. A path stops after 24 encounters or six cube passes to bound feedback loops. Each ideal cube divides power equally. The interferogram combines up to two paths from the strongest incident source. OCT uses the first swept source and up to two paths at each balanced detector head. A project supports one balanced pair and one shared PT1 mirror pair.
 - A source reports rays that meet different parts or end differently from the center ray. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
 - Realistic mode integrates scattered light through the beam volume. Its width follows the propagated envelope, with a small minimum width for visibility. For clipped and uniform beams the renderer samples the transverse field halfway along each segment. Fast mode uses a single sample and an idealized profile. Both use the same detector calculation.
