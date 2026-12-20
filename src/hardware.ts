@@ -1,5 +1,6 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   bases,
   carriage,
@@ -181,14 +182,19 @@ function bore(radius: number, sides = 48, x = 0, y = 0) {
   }
   return hole;
 }
-function plate(s: T.Shape, thickness: number, bevel: number) {
+function plate(
+  s: T.Shape,
+  thickness: number,
+  bevel: number,
+  curveSegments = 6,
+) {
   const g = new T.ExtrudeGeometry(s, {
     depth: thickness - 2 * bevel,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: 2,
-    curveSegments: 6,
+    curveSegments,
   });
   return g.translate(0, 0, bevel);
 }
@@ -309,14 +315,19 @@ export function makeAssembly(a: Assembly, real: boolean) {
     r: number,
     h: number,
     m: T.Material,
+    socket = true,
   ) {
+    const bevel = real ? Math.min(0.32, h * 0.16) : 0;
     const shape = new T.Shape();
-    shape.absarc(0, 0, r, 0, turn, false);
-    shape.holes.push(bore(r * 0.55, 6));
-    mesh(body, plate(shape, h, real ? 0.2 : 0), m, x, y, z);
-    mesh(body, new T.CircleGeometry(r * 0.65, 12), dark, x, y, z + h - 1.2);
-    if (real && body.name === "screws")
-      mesh(body, ring(r + 0.07, r - 0.15, h - 1, true), m, x, y, z + 0.4);
+    shape.absarc(0, 0, r - bevel, 0, turn, false);
+    if (socket) shape.holes.push(bore(r * 0.58 + bevel, 6));
+    // Smooth the cylinder while keeping the six socket walls flat.
+    const head = plate(shape, h, bevel, real ? 36 : 18);
+    mesh(body, toCreasedNormals(head, Math.PI / 10), m, x, y, z);
+    if (socket) {
+      const floor = z + h - Math.min(1.2, h * 0.45);
+      mesh(body, new T.CircleGeometry(r * 0.65, 6), dark, x, y, floor);
+    }
   }
   const baseParts = [base];
   if (a.base !== "direct") {
@@ -502,14 +513,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     mesh(drum, ring(8.7, 6.8, 25), steel);
     mesh(drum, ring(9.15, 6.8, 21, real), steel, 0, 0, 25);
     mesh(drum, ring(7.7, 0, 1.2), steel, 0, 0, 46);
-    mesh(
-      drum,
-      new T.CylinderGeometry(4.5, 4.5, 4.3, 6),
-      steel,
-      0,
-      0,
-      49.35,
-    ).rotation.x = Math.PI / 2;
+    bolt(drum, 0, 0, drumLength - 4.3, 4.5, 4.3, steel, false);
     if (real) {
       const scale = document.createElement("canvas");
       scale.width = divisions * 48;

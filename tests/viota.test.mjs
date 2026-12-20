@@ -55,6 +55,28 @@ test("each post holder has a single rim surface and an open bore", () => {
     dispose(root);
   }
 });
+test("socket heads and the PT1 end cap stay round between vertices", () => {
+  const { root } = makeAssembly(michelson()[0], false);
+  root.updateMatrixWorld();
+  function checkRadius(name, origin, radius) {
+    const part = root.getObjectByName(name);
+    const center = part.localToWorld(origin.clone());
+    for (let i = 0; i < 24; i++) {
+      const angle = (i * Math.PI) / 12;
+      const start = part.localToWorld(
+        origin
+          .clone()
+          .add(new Vector3(7 * Math.cos(angle), 7 * Math.sin(angle), 0)),
+      );
+      const ray = new Raycaster(start, center.clone().sub(start).normalize());
+      const [hit] = ray.intersectObject(part);
+      assert.ok(Math.abs(hit.point.distanceTo(center) - radius) < 0.025);
+    }
+  }
+  checkRadius("screws", new Vector3(25.4, 0.2, 14.6), 5);
+  checkRadius("stageMm", new Vector3(0, 0, 49), 4.5);
+  dispose(root);
+});
 test("post replacements preserve height or expose the closest limit", () => {
   const a = standardAssembly("BA1/M", "PF10-03-P01", 105);
   assert.equal(travel({ ...a, post: 40 }).height, 105);
