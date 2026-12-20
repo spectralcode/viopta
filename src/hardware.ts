@@ -155,7 +155,42 @@ export function makeTable(real: boolean) {
       depth / 2,
       z,
     );
-  return group;
+  const screw = grubScrew(real);
+  screw.position.set(width - 5 * r, 5 * r - 0.5, -0.5);
+  group.add(screw);
+  return { root: group, screw };
+}
+
+// A loose cage rod setscrew, leaning against the threads of an M6 hole.
+function grubScrew(real: boolean) {
+  const screw = new T.Group();
+  screw.rotation.set(0.16, 0, 0.38);
+  const steel = finish(0x838689, 0.84, 0.39, real);
+  const profile = [new T.Vector2(0, -6.1)];
+  for (let i = 0; i < 8; i++) {
+    const z = -6.1 + i * 0.68;
+    profile.push(new T.Vector2(1.6, z), new T.Vector2(2, z + 0.34));
+  }
+  profile.push(new T.Vector2(1.75, -0.66));
+  const thread = new T.LatheGeometry(profile, real ? 48 : 24);
+  mesh(
+    screw,
+    toCreasedNormals(thread, Math.PI / 6).rotateX(Math.PI / 2),
+    steel,
+  );
+  const rim = new T.Shape();
+  rim.absarc(0, 0, 1.75, 0, turn, false);
+  rim.holes.push(bore(2 / Math.sqrt(3), 6));
+  mesh(screw, plate(rim, 0.66, 0.09, real ? 24 : 12), steel, 0, 0, -0.66);
+  mesh(
+    screw,
+    new T.CircleGeometry(1.4, 6),
+    finish(0x101215, 0.2, 0.7, real),
+    0,
+    0,
+    -0.66,
+  );
+  return screw;
 }
 
 function rounded(

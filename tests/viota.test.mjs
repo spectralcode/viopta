@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
-import { dispose, makeAssembly } from "../src/hardware.ts";
+import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
 import { zoomDetector } from "../src/detector.ts";
 import {
   bases,
@@ -13,6 +13,7 @@ import {
   gridCorrection,
   snap,
   standardAssembly,
+  table,
   travel,
   turnAssembly,
   footprint,
@@ -30,6 +31,22 @@ import {
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
 
+test("the loose screw fits below the table and is visible through one bore", () => {
+  for (const real of [false, true]) {
+    const { root, screw } = makeTable(real);
+    root.updateMatrixWorld();
+    const bounds = new Box3().setFromObject(screw, true);
+    assert(bounds.min.z > -7 && bounds.max.z < 0);
+    const origin = screw.position.clone();
+    origin.z = 10;
+    const ray = new Raycaster(origin, new Vector3(0, 0, -1));
+    const hit = () => ray.intersectObject(root)[0].object.parent;
+    assert.equal(hit(), screw);
+    ray.ray.origin.x -= table.pitch;
+    assert.notEqual(hit(), screw);
+    dispose(root);
+  }
+});
 test("every mounted optic reaches the standard beam height with each support", () => {
   for (const id of Object.keys(optics))
     for (const base of Object.keys(bases)) {

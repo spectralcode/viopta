@@ -1371,9 +1371,11 @@ function drag(
   };
   el.onpointercancel = cancelDrag;
 }
+let screwPress: PointerEvent | undefined;
 canvas.addEventListener(
   "pointerdown",
   (e) => {
+    screwPress = undefined;
     close();
     if (e.button !== 0) return;
     if (placing) {
@@ -1381,9 +1383,10 @@ canvas.addEventListener(
       position(e, true);
       return;
     }
-    const { index: i, knob } = view.hit(e);
+    const { index: i, knob, screw } = view.hit(e);
     if (i === -1) {
-      view.select(selected, "");
+      if (screw && e.isPrimary) screwPress = e;
+      else view.select(selected, "");
       return;
     }
     e.stopImmediatePropagation();
@@ -1438,10 +1441,56 @@ canvas.addEventListener(
   },
   true,
 );
+canvas.addEventListener("pointerup", (e) => {
+  const start = screwPress;
+  screwPress = undefined;
+  if (start?.pointerId !== e.pointerId || !view.hit(e).screw) return;
+  view.recoverScrew();
+  notice("Finally got the screw out of there!");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = [
+    "#0e639c",
+    "#54deff",
+    "#ffcb46",
+    "#ff657c",
+    "#50ebb0",
+    "#fff",
+  ];
+  for (let i = 0; i < 60; i++) {
+    const bit = document.createElement("i");
+    bit.className = "confetti";
+    bit.style.background = colors[i % colors.length];
+    bit.style.left = e.offsetX + "px";
+    bit.style.top = e.offsetY + "px";
+    byId("view").append(bit);
+    const x = (Math.random() - 0.5) * 640,
+      y = 260 + Math.random() * 560;
+    const frames = Array.from({ length: 11 }, (_, j) => {
+      const t = j / 10;
+      return {
+        transform: `translate(${x * t}px,${t * (850 * t - y)}px) rotate(${x * t * 4}deg) rotateY(${y * t * 2}deg)`,
+        opacity: Math.min(1, 4 * (1 - t)),
+      };
+    });
+    bit.animate(frames, 950 + Math.random() * 400).onfinish = () =>
+      bit.remove();
+  }
+});
 canvas.addEventListener("pointermove", (e) => {
+  if (
+    screwPress &&
+    Math.hypot(e.clientX - screwPress.clientX, e.clientY - screwPress.clientY) >
+      5
+  )
+    screwPress = undefined;
   if (placing) position(e);
   else if (!e.buttons) {
-    const { index, knob } = view.hit(e);
+    const { index, knob, screw } = view.hit(e);
+    if (screw) {
+      canvas.title = "";
+      canvas.style.cursor = "pointer";
+      return;
+    }
     const axis = xyzAxes.find(([key]) => key === knob);
     canvas.title = axis
       ? axis[1] + " · Drag to adjust. Hold Shift for fine adjustment."

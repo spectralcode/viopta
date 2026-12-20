@@ -962,6 +962,12 @@ p {
 #popup form {
   gap: 8px;
 }
+.confetti {
+  position: absolute;
+  pointer-events: none;
+  width: 6px;
+  height: 10px;
+}
 #message {
   position: absolute;
   bottom: 78px;

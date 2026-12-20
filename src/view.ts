@@ -526,7 +526,7 @@ const outline = new T.LineLoop(
 outline.renderOrder = 10;
 scene.add(outline);
 let real = false,
-  surface: T.Group,
+  surface: ReturnType<typeof makeTable>,
   environment: T.WebGLRenderTarget | undefined;
 let items: Assembly[] = [],
   selected = -1,
@@ -592,12 +592,14 @@ export function setMode(realistic: boolean) {
     light.shadow.dispose();
     light.shadow.map = null;
   }
+  const lost = surface?.screw.visible ?? true;
   if (surface) {
-    scene.remove(surface);
-    dispose(surface);
+    scene.remove(surface.root);
+    dispose(surface.root);
   }
   surface = makeTable(real);
-  scene.add(surface);
+  surface.screw.visible = lost;
+  scene.add(surface.root);
   resize();
   sync(items, selected);
 }
@@ -947,7 +949,25 @@ export function hit(e: PointerEvent) {
     const index = models.findIndex((m) => m.root === root);
     if (index >= 0) return { index, knob: object.parent?.name };
   }
+  const { screw, root } = surface;
+  // Only test the threaded hole for occlusion on a close-up hit.
+  const close =
+    camera === perspective
+      ? camera.position.distanceTo(screw.position) < 600
+      : orthographic.zoom > 0.65;
+  if (
+    close &&
+    screw.visible &&
+    ray.intersectObject(screw).length &&
+    ray.intersectObject(root)[0]?.object.parent === screw
+  )
+    return { index: -1, knob: "", screw: true };
   return { index: -1, knob: "" };
+}
+export function recoverScrew() {
+  surface.screw.visible = false;
+  canvas.style.cursor = "grab";
+  draw();
 }
 export function point(e: PointerEvent, z = 0) {
   const box = canvas.getBoundingClientRect();
