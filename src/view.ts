@@ -24,6 +24,7 @@ import {
   footprint,
   footprintOffset,
   offset,
+  galvo,
   opticType,
   isDetector,
   screenWidthMm,
@@ -1571,6 +1572,9 @@ function markView(mode: string) {
       b.setAttribute("aria-pressed", String(b.dataset.view === mode)),
     );
 }
+const assemblyTop = (a: Assembly) =>
+  a.heightMm +
+  (a.optic === "Galvo" ? galvo.lengthMm - galvo.axisMm : offset(a));
 // Find the nearest camera position that keeps each table corner and optic
 // inside the perspective view, with a margin for the controls.
 function tableDistance(direction: T.Vector3, aspect: number) {
@@ -1587,14 +1591,14 @@ function tableDistance(direction: T.Vector3, aspect: number) {
     for (const y of [0, table.depth]) include(x, y, -14);
   for (const a of items) {
     const shift = footprintOffset(a);
-    include(a.xMm + shift.x, a.yMm + shift.y, a.heightMm + offset(a));
+    include(a.xMm + shift.x, a.yMm + shift.y, assemblyTop(a));
   }
   return distance;
 }
 export function frame(mode = "3D", all = false) {
   const a = items[selected];
   const full = all || !a;
-  const z = full ? 0 : a.kit ? a.heightMm : (a.heightMm + offset(a)) / 2;
+  const z = full ? 0 : a.kit ? a.heightMm : assemblyTop(a) / 2;
   const demo = full && panels.some((p) => !p.hidden) && mode === "3D";
   overview = full ? mode : "";
   const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");

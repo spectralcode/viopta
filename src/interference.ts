@@ -23,6 +23,7 @@ import {
   type DetectorPort,
   diodeRadiusMm,
   screenWidthMm,
+  galvo,
   lensData,
   lensMount,
   isDetector,
@@ -729,7 +730,9 @@ function flight(
         return "2D camera";
       }
       if (hit.optic === "Galvo") {
-        if (d.dot(normal) >= 0 || Math.abs(x) > 7 || Math.abs(offset.z) > 5)
+        const dx = galvo.mirrorWidthMm / 2 - Math.abs(x);
+        const dz = galvo.mirrorHeightMm / 2 - Math.abs(offset.z);
+        if (d.dot(normal) >= 0 || dx < 0 || dz < 0 || dx + dz < galvo.chamferMm)
           return "Scanner mount";
         beam?.reflect(normal);
         d.reflect(normal);

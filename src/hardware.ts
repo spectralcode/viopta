@@ -29,6 +29,7 @@ import {
   xyzStage,
   focalLength,
   foldMirror,
+  galvo,
   adapter,
   mirrorOffsetMm,
   micrometer,
@@ -1589,15 +1590,145 @@ export function makeAssembly(
     }
   }
 
+  function addGalvo(silver: T.Material) {
+    // At nominal 90° deflection the bracket's open sides face both beams.
+    const adapter = part("adapter", mount);
+    adapter.rotation.z = Math.PI / 4;
+    const body = part("scanner", adapter);
+    const {
+      bracketMm: size,
+      axisMm,
+      motorMm,
+      rightMm: right,
+      backMm: back,
+    } = galvo;
+    const foot = -axisMm,
+      jaw = foot + galvo.bracketHeightMm - 20,
+      top = foot + galvo.lengthMm;
+    const left = right - size,
+      front = back - size;
+    const cx = left + size / 2,
+      cy = front + size / 2;
+    // The M4 thread in the foot is offset from the optical axis.
+    const pad = rounded(-10, -10, 28, 26, 2);
+    pad.holes.push(bore(3.9, 32, cx, cy));
+    mesh(
+      adapter,
+      plate(pad, offset(a) + foot, edge),
+      anodized,
+      0,
+      0,
+      -offset(a),
+    );
+    const screw = part("fastener", adapter);
+    screw.rotation.x = Math.PI;
+    bolt(screw, cx, -cy, axisMm + 4, 3.5, 4, steel);
+    mesh(screw, ring(2, 0, 4), steel, cx, -cy, axisMm);
+    // Both mounting faces have an M4 post thread and two M3 holes.
+    const base = rounded(
+      left + edge,
+      front + edge,
+      size - 2 * edge,
+      size - 2 * edge,
+      0.6,
+    );
+    const web = rounded(-jaw, front, jaw - foot - 5, size, 0.4);
+    for (const [x, y, z, r] of [
+      [size / 2, size / 2, galvo.bracketHeightMm / 2, 2],
+      [16.5, 19.5, 35, 1.5],
+      [27.5, 10.5, 24, 1.5],
+    ]) {
+      base.holes.push(bore(r + edge, 32, right - x, back - y));
+      web.holes.push(bore(r, 32, -foot - z, back - y));
+    }
+    mesh(body, plate(base, 5, edge), black, 0, 0, foot);
+    mesh(body, plate(web, 5, 0), black, right - 5, 0, 0).rotation.y =
+      Math.PI / 2;
+    for (const sign of [-1, 1]) {
+      const fillet = new T.Shape();
+      fillet.moveTo(-5, 0);
+      fillet.lineTo(0, 0);
+      fillet.lineTo(0, sign * 5);
+      fillet.quadraticCurveTo(0, 0, -5, 0);
+      face(
+        plate(fillet, size, 0),
+        black,
+        right - 5,
+        back,
+        sign < 0 ? jaw : foot + 5,
+        body,
+      );
+    }
+
+    // Split jaws around the stationary barrel, with a transverse cap screw.
+    for (const side of [-1, 1]) {
+      const shape = new T.Shape();
+      const x = side < 0 ? left + edge : right - edge;
+      const angle = Math.acos(side / (11 + edge));
+      shape.moveTo(side, front + edge);
+      shape.lineTo(x, front + edge);
+      shape.lineTo(x, back - edge);
+      shape.lineTo(side, back - edge);
+      shape.absarc(0, 0, 11 + edge, angle, -angle, side > 0);
+      shape.closePath();
+      mesh(body, plate(shape, 20, edge), black, 0, 0, jaw);
+    }
+    const clamp = part("fastener", body);
+    clamp.position.set(left, 16, jaw + 10);
+    clamp.rotation.y = -Math.PI / 2;
+    mesh(clamp, ring(2, 0, 19), steel, 0, 0, -19);
+    mesh(clamp, ring(4.3, 3.5, 0.8), dark);
+    bolt(clamp, 0, 0, 0, 3.5, 1, steel);
+    mesh(body, ring(10, 3, 1.5), anodized, 0, 0, 14.5);
+    mesh(body, ring(11, 0, top - 38.5), steel, 0, 0, 16);
+    mesh(body, ring(motorMm / 2, 0, 22.5), anodized, 0, 0, top - 22.5);
+    mesh(body, ring(motorMm / 2 + 0.1, 0, 1.1), steel, 0, 0, top - 21.5);
+    mesh(
+      body,
+      new T.CircleGeometry(12, 48),
+      finish(0x9b3730, 0.12, 0.6, real),
+      0,
+      0,
+      top + 0.01,
+    );
+
+    // Only the shaft, hub and chamfered mirror turn with the scan angle.
+    const w = galvo.mirrorWidthMm / 2,
+      h = galvo.mirrorHeightMm / 2,
+      c = galvo.chamferMm;
+    mesh(optic, ring(2.6, 0, 16 - h), steel, 0, 0, h);
+    mesh(optic, ring(4.3, 0, 3.5), anodized, 0, 0, h);
+    face(ring(1.3, 0.7, 0.8), steel, 0, -4, h + 1.7, optic);
+    const mirror = new T.Shape();
+    mirror.moveTo(-w + c, -h);
+    mirror.lineTo(w - c, -h);
+    mirror.lineTo(w, -h + c);
+    mirror.lineTo(w, h - c);
+    mirror.lineTo(w - c, h);
+    mirror.lineTo(-w + c, h);
+    mirror.lineTo(-w, h - c);
+    mirror.lineTo(-w, -h + c);
+    mirror.closePath();
+    face(
+      plate(mirror, galvo.thicknessMm, 0),
+      steel,
+      0,
+      galvo.thicknessMm,
+      0,
+      optic,
+    );
+    face(new T.ShapeGeometry(mirror), silver, 0, -0.01, 0, optic);
+  }
   function addSpectral() {
     if (a.optic === "Diffuser" || a.optic === "Window") return addMicroscopy();
+    const silver = finish(0xd0e2ee, 0.82, 0.13, real);
+    if (a.optic === "Galvo") return addGalvo(silver);
     const glass = new T.MeshPhongMaterial({
       color: 0x9bd9e8,
       transparent: true,
       opacity: 0.46,
       shininess: 110,
     });
-    const silver = finish(0xd0e2ee, 0.82, 0.13, real);
     const block = (
       parent: T.Group,
       w: number,
@@ -1641,16 +1772,6 @@ export function makeAssembly(
         if (roof) block(arm, w * Math.SQRT2, 2.4, 25, 0, 1.2, 0, glass);
         block(arm, w * Math.SQRT2, 0.08, 25, 0, -0.04, 0, silver);
       }
-    } else if (a.optic === "Galvo") {
-      // Vertical shaft, split clamp around the stationary motor, mirror on the rotor.
-      mesh(mount, ring(12, 7, 10), anodized, 0, 0, -23);
-      mesh(mount, ring(7, 0, 16), steel, 0, 0, -24);
-      for (const x of [-3, 3]) block(mount, 5, 7, 9, x, 13, -18);
-      bolt(mount, 3, 13, -13.5, 2, 1.5, steel);
-      mesh(mount, ring(4, 0, 2), brass, 0, 0, -8);
-      mesh(optic, ring(1.6, 0, 3), steel, 0, 0, -6);
-      block(optic, 14, 1.5, 10, 0, 0.75, 0, anodized);
-      block(optic, 14, 0.1, 10, 0, -0.05, 0, silver);
     } else if (a.optic === "Camera") {
       block(mount, 30, 26, 4, 0, -8, -16);
       mesh(

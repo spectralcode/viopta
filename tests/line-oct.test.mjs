@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Box3 } from "three";
 import {
   lineOct,
   nextPart,
@@ -140,6 +141,42 @@ test("the camera samples a stationary broadband source and a mirror moves the re
   assert.ok(withoutRef.raw.some((v) => v > 0));
   assert.equal(withoutRef.peak, 0);
   assert.match(withoutRef.status, /one arm/);
+});
+
+test("the galvo sits on the post and only the rotor turns during a scan", () => {
+  const a = optic(lineOct(), "Galvo");
+  const { root, update } = makeAssembly(a, false);
+  const box = (name) =>
+    new Box3().setFromObject(root.getObjectByName(name), true);
+  root.updateMatrixWorld(true);
+  const body = box("scanner");
+  near(body.max.z - body.min.z, 86, 0.02);
+  near(body.min.z, a.heightMm - 16.2);
+  near(body.max.x, a.xMm + 32);
+  near(body.max.y, a.yMm + 30.5);
+  near(box("mount").min.z, box("post").max.z);
+  update({ ...a, scanDeg: 3 });
+  root.updateMatrixWorld(true);
+  assert.ok(body.equals(box("scanner")));
+  near(root.getObjectByName("optic").rotation.z, a.rotationRad + Math.PI / 60);
+  dispose(root);
+});
+
+test("the galvo reflects rays near each edge and clips the chamfered corner", () => {
+  const a = optic(lineOct(), "Galvo");
+  const ray = (x, z) => {
+    const source = {
+      ...standardAssembly("direct", "Source", a.heightMm + z),
+      xMm: 100,
+      yMm: a.yMm + x / Math.SQRT2,
+      rotationRad: 0,
+    };
+    return traceFree(source, [source, a], "", undefined, true);
+  };
+  near(ray(8, 0).exit.y, -1);
+  near(ray(0, 6).exit.y, -1);
+  assert.equal(ray(8, 6).stop, "Scanner mount");
+  assert.equal(ray(10, 0).stop, "Scanner mount");
 });
 
 test("the galvo scans twice its mechanical angle and the return is descanned", () => {

@@ -26,6 +26,7 @@ import {
   rotate,
   gridCorrection,
   focalLength,
+  galvo,
   lensData,
   defaultFocalLengthMm,
   opticType,
@@ -809,7 +810,9 @@ function replacements(key: string) {
     return addMenu(`<p>${part.details.replaceAll("\n", "</p><p>")}</p>`);
   if (mount)
     addMenu(
-      `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
+      a.optic === "Galvo"
+        ? `<p>The ${galvo.bracketMm} mm square bracket and motor stand ${galvo.lengthMm} mm tall. An offset plate centers the mirror over the post. Allow ${galvo.lengthMm - galvo.axisMm} mm above the beam for the motor.</p>`
+        : `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
     );
   const focusing =
     key === "optic" &&

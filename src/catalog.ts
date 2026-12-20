@@ -190,6 +190,21 @@ export const xyzStage = {
   driveMm: 158.2 - 30 + 2,
   clampMm: 39 + 2 + 0.4,
 };
+// Single-axis scanner, Ref. GVS011/M drawing 20383-E0W. The shaft points
+// up for horizontal scanning. The offset plate centers the pivot on the post.
+export const galvo = {
+  bracketMm: 46,
+  bracketHeightMm: 57,
+  lengthMm: 86,
+  axisMm: 16.2,
+  rightMm: 32,
+  backMm: 30.5,
+  motorMm: 31,
+  mirrorWidthMm: 18.6,
+  mirrorHeightMm: 14.4,
+  thicknessMm: 1.5,
+  chamferMm: 4.5,
+};
 const spectral = (name: string, mount: string, description: string) =>
   ({
     name,
@@ -216,8 +231,8 @@ export const spectralOptics = {
   ),
   Galvo: spectral(
     "Galvo scanner",
-    "Split clamp and motor bracket",
-    "Single axis · ±3° mechanical",
+    "M4 bracket · Split clamp · Offset plate",
+    "Single axis · Ø10 mm beam · Ref. GVS011/M",
   ),
   Slit: spectral(
     "Spectrometer slit",
