@@ -29,6 +29,14 @@ Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames th
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
 
+## Detector readings
+
+Choose **Add → Photodetector** and place it on a beam. **Detector readings** stays above the inspector while you adjust the source or move other optics. Click a reading to select its sensor. Click the heading to collapse the panel.
+
+- A photodetector measures optical power through its 4 mm front aperture. The bar shows the fraction of source power collected. Try increasing **Beam diameter** to 6 mm or shifting the detector across the beam. Independent sources add in power. Swept sources use the center wavelength.
+- A confocal channel shows relative fluorescence at the center of the scan. **Display gain** only changes the image. When a direct beam hits the same sensor, the sidebar shows its optical power and the scan panel keeps the fluorescence reading separate.
+- The Michelson screen estimates power across the full screen, independent of zoom. The OCT heads show separate powers at the sweep center. The balanced display plots their difference over the sweep.
+
 ## Confocal fluorescence microscope
 
 Open **Confocal microscope** in the header or under **Examples** on a phone. **Reset demo** restores the microscope. **Exit demo** brings back your table. The individual optics and the sample with its XYZ stage are available under **Add**.
@@ -80,6 +88,7 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 ## Model limits
 
+- Photodetectors report simulated incident optical power. The model omits responsivity, electrical gain, noise and saturation. The Michelson screen estimate integrates the 256 × 256 field before display exposure. Spots smaller than a screen pixel can be undersampled.
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the PT1 carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
 - Mirror A uses the standard Thorlabs PT1 with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse BA1/M base fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.
 - The OCT reference uses one PT1 with a proposed 75 × 140 × 10 mm adapter plate and four 1/4-20 screws with washers. Two posts 100 mm apart support KM100 mounts on offset plates. The coordinates refer to the inner table screw. Verify load, clearances and fastener engagement before using real hardware.

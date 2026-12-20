@@ -17,7 +17,12 @@ import {
 } from "./catalog";
 import { trace, traceFree } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
-import { createDetector, expose } from "./detector";
+import {
+  collectedPower,
+  createDetector,
+  expose,
+  formatPower,
+} from "./detector";
 import { scan } from "./oct";
 import { output, spectrum, type Light } from "./source";
 
@@ -207,6 +212,37 @@ paths.onclick = () => {
   dirty = true;
   draw();
 };
+const meterList = byId("meterList");
+function buildMeters() {
+  let number = 0;
+  meterList.innerHTML = items
+    .map((a, i) => {
+      const name =
+        a.optic === "Photodiode"
+          ? "Detector " + ++number
+          : a.role === "Screen" || a.role?.startsWith("Detector")
+            ? a.role
+            : "";
+      return name
+        ? `<button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>`
+        : "";
+    })
+    .join("");
+  byId("meters").hidden = !meterList.childElementCount;
+}
+function reading(
+  sensor: Assembly,
+  value: string,
+  detail: string,
+  fraction?: number,
+) {
+  const row = byId("meter" + items.indexOf(sensor)) as HTMLButtonElement;
+  row.disabled = canvas.classList.contains("placing");
+  row.querySelector("output")!.textContent = value;
+  row.querySelector("small")!.textContent = detail;
+  if (fraction === undefined) row.style.removeProperty("--level");
+  else row.style.setProperty("--level", Math.min(100, 100 * fraction) + "%");
+}
 function simulate() {
   dirty = false;
   dispose(beams);
@@ -217,8 +253,8 @@ function simulate() {
   if (!items.some((a) => a.role === "Beam splitter")) {
     let results = [microscope()];
     let best = -1;
-    for (const source of sources) {
-      const beam = traceFree(source, items);
+    const direct = sources.map((source) => traceFree(source, items));
+    for (const [i, beam] of direct.entries()) {
       showPath(beam, beam.light);
       const { scans, paths } = detectorScans(beam, items);
       for (const emission of paths) showPath(emission, emission.light);
@@ -228,7 +264,7 @@ function simulate() {
         results = scans;
         best = score;
       }
-      if (source === items[selected] && byId("beamStatus"))
+      if (sources[i] === items[selected] && byId("beamStatus"))
         byId("beamStatus").textContent = output(beam.light)
           ? (beam.stop || "Table edge") +
             " · " +
@@ -239,9 +275,49 @@ function simulate() {
               : "")
           : "Source off";
     }
+    const sample = items.find((a) => a.optic === "Slide");
+    const sensors = items.filter((a) => a.optic === "Photodiode");
+    const signal = (n: number) =>
+      n > 0 && n < 0.001 ? n.toExponential(2) : n.toFixed(3);
+    sensors.forEach((sensor, i) => {
+      const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
+        sensor,
+        direct,
+      );
+      if (sourceMw) {
+        const fraction = powerMw / sourceMw;
+        reading(
+          sensor,
+          formatPower(powerMw),
+          `${wavelengths.join(" + ")} nm${swept ? " center" : ""} · ${Number((fraction * 100).toPrecision(3))}% of source`,
+          fraction,
+        );
+      } else if (sample) {
+        const r = results[i] ?? results[0];
+        const line = r.wavelengthNm
+          ? r.wavelengthNm + " nm"
+          : r.signal
+            ? "Combined"
+            : "No signal";
+        reading(
+          sensor,
+          signal(r.signal),
+          line + " · Relative signal at center",
+        );
+      } else {
+        reading(
+          sensor,
+          "0 mW",
+          !sources.length
+            ? "Add a light source"
+            : direct.some((beam) => output(beam.light))
+              ? "No light · Check alignment"
+              : "Source off",
+          0,
+        );
+      }
+    });
     if (!byId("microscope").hidden) {
-      const sample = items.find((a) => a.optic === "Slide");
-      const sensors = items.filter((a) => a.optic === "Photodiode");
       byId("slideScan").hidden = !sample || !sensors.length;
       const multiple = sensors.length > 1;
       const images = byId("enlargeScan");
@@ -249,8 +325,6 @@ function simulate() {
         images.lastChild!.remove();
       while (images.childElementCount < sensors.length)
         images.append(document.createElement("canvas"));
-      const signal = (n: number) =>
-        n > 0 && n < 0.001 ? n.toExponential(2) : n.toFixed(3);
       const span =
         sample && !sample.pointTargets ? (sample.scanWidthUm ?? 200) : 0;
       byId("microStatus").textContent = multiple
@@ -303,8 +377,16 @@ function simulate() {
   // Filter the full screen at each mip level before the GPU blends between them.
   screenLevels.forEach((level, i) => {
     const n = level.width;
-    if (n >= 32) expose(level, result);
-    else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
+    if (n >= 32) {
+      const power = expose(level, result);
+      if (!i)
+        reading(
+          items.find((a) => a.role === "Screen")!,
+          formatPower(power),
+          light.wavelengthNm + " nm · Full screen estimate",
+          power / (output(light) || 1),
+        );
+    } else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
   });
   const texture = new T.CanvasTexture(screenLevels[0]);
   texture.mipmaps = screenLevels;
@@ -355,6 +437,16 @@ function showScan() {
     pathDifferenceMm,
   } = scan(items);
   const { a, b, light } = plus;
+  for (const sensor of items) {
+    if (sensor.role !== "Detector +" && sensor.role !== "Detector −") continue;
+    const power = sensor.role === "Detector +" ? plusMw : minusMw;
+    reading(
+      sensor,
+      power.toFixed(3) + " mW",
+      light.wavelengthNm + " nm · Sweep center",
+      power / (output(light) || 1),
+    );
+  }
   showPath(a, light);
   if (b.splitIndex) showPath(b, light, b.splitIndex);
   // Both outputs share all flights up to the second cube.
@@ -691,6 +783,7 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
     return model;
   });
   items = [...list];
+  buildMeters();
   select(index, rotationTarget);
 }
 export function select(
@@ -698,6 +791,14 @@ export function select(
   target: typeof rotationTarget = "assembly",
 ) {
   selected = index;
+  meterList
+    .querySelectorAll<HTMLButtonElement>("button")
+    .forEach((row) =>
+      row.setAttribute(
+        "aria-current",
+        String(Number(row.dataset.sensor) === index),
+      ),
+    );
   rotationTarget =
     target === "post" && !items[index]?.post ? "assembly" : target;
   if (items[index]?.optic === "Source") dirty = true;

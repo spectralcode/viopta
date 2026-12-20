@@ -231,7 +231,11 @@ const heading = (label: string, back = false) =>
   `<div class="popup-head">${back ? '<button id="back" aria-label="Back">' + icon("back") + "</button>" : ""}<h2>${label}</h2><button id="close" aria-label="Close">${icon("close")}</button></div>`;
 const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
 const thumbnail = (a: Assembly, part = "") =>
-  preview(view.thumbnailUrl(a, part));
+  preview(
+    part === "optic" && a.optic === "Photodiode"
+      ? thumbnails.Photodiode
+      : view.thumbnailUrl(a, part),
+  );
 type Row = {
   name: string;
   detail: string;
@@ -970,9 +974,9 @@ function filterControls(a: Assembly) {
   }
 }
 button("filters").onclick = filterMenu;
-byId("microDetail").onclick = (e) => {
+byId("meterList").onclick = byId("microDetail").onclick = (e) => {
   const row = (e.target as Element).closest<HTMLElement>("[data-sensor]");
-  if (row) inspectPart(Number(row.dataset.sensor));
+  if (row && !placing) inspectPart(Number(row.dataset.sensor));
 };
 button("addChannel").onclick = () => {
   const items = project.assemblies;

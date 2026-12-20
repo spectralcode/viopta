@@ -2,11 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
-import { zoomDetector } from "../src/detector.ts";
+import { collectedPower, formatPower, zoomDetector } from "../src/detector.ts";
 import thumbnails from "../src/thumbnails.json" with { type: "json" };
 import {
   bases,
   directions,
+  diodeRadiusMm,
   nudge,
   holders,
   michelson,
@@ -226,6 +227,68 @@ function picture(result, size = 128, area) {
   pattern(result, image, size, area);
   return image;
 }
+test("the photodetector integrates the front aperture even when the beam center misses", () => {
+  const source = {
+    ...standardAssembly("direct", "Source"),
+    xMm: 112.5,
+    light: { ...defaults, diameterMm: 6 },
+  };
+  const sensor = rotate(standardAssembly("direct", "Photodiode"), Math.PI / 2);
+  const beam = () => traceFree(source, [source, sensor]);
+  const read = () => collectedPower(sensor, [beam()]).powerMw;
+  const expected =
+    defaults.powerMw *
+    (1 - Math.exp(-2 * (diodeRadiusMm / beam().wave.radius) ** 2));
+  assert.ok(Math.abs(read() - expected) < 0.02);
+  source.light.diameterMm = 1.8;
+  assert.equal(formatPower(read()), "5 mW");
+  sensor.yMm += diodeRadiusMm + 0.1;
+  assert.ok(read() > 0 && read() < defaults.powerMw / 2);
+  sensor.yMm += 25;
+  assert.equal(read(), 0);
+  sensor.yMm = source.yMm;
+  sensor.rotationRad += Math.PI;
+  assert.equal(read(), 0);
+});
+
+test("power follows each detector, filter and enabled source independently", () => {
+  const source = { ...standardAssembly("direct", "Source"), xMm: 112.5 };
+  const sensor = rotate(standardAssembly("direct", "Photodiode"), Math.PI / 2);
+  const other = { ...sensor, xMm: 387.5 };
+  const filter = {
+    ...standardAssembly("direct", "Excitation"),
+    xMm: 212.5,
+    rotationRad: Math.PI / 2,
+  };
+  const beam = (wavelengthNm, enabled = true) =>
+    traceFree({ ...source, light: { ...defaults, wavelengthNm, enabled } }, [
+      filter,
+      sensor,
+      other,
+    ]);
+  const beams = [beam(488), beam(480), beam(532), beam(485, false)];
+  const reading = collectedPower(sensor, beams);
+  assert.deepEqual(reading.wavelengths, [488, 480]);
+  assert.equal(formatPower(reading.powerMw), "10 mW");
+  assert.equal(collectedPower(other, beams).powerMw, 0);
+  assert.equal(collectedPower(sensor, []).powerMw, 0);
+  assert.equal(formatPower(0.0025), "2.5 µW");
+  assert.equal(formatPower(1e-6), "1 nW");
+});
+
+test("the full screen integrates both incoherent arms before display exposure", () => {
+  const rig = michelson().filter((a) => a.role);
+  rig.find((a) => a.role === "Source").light = { ...defaults, bandwidthNm: 10 };
+  const screen = rig.find((a) => a.role === "Screen");
+  const power = () =>
+    pattern(trace(rig), new Uint8ClampedArray(128 * 128 * 4), 128);
+  assert.ok(Math.abs(power() - defaults.powerMw / 2) < 1e-6);
+  screen.analyzerDeg = 45;
+  assert.ok(Math.abs(power() - defaults.powerMw / 4) < 1e-6);
+  screen.analyzerDeg = 90;
+  assert.equal(formatPower(power()), "0 mW");
+});
+
 test("detector zoom anchors the pointer and panning stops at the screen edges", () => {
   const spot = { x: 0.25, z: -0.125 };
   const area = zoomDetector(fullDetector, 2, spot);

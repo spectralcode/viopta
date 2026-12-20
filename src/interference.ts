@@ -453,10 +453,15 @@ function flight(
         beam.attenuate(transmission(hole)(Math.hypot(hole.y, hole.z)));
         continue;
       }
+      if (hit.optic === "Photodiode" && d.dot(normal) <= 0) return "Housing";
       beam?.aperture(p, d, point, normal, radius);
       if (
         p.distanceTo(point) > radius &&
-        !(beam && hit.optic === "Pinhole" && beam.transverse.power > 0)
+        !(
+          beam &&
+          (hit.optic === "Pinhole" || hit.optic === "Photodiode") &&
+          beam.transverse.power > 0
+        )
       )
         return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
       switch (hit.optic) {
@@ -879,6 +884,7 @@ export function pattern(
   const wavelength = light.wavelengthNm * 1e-6;
   const k = (2 * Math.PI) / wavelength;
   const pitch = spanMm / size;
+  let total = 0;
   for (let j = 0, iPixel = 0; j < size; j++)
     for (let i = 0; i < size; i++, iPixel += 4) {
       p.copy(screen).addScaledVector(
@@ -906,6 +912,7 @@ export function pattern(
         0,
         u.re ** 2 + u.im ** 2 + v.re ** 2 + v.im ** 2 + cross,
       );
+      total += signal;
       // Shorten the exposure as the spot contracts to keep fringes visible.
       const intensity = 1 - Math.exp(-power * signal * exposure);
       pixels[iPixel] = 4 + intensity * rgb[0];
@@ -913,4 +920,7 @@ export function pattern(
       pixels[iPixel + 2] = 10 + intensity * rgb[2];
       pixels[iPixel + 3] = 255;
     }
+  // Integrate before display exposure. Two 50/50 splitter passes give each
+  // arm 1/4 of the input power. The field normalization is 2/π.
+  return (power * total * pitch ** 2) / (2 * Math.PI);
 }

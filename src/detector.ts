@@ -1,7 +1,46 @@
-import { clamp, screenWidthMm } from "./catalog.ts";
-import { fullDetector, pattern, type trace } from "./interference.ts";
+import { clamp, screenWidthMm, type Assembly } from "./catalog.ts";
+import {
+  fullDetector,
+  pattern,
+  type trace,
+  type traceFree,
+} from "./interference.ts";
+import { output } from "./source.ts";
 
 type Fields = ReturnType<typeof trace>;
+
+// Independent sources add in power. The trace has already applied the
+// photodiode's finite aperture to the field, including off-center hits.
+export function collectedPower(
+  sensor: Assembly,
+  beams: ReturnType<typeof traceFree>[],
+) {
+  let powerMw = 0,
+    sourceMw = 0,
+    swept = false;
+  const wavelengths = new Set<number>();
+  for (const beam of beams) {
+    if (beam.stop !== "Photodetector" || beam.route.at(-1) !== sensor) continue;
+    const power = output(beam.light);
+    if (!power) continue;
+    sourceMw += power;
+    swept ||= beam.light.sweepNm > 0;
+    powerMw += power * beam.weight * beam.transverse.power;
+    wavelengths.add(beam.light.wavelengthNm);
+  }
+  return { powerMw, sourceMw, wavelengths: [...wavelengths], swept };
+}
+
+export function formatPower(mw: number) {
+  if (mw <= Number.EPSILON) return "0 mW";
+  if (mw < 1e-9) return "<1 pW";
+  const scale = clamp(-Math.floor(Math.log10(mw) / 3), 0, 3);
+  return (
+    Number((mw * 1000 ** scale).toPrecision(4)) +
+    " " +
+    ["mW", "µW", "nW", "pW"][scale]
+  );
+}
 
 // Keep the same point on the screen under the cursor or the midpoint of a pinch.
 export function zoomDetector(
@@ -27,8 +66,9 @@ export function expose(
 ) {
   const ctx = target.getContext("2d")!;
   const image = ctx.createImageData(target.width, target.height);
-  pattern(result, image.data, target.width, area);
+  const powerMw = pattern(result, image.data, target.width, area);
   ctx.putImageData(image, 0, 0);
+  return powerMw;
 }
 
 export function createDetector(display: HTMLCanvasElement, label: HTMLElement) {

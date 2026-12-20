@@ -253,8 +253,14 @@
         </div>
       </section>
       <aside aria-label="Assembly inspector">
-        <div id="inspector"></div>
-        <button id="info" data-icon="info">Model details</button>
+        <details id="meters" hidden open>
+          <summary>Detector readings</summary>
+          <div id="meterList"></div>
+        </details>
+        <div id="controls">
+          <div id="inspector"></div>
+          <button id="info" data-icon="info">Model details</button>
+        </div>
       </aside>
       <footer>
         <span data-icon="grid">600 × 450 mm</span><span class="divider"></span
