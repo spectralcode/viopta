@@ -356,15 +356,13 @@ type Row = {
   note?: string;
   active?: boolean;
 };
-function rows(list: Row[]) {
-  list.forEach(({ name, detail, image = "", action, note, active }) => {
-    const b = document.createElement("button");
-    b.className = "row";
-    b.disabled = !action;
-    b.innerHTML = `${image}<span>${name}<small>${detail}</small>${note ? `<small class="note">${note}</small>` : ""}</span>${active ? icon("check") : action ? icon("next") : ""}`;
-    if (action) b.onclick = action;
-    popup.append(b);
-  });
+function addRow({ name, detail, image = "", action, note, active }: Row) {
+  const b = document.createElement("button");
+  b.className = "row";
+  b.disabled = !action;
+  b.innerHTML = `${image}<span>${name}<small>${detail}</small>${note ? `<small class="note">${note}</small>` : ""}</span>${active ? icon("check") : action ? icon("next") : ""}`;
+  if (action) b.onclick = action;
+  popup.append(b);
 }
 function addMenu(html: string) {
   popup.insertAdjacentHTML("beforeend", html);
@@ -404,54 +402,45 @@ function chooseMeasurement(active: Measurement) {
 function measureMenu() {
   cancelPlacement();
   menu("Measure");
-  rows(
-    (Object.keys(measurements) as (keyof typeof measurements)[]).map(
-      (name) => ({
-        name,
-        detail: measurements[name].detail,
-        active: measurement() === name,
-        action: () => chooseMeasurement(name),
-      }),
-    ),
-  );
-  if (measurement() !== "Off")
-    rows([
-      {
-        name: "Hide measurement",
-        detail: "Keep the parts and detector readings",
-        action: () => chooseMeasurement("Off"),
-      },
-    ]);
-  rows([
-    {
-      name: "Live plot",
-      detail: "Track detector readings over time",
-      action: () => {
-        const meters = details("meters");
-        if (meters.hidden) return catalogSearch("detector");
-        close();
-        meters.open = true;
-        const plot = meters.querySelector<HTMLInputElement>("input")!;
-        if (!plot.checked) plot.click();
-        plot.focus();
-      },
-    },
-  ]);
+  const active = measurement();
+  for (const name of Object.keys(measurements) as (keyof typeof measurements)[])
+    addRow({
+      name,
+      detail: measurements[name].detail,
+      active: name === active,
+      action: () => chooseMeasurement(name),
+    });
+  if (active !== "Off")
+    addRow({
+      name: "Hide measurement",
+      detail: "Keep the parts and detector readings",
+      action: () => chooseMeasurement("Off"),
+    });
+  addRow({
+    name: "Live plot",
+    detail: "Track detector readings over time",
+    action: showPlot,
+  });
   if (isDemo())
-    rows([
-      {
-        name: "Edit as project",
-        detail: "Keep this layout and unlock every assembly",
-        action: () => unlock(measurement()),
-      },
-    ]);
+    addRow({
+      name: "Edit as project",
+      detail: "Keep this layout and unlock every assembly",
+      action: () => unlock(active),
+    });
   addMenu(
-    "<p>" +
-      (isDemo()
-        ? "Changing instruments opens an editable project. Undo to return to the example."
-        : "For a guided build, start with File → New project and choose a measurement. Use Add for individual parts.") +
-      "</p>",
+    isDemo()
+      ? "<p>Changing instruments opens an editable project. Undo to return to the example.</p>"
+      : "<p>For a guided build, start with File → New project and choose a measurement. Use Add for individual parts.</p>",
   );
+}
+function showPlot() {
+  const meters = details("meters");
+  if (meters.hidden) return catalogSearch("detector");
+  close();
+  meters.open = true;
+  const plot = meters.querySelector<HTMLInputElement>("input")!;
+  if (!plot.checked) plot.click();
+  plot.focus();
 }
 function showStep() {
   for (const step of document.querySelectorAll<HTMLElement>(".buildStep"))
@@ -513,83 +502,67 @@ function catalog(attach = false) {
   };
 
   const fixed = interferometer();
-  const entries = opticList.filter(
-    (id) =>
-      !(attach && id === "Slide") &&
-      (!fixed || (id !== "Source" && optics[id].type !== "Microscopy")),
-  );
-  function group(label: string, ids: (Optic | Instrument)[]) {
-    if (!ids.length) return;
-    addMenu("<h3>" + label + "</h3>");
-    rows(
-      ids.map((id) => {
-        const image = preview(thumbnails[id]);
-        const action = () => assemblies(id, attach);
-        if (isInstrument(id)) {
-          const used = project.assemblies.some(
-            (b) => uniquePart(b) && b.role === id,
-          );
-          return {
-            name: instrumentName(id),
-            detail: instruments[id],
-            image,
-            action: used ? undefined : action,
-            note: used ? "Already on the table" : undefined,
-          };
-        }
-        const o = optics[id];
-        const detail =
-          o.type === "Microscopy" && !isObjective(id)
-            ? o.description
-            : (id === "Source" ? wavelengthLimits.join("–") + " nm" : id) +
-              " · " +
-              (o.type === "Mirror"
-                ? !attach && !fixed
-                  ? "Ø25.4 mm · PT1 option"
-                  : "Ø25.4 mm"
-                : o.description);
-        return { name: o.name, detail, image, action };
-      }),
-    );
+  const groups: Record<string, (Optic | Instrument)[]> = {
+    Optics: [],
+    Interferometry: [],
+    Lenses: [],
+    Microscopy: [],
+  };
+  for (const id of opticList) {
+    const { type } = optics[id];
+    if (attach && id === "Slide") continue;
+    if (fixed && (id === "Source" || type === "Microscopy")) continue;
+    if (type === "Lens") groups.Lenses.push(id);
+    else if (type === "Microscopy" && id !== "Photodiode")
+      groups.Microscopy.push(id);
+    else groups.Optics.push(id);
   }
-  group(
-    "Optics",
-    entries.filter(
-      (id) =>
-        optics[id].type === "Source" ||
-        optics[id].type === "Mirror" ||
-        id === "Photodiode",
-    ),
-  );
   if (!fixed)
-    group(
-      "Interferometry",
-      (Object.keys(instruments) as Instrument[]).filter(
-        (id) => !attach || id !== "Reference 1",
-      ),
+    groups.Interferometry = (Object.keys(instruments) as Instrument[]).filter(
+      (id) => !attach || id !== "Reference 1",
     );
-  group(
-    "Lenses",
-    entries.filter((id) => optics[id].type === "Lens"),
-  );
-  group(
-    "Microscopy",
-    entries.filter(
-      (id) => optics[id].type === "Microscopy" && id !== "Photodiode",
-    ),
-  );
+  for (const [label, ids] of Object.entries(groups)) {
+    if (!ids.length) continue;
+    addMenu(`<h3>${label}</h3>`);
+    for (const id of ids) {
+      const image = preview(thumbnails[id]);
+      const action = () => assemblies(id, attach);
+      if (isInstrument(id)) {
+        const used = project.assemblies.some(
+          (b) => uniquePart(b) && b.role === id,
+        );
+        addRow({
+          name: instrumentName(id),
+          detail: instruments[id],
+          image,
+          action: used ? undefined : action,
+          note: used ? "Already on the table" : undefined,
+        });
+        continue;
+      }
+      const { name, type, description } = optics[id];
+      let detail = description;
+      if (type === "Mirror")
+        detail =
+          id + " · Ø25.4 mm" + (!attach && !fixed ? " · PT1 option" : "");
+      else if (id === "Source")
+        detail = wavelengthLimits.join("–") + " nm · " + description;
+      else if (type !== "Microscopy" || isObjective(id))
+        detail = id + " · " + description;
+      addRow({ name, detail, image, action });
+    }
+  }
   if (attach) return;
   addMenu("<h3>Standard assemblies</h3>");
-  rows(
-    starters.map(([id, a]) => ({
+  for (const [id, a] of starters)
+    addRow({
       name: title(a),
       detail: partList(a)
         .map((p) => p.id)
         .join(" · "),
       image: preview(thumbnails[id]),
       action: () => place({ ...a }),
-    })),
-  );
+    });
 }
 function assemblies(id: Optic | Instrument, attach: boolean) {
   const target = project.beamHeightMm;
@@ -624,51 +597,49 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
       choices.unshift(keep);
   }
   choices.sort((a, b) => Number(travel(b).fits) - Number(travel(a).fits));
-  rows(
-    choices.map((a) => {
-      const { min, max, fits } = travel(a);
-      const existing =
-        attach &&
-        current().post === a.post &&
-        current().postHolder === a.postHolder;
-      return {
-        name: foldMirror(a)
-          ? "Mirror pair on PT1"
-          : a.stageMm !== undefined
-            ? "Micrometer stage · PT1"
-            : id === "Slide"
-              ? "NanoMax XYZ stage"
-              : existing
-                ? "Keep current support"
-                : bases[a.base].name,
-        detail:
-          id === "Slide"
-            ? xyzStage.id + " · Upright slide adapter"
-            : partList(a)
-                .slice(a.optic ? 2 : 1)
-                .map((p) => p.id)
-                .join(" · "),
-        image: thumbnail({ ...a, heightMm: travel(a).height }),
-        note: fits
-          ? `Matches · ${min}–${max} mm`
-          : `Out of range · ${min}–${max} mm`,
-        action: fits
-          ? () => {
-              if (id === "Generic") {
-                if (!validFocal(input("newFocal"))) return;
-                a.focalLengthMm = input("newFocal").valueAsNumber;
-              }
-              if (attach) {
-                const { xMm, yMm, rotationRad, baseRotationRad } = current();
-                const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
-                edit(alignToBeam(next) ? lensAlignment(others())(next) : next);
-                view.frame();
-              } else place(a);
+  for (const a of choices) {
+    const { min, max, fits, height } = travel(a);
+    const existing =
+      attach &&
+      current().post === a.post &&
+      current().postHolder === a.postHolder;
+    addRow({
+      name: foldMirror(a)
+        ? "Mirror pair on PT1"
+        : a.stageMm !== undefined
+          ? "Micrometer stage · PT1"
+          : id === "Slide"
+            ? "NanoMax XYZ stage"
+            : existing
+              ? "Keep current support"
+              : bases[a.base].name,
+      detail:
+        id === "Slide"
+          ? xyzStage.id + " · Upright slide adapter"
+          : partList(a)
+              .slice(a.optic ? 2 : 1)
+              .map((p) => p.id)
+              .join(" · "),
+      image: thumbnail({ ...a, heightMm: height }),
+      note: fits
+        ? `Matches · ${min}–${max} mm`
+        : `Out of range · ${min}–${max} mm`,
+      action: fits
+        ? () => {
+            if (id === "Generic") {
+              if (!validFocal(input("newFocal"))) return;
+              a.focalLengthMm = input("newFocal").valueAsNumber;
             }
-          : undefined,
-      };
-    }),
-  );
+            if (attach) {
+              const { xMm, yMm, rotationRad, baseRotationRad } = current();
+              const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
+              edit(alignToBeam(next) ? lensAlignment(others())(next) : next);
+              view.frame();
+            } else place(a);
+          }
+        : undefined,
+    });
+  }
   addMenu(
     '<button id="changeBeam" class="link">Change default beam height</button>',
   );
@@ -706,58 +677,54 @@ function replacements(key: string) {
     addMenu(
       `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
     );
-  rows(
-    alternatives(a, key).map((b) => {
-      const info = partList(b).find((p) => p.key === key)!;
-      const range = travel(b);
-      const same = mount
-        ? b.base === a.base &&
-          b.post === a.post &&
-          b.postHolder === a.postHolder
-        : info.id === part.id;
-      const conflict = placementProblem(b);
-      const describe =
-        key === "optic"
-          ? band(b)
-            ? title(b)
-            : optics[b.optic!].description
-          : key === "base"
-            ? bases[b.base].name
-            : mount
-              ? `TR${b.post}/M · PH${b.postHolder}/M`
-              : `${b[key as "post" | "postHolder"]} mm · ${range.min}–${range.max} mm height`;
-      return {
-        name: mount ? bases[b.base].name : info.id,
-        image: thumbnail(b, mount ? "" : key),
-        detail: describe,
-        active: same,
-        note: same
-          ? "Current"
-          : conflict
-            ? "No space here"
-            : !a.post
-              ? ""
-              : range.fits
-                ? "Keeps height"
-                : `Moves to ${range.height} mm`,
-        action:
-          same || conflict
-            ? undefined
-            : () => {
-                if (!a.post || range.fits) {
-                  edit(b);
-                  return;
-                }
-                menu("Change height?", () => replacements(key));
-                addMenu(
-                  `<p>This assembly reaches ${range.min}–${range.max} mm. The height would change from ${b.heightMm} to ${range.height} mm.</p><button class="primary confirm">Use ${range.height} mm</button>`,
-                );
-                popup.querySelector<HTMLButtonElement>(".confirm")!.onclick =
-                  () => edit({ ...b, heightMm: range.height });
-              },
-      };
-    }),
-  );
+  for (const b of alternatives(a, key)) {
+    const info = partList(b).find((p) => p.key === key)!;
+    const range = travel(b);
+    const same = mount
+      ? b.base === a.base && b.post === a.post && b.postHolder === a.postHolder
+      : info.id === part.id;
+    const conflict = placementProblem(b);
+    const describe =
+      key === "optic"
+        ? band(b)
+          ? title(b)
+          : optics[b.optic!].description
+        : key === "base"
+          ? bases[b.base].name
+          : mount
+            ? `TR${b.post}/M · PH${b.postHolder}/M`
+            : `${b[key as "post" | "postHolder"]} mm · ${range.min}–${range.max} mm height`;
+    addRow({
+      name: mount ? bases[b.base].name : info.id,
+      image: thumbnail(b, mount ? "" : key),
+      detail: describe,
+      active: same,
+      note: same
+        ? "Current"
+        : conflict
+          ? "No space here"
+          : !a.post
+            ? ""
+            : range.fits
+              ? "Keeps height"
+              : `Moves to ${range.height} mm`,
+      action:
+        same || conflict
+          ? undefined
+          : () => {
+              if (!a.post || range.fits) {
+                edit(b);
+                return;
+              }
+              menu("Change height?", () => replacements(key));
+              addMenu(
+                `<p>This assembly reaches ${range.min}–${range.max} mm. The height would change from ${b.heightMm} to ${range.height} mm.</p><button class="primary confirm">Use ${range.height} mm</button>`,
+              );
+              popup.querySelector<HTMLButtonElement>(".confirm")!.onclick =
+                () => edit({ ...b, heightMm: range.height });
+            },
+    });
+  }
 }
 
 function place(a: Assembly) {
@@ -999,24 +966,22 @@ function filterMenu() {
     addMenu(
       "<p>Choose an excitation → emission pair to match the source, label and installed filters.</p>",
     );
-    rows(
-      labelOptions.map((nm) => ({
+    for (const nm of labelOptions)
+      addRow({
         name: labelText(nm),
         detail:
           nm === defaultLabel ? "Green · MDF-GFP2 bands" : "Generic filter set",
         image: `<i class="swatch" style="background:rgb(${spectrum(labels[nm].emissionNm).rgb})"></i>`,
         action: () => commit({ ...project, assemblies: matchLabel(items, nm) }),
-      })),
-    );
+      });
   }
   addMenu("<h3>Installed filters</h3>");
-  rows(
-    items.filter(band).map((a) => ({
+  for (const a of items.filter(band))
+    addRow({
       name: title(a),
       detail: description(a),
       action: () => inspectPart(items.indexOf(a)),
-    })),
-  );
+    });
   addMenu(
     '<button class="link" id="moreFilters">Add a filter or splitter</button>',
   );
@@ -1253,8 +1218,8 @@ function inspect() {
   }
   button("list").onclick = () => {
     menu("On the table");
-    rows(
-      project.assemblies.map((b, i) => ({
+    for (const [i, b] of project.assemblies.entries())
+      addRow({
         name: title(b),
         image: thumbnail(b),
         detail: `X ${b.xMm} · Y ${b.yMm} mm`,
@@ -1263,8 +1228,7 @@ function inspect() {
           inspectPart(i);
           view.frame();
         },
-      })),
-    );
+      });
   };
   button("copy").onclick = () => place(a);
   button("delete").onclick = remove;
@@ -1452,23 +1416,17 @@ function setHeight(n: number) {
   addMenu(
     `<p>This post reaches ${r.min}–${r.max} mm. Choose a different post or use the nearest height.</p>`,
   );
-  const options = posts
-    .map((post) => ({ ...b, post }))
-    .filter((c) => travel(c).fits);
-  rows(
-    options.map((c) => ({
-      name: "TR" + c.post + "/M",
-      detail: "Set height to " + n + " mm",
-      action: () => edit(c),
-    })),
-  );
-  rows([
-    {
-      name: "Keep current post",
-      detail: "Set height to " + r.height + " mm",
-      action: () => edit({ ...b, heightMm: r.height }),
-    },
-  ]);
+  const option = (name: string, next: Assembly) =>
+    addRow({
+      name,
+      detail: `Set height to ${next.heightMm} mm`,
+      action: () => edit(next),
+    });
+  for (const post of posts) {
+    const next = { ...b, post };
+    if (travel(next).fits) option(`TR${post}/M`, next);
+  }
+  option("Keep current post", { ...b, heightMm: r.height });
 }
 
 function knobDrag(
@@ -1807,13 +1765,8 @@ button("resetMicroscope").onclick = button("resetDemo").onclick = () =>
 button("examples").onclick = () => {
   cancelPlacement();
   menu("Examples");
-  rows(
-    (Object.keys(examples) as Example[]).map((name) => ({
-      name,
-      detail: "",
-      action: () => example(name),
-    })),
-  );
+  for (const name of Object.keys(examples) as Example[])
+    addRow({ name, detail: "", action: () => example(name) });
 };
 const beamSize = input("beamSize");
 beamSize.min = String(diameterLimits[0]);
