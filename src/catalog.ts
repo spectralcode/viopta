@@ -341,6 +341,11 @@ export const starter = (base: Base, post: boolean): Assembly => ({
   ...standardAssembly(base),
   ...(!post ? { post: 0, postHolder: 0, heightMm: 10 } : {}),
 });
+export const starters = [
+  ["postAssembly", starter("BA1/M", true)],
+  ["postWithHolder", starter("direct", true)],
+  ["base", starter("BA1/M", false)],
+] as const;
 export function turnAssembly(a: Assembly, steps: number) {
   return rotate(a, (steps * Math.PI) / 2);
 }

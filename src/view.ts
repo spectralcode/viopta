@@ -554,6 +554,7 @@ let real = false,
   environment: T.WebGLRenderTarget | undefined;
 let items: Assembly[] = [],
   selected = -1,
+  highlighted = "",
   models: ReturnType<typeof makeAssembly>[] = [];
 let width = 1,
   height = 1;
@@ -673,6 +674,7 @@ new ResizeObserver(resize).observe(canvas);
 
 export function sync(list: Assembly[], index: number) {
   dirty = true;
+  highlighted = "";
   if (index !== selected || list[index]?.role !== items[selected]?.role)
     rotationTarget = "";
   items = [...list];
@@ -731,6 +733,8 @@ export function previewLight(light: Light) {
   draw();
 }
 export function highlight(name: string) {
+  if (name === highlighted) return;
+  highlighted = name;
   models[selected]?.root.children.forEach((group) =>
     group.traverse((o) => {
       if (o instanceof T.Mesh && o.material.emissive)
@@ -1086,7 +1090,7 @@ export function saveImage() {
 }
 
 const cache = new Map<string, string>();
-export function thumbnail(a: Assembly, part = "") {
+export function thumbnailUrl(a: Assembly, part = "") {
   const key = [
     part,
     a.base,
@@ -1097,40 +1101,41 @@ export function thumbnail(a: Assembly, part = "") {
     a.role,
     real,
   ].join();
-  if (!cache.has(key)) {
-    const sample = makeAssembly(a, real);
-    const obj = part ? sample.root.getObjectByName(part)! : sample.root;
-    const preview = new T.Scene();
-    preview.add(obj);
-    const bounds = new T.Box3().setFromObject(obj);
-    const center = bounds.getCenter(new T.Vector3());
-    const r = bounds.getSize(new T.Vector3()).length() * 0.53;
-    const cam = new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
-    cam.up.set(0, 0, 1);
-    cam.position
-      .copy(center)
-      .add(new T.Vector3(100, a.optic === "Photodiode" ? 175 : -175, 112));
-    cam.lookAt(center);
-    const keyLight = new T.DirectionalLight(0xffffff, 3);
-    keyLight.position.set(-50, -100, 130);
-    preview.add(keyLight, new T.AmbientLight(0xffffff, 1.3));
-    preview.environment = scene.environment;
-    const size = 96 / renderer.getPixelRatio();
-    renderer.setViewport(0, 0, size, size);
-    renderer.setScissor(0, 0, size, size);
-    renderer.setScissorTest(true);
-    renderer.render(preview, cam);
-    const bitmap = document.createElement("canvas");
-    bitmap.width = bitmap.height = 96;
-    bitmap
-      .getContext("2d")!
-      .drawImage(canvas, 0, canvas.height - 96, 96, 96, 0, 0, 96, 96);
-    cache.set(key, bitmap.toDataURL());
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, width, height);
-    dispose(sample.root);
-    if (part) dispose(obj);
-    draw();
-  }
-  return `<img class="thumb" src="${cache.get(key)}" alt="">`;
+  if (!cache.has(key)) cache.set(key, renderThumbnail(a, part).toDataURL());
+  return cache.get(key)!;
+}
+export function renderThumbnail(a: Assembly, part = "") {
+  const sample = makeAssembly(a, real);
+  const obj = part ? sample.root.getObjectByName(part)! : sample.root;
+  const preview = new T.Scene();
+  preview.add(obj);
+  const bounds = new T.Box3().setFromObject(obj);
+  const center = bounds.getCenter(new T.Vector3());
+  const r = bounds.getSize(new T.Vector3()).length() * 0.53;
+  const cam = new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
+  cam.up.set(0, 0, 1);
+  cam.position
+    .copy(center)
+    .add(new T.Vector3(100, a.optic === "Photodiode" ? 175 : -175, 112));
+  cam.lookAt(center);
+  const keyLight = new T.DirectionalLight(0xffffff, 3);
+  keyLight.position.set(-50, -100, 130);
+  preview.add(keyLight, new T.AmbientLight(0xffffff, 1.3));
+  preview.environment = scene.environment;
+  const size = 96 / renderer.getPixelRatio();
+  renderer.setViewport(0, 0, size, size);
+  renderer.setScissor(0, 0, size, size);
+  renderer.setScissorTest(true);
+  renderer.render(preview, cam);
+  const bitmap = document.createElement("canvas");
+  bitmap.width = bitmap.height = 96;
+  bitmap
+    .getContext("2d")!
+    .drawImage(canvas, 0, canvas.height - 96, 96, 96, 0, 0, 96, 96);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, width, height);
+  dispose(sample.root);
+  if (part) dispose(obj);
+  draw();
+  return bitmap;
 }

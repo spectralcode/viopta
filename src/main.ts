@@ -24,7 +24,7 @@ import {
   fitsTable,
   translation,
   standardAssembly,
-  starter,
+  starters,
   title,
   travel,
   turnAssembly,
@@ -44,6 +44,7 @@ import {
 } from "./catalog";
 import { band, description, matchLabel, secondChannel } from "./channels";
 import { icon, decorate } from "./icons";
+import thumbnails from "./thumbnails.json";
 import { lensAlignment } from "./interference";
 import {
   defaults,
@@ -53,7 +54,7 @@ import {
   type Light,
 } from "./source";
 import * as view from "./view";
-import { byId, thumbnail } from "./view";
+import { byId } from "./view";
 
 const canvas = document.querySelector("canvas")!;
 const panel = byId("inspector"),
@@ -228,6 +229,9 @@ function remove() {
 
 const heading = (label: string, back = false) =>
   `<div class="popup-head">${back ? '<button id="back" aria-label="Back">' + icon("back") + "</button>" : ""}<h2>${label}</h2><button id="close" aria-label="Close">${icon("close")}</button></div>`;
+const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
+const thumbnail = (a: Assembly, part = "") =>
+  preview(view.thumbnailUrl(a, part));
 type Row = {
   name: string;
   detail: string;
@@ -294,25 +298,20 @@ function catalog(attach = false) {
               (optics[id].type === "Mirror"
                 ? "Ø25.4 mm"
                 : optics[id].description),
-        image: thumbnail(standardAssembly("BA1/M", id), "optic"),
+        image: preview(thumbnails[id]),
         action: () => assemblies(id, attach),
       })),
   );
   if (attach) return;
   popup.insertAdjacentHTML("beforeend", "<h3>Standard assemblies</h3>");
-  const options = [
-    starter("BA1/M", true),
-    starter("direct", true),
-    starter("BA1/M", false),
-  ];
   rows(
-    options.map((a) => ({
+    starters.map(([id, a]) => ({
       name: title(a),
       detail: partList(a)
         .map((p) => p.id)
         .join(" · "),
-      image: thumbnail(a),
-      action: () => place(a),
+      image: preview(thumbnails[id]),
+      action: () => place({ ...a }),
     })),
   );
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
 import { zoomDetector } from "../src/detector.ts";
+import thumbnails from "../src/thumbnails.json" with { type: "json" };
 import {
   bases,
   directions,
@@ -17,6 +18,7 @@ import {
   translation,
   snap,
   standardAssembly,
+  starters,
   table,
   travel,
   turnAssembly,
@@ -34,6 +36,13 @@ import {
 } from "../src/interference.ts";
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
+
+test("every Add menu entry has an offline preview", () => {
+  const ids = [...Object.keys(optics), ...starters.map(([id]) => id)];
+  assert.deepEqual(Object.keys(thumbnails).sort(), ids.sort());
+  for (const id of ids)
+    assert.match(thumbnails[id], /^data:image\/webp;base64,UklGR/, id);
+});
 
 test("the M4 setscrew leans in one bore and rests just above its floor", () => {
   for (const real of [false, true]) {

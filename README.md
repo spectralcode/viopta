@@ -76,6 +76,8 @@ Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cub
 
 Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run dev`. Run `npm test` for the mechanical and optical checks. `npm run build` type-checks and writes a static site to `dist/`. Use `npm run preview` to test that build. The relative asset URLs support a GitHub Pages project path.
 
+**Add** uses bundled previews so opening the catalog requires no 3D rendering. After changing a catalog model, run `await import("/scripts/thumbnails.mjs")` in the browser console on a fresh dev page. Replace `src/thumbnails.json` with the downloaded file.
+
 ## Model limits
 
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the PT1 carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
