@@ -109,8 +109,23 @@ export function spatialField(gaussian: boolean) {
       im: mix(k + 1) * (1 - v) + mix(k + 2 * size + 1) * v,
     };
   }
+  // Sample a display plane without changing the field used by the detector.
+  function profile(gouy: number) {
+    if (!data) return;
+    const slice = data.slice();
+    propagate(slice, gouy - previous);
+    const amplitude = new Uint8Array(size * size);
+    for (let i = 0; i < amplitude.length; i++) {
+      amplitude[i] = Math.min(
+        255,
+        Math.round(192 * Math.sqrt(slice[2 * i] ** 2 + slice[2 * i + 1] ** 2)),
+      );
+    }
+    return { amplitude, size, width: size * pitch };
+  }
   return {
     advance,
+    profile,
     sampleMask,
     at,
     get power() {

@@ -177,6 +177,21 @@ test("an opaque post before the beam splitter removes both contributions", () =>
     assert.equal(arm.field(screen).im, 0);
   }
 });
+test("clipping the center leaves a diffracted beam and a visible contribution", () => {
+  const rig = michelson();
+  rig[0].heightMm = 117.4;
+  const result = trace(rig);
+  const { a } = result;
+  assert.equal(a.centerLoss, "Mirror A");
+  assert.ok(a.lost < a.total);
+  const section = a.sections.at(-1);
+  assert.ok(section.fraction > 0 && section.fraction < 0.5);
+  assert.ok(section.profile.amplitude.some((v) => v > 0));
+  assert.ok(section.profile.amplitude.some((v) => v === 0));
+  const initial = picture(result);
+  rig[1].stageMm = (defaults.wavelengthNm * 1e-6) / 4;
+  assert.notDeepEqual(initial, picture(trace(rig)));
+});
 test("Zemax singlets refract parallel light to their nominal focal lengths", () => {
   for (const [id, f] of [
     ["LB1471", 50],

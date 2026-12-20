@@ -95,6 +95,12 @@ export function envelope(light: Light) {
     radiusAt(distance: number) {
       return Math.hypot(x + u * distance, y + v * distance);
     },
+    gouyAt(distance: number) {
+      return Math.atan2(y + v * distance, x + u * distance);
+    },
+    get slopeSquared() {
+      return u * u + v * v;
+    },
     get focus() {
       return -(x * u + y * v) / (u * u + v * v);
     },

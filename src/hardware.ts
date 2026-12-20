@@ -727,6 +727,7 @@ export function dispose(group: T.Object3D) {
     if (o instanceof T.Mesh) {
       o.geometry.dispose();
       o.material.map?.dispose();
+      o.material.uniforms?.densityMap?.value?.dispose();
       o.material.dispose();
     }
   });

@@ -27,8 +27,8 @@ const beams = new T.Group();
 scene.add(beams);
 let dirty = false;
 
-// Camera-facing ribbons integrate a soft cross-section through the beam.
-// Width follows the optical envelope. A narrow halo keeps a waist visible at table scale.
+// Integrate the scattered light along the camera ray inside each beam segment.
+// The squared radius is quadratic in distance in a homogeneous medium.
 function showPath(
   beam: ReturnType<typeof traceFree> | ReturnType<typeof trace>["a"],
   light: Light,
@@ -37,74 +37,126 @@ function showPath(
   const power = output(light);
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
-  const { path, radii, fractions, spots } = beam;
+  const { path, radii, spots, sections } = beam;
+  function branchPower(i: number) {
+    if ("splitIndex" in beam) {
+      if (beam.returnIndex && i > beam.returnIndex) return power * 0.25;
+      if (beam.splitIndex && i > beam.splitIndex) return power * 0.5;
+    }
+    return power;
+  }
   if (byId("paths").getAttribute("aria-pressed") === "true") {
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
-        b = path[i];
-      if (a.distanceTo(b) < 0.001) continue;
-      const shape = new T.BufferGeometry().setFromPoints([a, a, b, b]);
-      shape.setIndex([0, 1, 2, 2, 1, 3]);
-      const r = Math.hypot(0.23, radii[i - 1]),
-        s = Math.hypot(0.23, radii[i]);
-      shape.setAttribute(
-        "edge",
-        new T.Float32BufferAttribute([-r, r, -s, s], 1),
+        b = path[i],
+        length = a.distanceTo(b);
+      const section = sections[i - 1];
+      if (length < 0.001 || section.fraction < 1e-8) continue;
+      const direction = b.clone().sub(a).normalize();
+      const rotation = new T.Quaternion().setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        direction,
       );
-      const split =
-        "splitIndex" in beam && beam.splitIndex && i > beam.splitIndex;
-      const returned = split && i === path.length - 1;
+      const inverse = rotation.clone().invert();
+      const r = Math.hypot(0.26, radii[i - 1]),
+        s = Math.hypot(0.26, radii[i]);
+      const geometry = new T.CylinderGeometry(
+        2.6 * s,
+        2.6 * r,
+        length,
+        real ? 24 : 10,
+      );
+      const image = real ? section.profile : undefined;
+      const map = image
+        ? new T.DataTexture(
+            image.amplitude,
+            image.size,
+            image.size,
+            T.RedFormat,
+          )
+        : null;
+      if (map) {
+        map.minFilter = map.magFilter = T.LinearFilter;
+        map.needsUpdate = true;
+      }
       const material = new T.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        side: T.DoubleSide,
         blending: T.AdditiveBlending,
         uniforms: {
           tint: { value: color },
           power: {
             value:
-              power * fractions[i - 1] * (returned ? 0.25 : split ? 0.5 : 1),
+              branchPower(i) *
+              (map ? 1 : section.fraction) *
+              (section.glass ? 0.12 : 1),
           },
+          segment: {
+            value: new T.Vector4(length, r * r, s * s, section.spread),
+          },
+          densityMap: { value: map },
+          fieldWidth: { value: image?.width ?? 0 },
+          right: { value: section.right.clone().applyQuaternion(inverse) },
+          up: { value: section.up.clone().applyQuaternion(inverse) },
           gaussian: { value: light.gaussian },
-          axis: { value: b.clone().sub(a).normalize() },
         },
+        defines: { SAMPLES: real ? 16 : 1 },
         vertexShader: `
-          uniform vec3 axis;
-          attribute float edge;
-          varying vec2 offset;
+          varying vec3 start,ray;
           void main(){
             vec4 p=modelViewMatrix*vec4(position,1.);
-            vec3 dir=mat3(modelViewMatrix)*axis;
-            vec3 sight=isOrthographic ? vec3(0.,0.,1.) : normalize(-p.xyz);
-            vec2 normal=cross(sight,dir).xy;
-            p.xy+=normal/max(length(normal),0.0001)*edge*2.7;
-            offset=vec2(edge,abs(edge));
+            start=position;
+            ray=transpose(mat3(modelViewMatrix))*(isOrthographic?vec3(0.,0.,-1.):p.xyz);
             gl_Position=projectionMatrix*p;
           }`,
         fragmentShader: `
-          uniform vec3 tint;
-          uniform float power;
+          varying vec3 start,ray;
+          uniform vec4 segment;
+          uniform vec3 tint,right,up;
+          uniform float power,fieldWidth;
           uniform bool gaussian;
-          varying vec2 offset;
+          uniform sampler2D densityMap;
+          float width2(float y){
+            float f=clamp(y/segment.x+0.5,0.,1.);
+            return max(0.06,mix(segment.y,segment.z,f)-segment.w*f*(1.-f));
+          }
           void main(){
-            float r=2.7*offset.x/offset.y;
-            float profile=gaussian?exp(-2.*r*r):sqrt(max(0.,1.-r*r));
-            float glow=0.115*exp(-0.55*r*r);
-            float brightness=1.-exp(-0.32*sqrt(power/offset.y));
-            gl_FragColor=vec4(tint,brightness*(profile+glow));
+            vec3 d=normalize(ray);
+            float slope=max(0.000001,dot(d.xz,d.xz));
+            float end=(segment.x*0.5-sign(d.y)*start.y)/max(abs(d.y),0.000001);
+            float closest=clamp(-dot(start.xz,d.xz)/slope,0.,end);
+            float w2=width2(start.y+d.y*closest);
+            float halfSpan=2.6*sqrt(w2/slope);
+            float first=max(0.,closest-halfSpan);
+            float stride=(min(end,closest+halfSpan)-first)/float(SAMPLES);
+            float density=0.;
+            for(int j=0;j<SAMPLES;j++){
+              vec3 p=start+d*(first+(float(j)+0.5)*stride);
+              float radius2=width2(p.y);
+              float r2=dot(p.xz,p.xz)/radius2;
+              float value=gaussian?exp(-2.*r2):0.5*step(r2,1.);
+              if(fieldWidth>0.){
+                vec2 uv=vec2(dot(p,right),dot(p,up))/(sqrt(radius2)*fieldWidth)+0.5;
+                float field=texture2D(densityMap,uv).r*1.328125;
+                value=field*field;
+              }
+              density+=value/radius2;
+            }
+            float brightness=1.-exp(-0.25*sqrt(max(0.,power*density*stride)));
+            gl_FragColor=vec4(tint,brightness);
             #include <colorspace_fragment>
           }`,
       });
-      material.forceSinglePass = true;
-      beams.add(new T.Mesh(shape, material));
+      const volume = new T.Mesh(geometry, material);
+      volume.quaternion.copy(rotation);
+      volume.position.lerpVectors(a, b, 0.5);
+      beams.add(volume);
     }
   }
   for (const spot of spots) {
-    if (
-      skip &&
-      path.slice(0, skip + 1).some((p) => spot.point.distanceTo(p) < 0.01)
-    )
-      continue;
+    if (spot.index <= skip) continue;
+    const incident =
+      branchPower(spot.index) * sections[spot.index - 1].fraction;
     const glow = new T.Mesh(
       new T.PlaneGeometry(1, 1),
       new T.ShaderMaterial({
@@ -115,7 +167,7 @@ function showPath(
         uniforms: {
           tint: { value: color },
           intensity: {
-            value: Math.min(1, Math.sqrt(power) / Math.max(1, spot.radius)),
+            value: Math.min(1, Math.sqrt(incident) / Math.max(1, spot.radius)),
           },
         },
         vertexShader: `varying vec2 v;void main(){v=uv-0.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,

@@ -76,15 +76,30 @@ function beamPath(start: V, source: Assembly) {
   const { right, up } = launch(source);
   const wave = envelope(light),
     path = [start.clone()],
-    fractions = [1],
     radii = [wave.radius];
-  const spots: { point: V; radius: number; normal: V }[] = [];
+  const spots: { point: V; radius: number; normal: V; index: number }[] = [];
+  const sections: {
+    spread: number;
+    fraction: number;
+    glass: boolean;
+    profile: ReturnType<typeof transverse.profile>;
+    right: V;
+    up: V;
+  }[] = [];
   let length = 0,
     opticalLength = 0,
     lensCount = 0;
-  function add(p: V) {
+  function add(p: V, glass = false) {
+    const length = p.distanceTo(path[path.length - 1]);
+    sections.push({
+      spread: glass ? 0 : wave.slopeSquared * length ** 2,
+      fraction: transverse.power,
+      glass,
+      profile: glass ? undefined : transverse.profile(wave.gouyAt(-length / 2)),
+      right: right.clone(),
+      up: up.clone(),
+    });
     path.push(p.clone());
-    fractions.push(transverse.power);
     radii.push(wave.radius);
   }
   // Follow the chief ray even if a stop covers its center. The aperture
@@ -116,7 +131,6 @@ function beamPath(start: V, source: Assembly) {
         : q.length();
       return r <= clear ? 1 : 0;
     });
-    fractions[fractions.length - 1] = transverse.power;
   }
   function reflect(normal: V) {
     right.reflect(normal);
@@ -133,7 +147,6 @@ function beamPath(start: V, source: Assembly) {
         .addScaledVector(up, y * wave.radius);
       return q.z <= 0 && Math.abs(q.dot(side)) < 12.5 ? 0 : 1;
     });
-    fractions[fractions.length - 1] = transverse.power;
   }
   function advance(p: V, normal?: V) {
     const last = path[path.length - 1],
@@ -149,6 +162,7 @@ function beamPath(start: V, source: Assembly) {
     add(p);
     if (normal)
       spots.push({
+        index: path.length - 1,
         point: p.clone(),
         radius: wave.radius,
         normal: normal.clone(),
@@ -169,12 +183,12 @@ function beamPath(start: V, source: Assembly) {
     length += entry.distanceTo(p);
     opticalLength += entry.distanceTo(p) * n;
     lensCount++;
-    add(p);
+    add(p, true);
   }
   return {
     path,
     radii,
-    fractions,
+    sections,
     spots,
     wave,
     transverse,
@@ -437,7 +451,8 @@ export function trace(assemblies: Assembly[]) {
       { ...mirror, reflect: true, name: "Mirror " + id },
       { ...splitter, reflect: id === "A", name: "Return at splitter" },
     ];
-    let splitIndex = 0;
+    let splitIndex = 0,
+      returnIndex = 0;
     function walk(p: V, d: V, beam?: Path) {
       for (const s of surfaces) {
         const fail = flight(p, d, items, n, { beam, target: s });
@@ -462,6 +477,7 @@ export function trace(assemblies: Assembly[]) {
         );
         if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
         if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
+        if (beam && s === surfaces[2]) returnIndex = beam.path.length - 1;
         if (s.reflect) {
           beam?.reflect(s.normal);
           d.reflect(s.normal);
@@ -517,6 +533,7 @@ export function trace(assemblies: Assembly[]) {
     return {
       ...beam,
       splitIndex,
+      returnIndex,
       centerLoss,
       spot,
       exit,
