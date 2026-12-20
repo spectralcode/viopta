@@ -326,10 +326,10 @@ function showScan() {
     `PD+ ${plusMw.toFixed(3)} · PD− ${minusMw.toFixed(3)} mW`;
   const ctx = (byId("scan") as HTMLCanvasElement).getContext("2d")!;
   ctx.setTransform(3.2, 0, 0, 3.2, 0, 0);
-  ctx.fillStyle = "#0d222b";
+  ctx.fillStyle = "#0d1d2e";
   ctx.fillRect(0, 0, 200, 210);
   function label(text: string, y: number, right = false) {
-    ctx.fillStyle = right ? "#b9d1da" : "#ffffff";
+    ctx.fillStyle = right ? "#bed0e2" : "#ffffff";
     ctx.font = "11px Segoe UI, sans-serif";
     ctx.textAlign = right ? "right" : "left";
     ctx.fillText(text, right ? 191 : 9, y);
@@ -342,12 +342,12 @@ function showScan() {
       ...values,
       -Math.min(...values),
     );
-    ctx.fillStyle = "#27404b";
+    ctx.fillStyle = "#28405a";
     for (let i = 0; i < 5; i++) {
       ctx.fillRect(9 + i * 45.5, top, 0.6, 58);
       ctx.fillRect(9, top + i * 14.5, 182, 0.6);
     }
-    ctx.strokeStyle = bipolar ? "#5ee6cc" : "#ffbd77";
+    ctx.strokeStyle = bipolar ? "#7ac7ff" : "#ffbd77";
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     values.forEach((v, i) =>
@@ -416,22 +416,24 @@ function showScan() {
       " nm" +
       (spectrum(light.wavelengthNm).falseColor ? " · false color" : "");
 }
-function backdrop() {
-  const c = document.createElement("canvas");
-  c.width = 2;
-  c.height = 512;
-  const ctx = c.getContext("2d")!;
+const backdrop = document.createElement("canvas");
+backdrop.width = 2;
+backdrop.height = 512;
+const background = new T.CanvasTexture(backdrop);
+background.colorSpace = T.SRGBColorSpace;
+scene.background = background;
+export function setTheme(dark: boolean) {
+  const ctx = backdrop.getContext("2d")!;
   const gradient = ctx.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, "#414851");
-  gradient.addColorStop(0.65, "#9da6ac");
-  gradient.addColorStop(1, "#707981");
+  gradient.addColorStop(0, dark ? "#0e151f" : "#414851");
+  gradient.addColorStop(0.65, dark ? "#354455" : "#9da6ac");
+  gradient.addColorStop(1, dark ? "#192430" : "#707981");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 2, 512);
-  const texture = new T.CanvasTexture(c);
-  texture.colorSpace = T.SRGBColorSpace;
-  return texture;
+  background.needsUpdate = true;
+  outline.material.color.set(dark ? 0x86caff : 0x0e639c);
+  draw();
 }
-scene.background = backdrop();
 // The walls beyond the table are visible in the mirrors only.
 const wall = document.createElement("canvas");
 wall.width = wall.height = 512;
@@ -502,7 +504,7 @@ scene.add(light, light.target, ambient);
 
 const outline = new T.LineLoop(
   new T.BufferGeometry(),
-  new T.LineBasicMaterial({ color: 0x008c84 }),
+  new T.LineBasicMaterial(),
 );
 outline.renderOrder = 10;
 scene.add(outline);
@@ -672,7 +674,7 @@ export function highlight(name: string) {
   models[selected]?.root.children.forEach((group) =>
     group.traverse((o) => {
       if (o instanceof T.Mesh && o.material.emissive)
-        o.material.emissive.set(group.name === name ? 0x005b53 : 0);
+        o.material.emissive.set(group.name === name ? 0x0e639c : 0);
     }),
   );
   draw();

@@ -1251,6 +1251,23 @@ function mode(real: boolean) {
   } catch {}
 }
 decorate();
+const root = document.documentElement;
+function applyTheme() {
+  const dark = root.dataset.theme === "dark";
+  button("theme").setAttribute("aria-pressed", String(dark));
+  button("theme").title = dark
+    ? "Switch to light theme"
+    : "Switch to dark theme";
+  view.setTheme(dark);
+}
+applyTheme();
+button("theme").onclick = () => {
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme();
+  try {
+    localStorage.setItem("viota.theme", root.dataset.theme);
+  } catch {}
+};
 function example(assemblies?: Assembly[]) {
   cancelPlacement();
   if (!isDemo()) workspace = project;
@@ -1313,7 +1330,7 @@ document
 document.addEventListener("pointerdown", (e) => {
   if (
     !popup.contains(e.target as Node) &&
-    !(e.target as Element).closest("[data-part]")
+    !(e.target as Element).closest("[data-part], #theme")
   )
     close();
 });

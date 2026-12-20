@@ -4,6 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>viota · Virtual Optical Table</title>
+    <script>
+      // Apply the saved theme before the first paint.
+      {
+        let saved;
+        try {
+          saved = localStorage.getItem("viota.theme");
+        } catch {}
+        document.documentElement.dataset.theme =
+          saved ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+      }
+    </script>
     <link rel="icon" href="./viota.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -39,6 +53,7 @@
         <button id="realistic" data-icon="sun">Realistic</button>
         <button id="fast" data-icon="bolt">Fast</button>
       </div>
+      <button id="theme" data-icon="moon" aria-label="Dark theme"></button>
       <button
         class="primary"
         id="save"

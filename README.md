@@ -17,7 +17,9 @@ Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** mo
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 
-Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Arrow keys move one grid step. Escape cancels placement. Switch between **Realistic** and **Fast** at any time. **Save image** downloads a PNG. Only the rendering mode persists across reloads.
+Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Arrow keys move one grid step. Escape cancels placement. **Save image** downloads a PNG.
+
+Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
 
 ## Swept-source OCT
 
