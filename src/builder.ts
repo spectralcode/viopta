@@ -191,7 +191,6 @@ export function michelson(heightMm = defaultHeightMm): Assembly[] {
   const place = layout(heightMm);
   const beamY = 187.5;
   const mirror = standardAssembly("BA1/M", defaultMirror, heightMm, {
-    role: "A",
     stageMm: 0,
   });
   // Set the plates across the input beam with the holder knobs toward the front.
@@ -201,8 +200,8 @@ export function michelson(heightMm = defaultHeightMm): Assembly[] {
   });
   return [
     { ...mirror, xMm: 437.5, yMm: beamY, rotationRad: -Math.PI / 2 },
-    { ...place(defaultMirror, 287.5, 387.5), role: "B" },
-    { ...row("Source", 112.5), role: "Source" },
+    place(defaultMirror, 287.5, 387.5),
+    row("Source", 112.5),
     row("Beam splitter", 287.5),
     place("Screen", 287.5, 62.5),
     { ...row("LB1471", 187.5), rotationRad: Math.PI / 2 },
@@ -214,10 +213,10 @@ export function oct(heightMm = defaultHeightMm): Assembly[] {
   const place = layout(heightMm);
   return [
     place("Sample", 262.5, 412.5),
-    { ...place("Swept source", 112.5, 237.5), role: "Source" },
+    place("Swept source", 112.5, 237.5),
     place("Beam splitter", 262.5, 237.5),
     ...placement(place("Reference 1", 437.5, 187.5)),
-    { ...place("Beam splitter", 262.5, 137.5), role: "Recombiner" },
+    place("Beam splitter", 262.5, 137.5),
     { ...place("Detector +", 162.5, 137.5), rotationRad: Math.PI / 2 },
     { ...place("Detector −", 262.5, 37.5), rotationRad: Math.PI },
   ];
@@ -394,16 +393,6 @@ export function alignmentDiffuser(items: Assembly[]) {
   };
 }
 
-// Keep physical heads and shared hardware, remove the demo's fixed path assignments.
-export function freeLayout(items: Assembly[]) {
-  return items.map((a): Assembly => {
-    if (a.role === "Recombiner") return { ...a, role: "Beam splitter" };
-    if (a.role === "Source" || a.role === "A" || a.role === "B")
-      return { ...a, role: undefined };
-    return a;
-  });
-}
-
 function kind(a: Assembly) {
   if (a.kit) return a.kit;
   if (a.role) return a.role;
@@ -416,7 +405,6 @@ function kind(a: Assembly) {
 }
 export function stepName(a: Assembly) {
   if (foldMirror(a)) return instrumentName("Reference 1");
-  if (a.stageMm !== undefined) return "Mirror on micrometer stage";
   if (a.role === "Sample") return instrumentName(a.role);
   if (a.optic === "Source" && a.light?.bandwidthNm && !a.light.sweepNm)
     return "Broadband source";
@@ -439,7 +427,7 @@ export function nextPart(
   const remaining = [...items];
   const order = (a: Assembly) =>
     a.optic === "Source" ? 0 : a.role === "Beam splitter" ? 1 : 2;
-  for (const part of freeLayout(plan.sort((a, b) => order(a) - order(b)))) {
+  for (const part of plan.sort((a, b) => order(a) - order(b))) {
     if (part.role === "Reference 2") continue;
     let index = remaining.findIndex((a) => kind(a) === kind(part));
     if (index < 0 && isObjective(part.optic) && remaining.some(isLens)) {

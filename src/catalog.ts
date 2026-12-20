@@ -383,14 +383,10 @@ export type Assembly = Partial<typeof kitDefaults> & {
   bandNm?: Band;
   scanWidthUm?: number;
   role?:
-    | "Source"
     | "Beam splitter"
     | "Screen"
-    | "A"
-    | "B"
     | "Reference 1"
     | "Reference 2"
-    | "Recombiner"
     | "Sample"
     | "Balanced detector"
     | DetectorPort;
@@ -420,10 +416,6 @@ export const scanWidthUm = (a: Assembly) =>
   a.specimen === "points" ? 0 : (a.scanWidthUm ?? scanWidths[0]);
 export const isMicroscopy = (a: Assembly) =>
   opticType(a.optic) === "Microscopy";
-export const fixedStations = (items: Assembly[]) =>
-  items.some((a) => a.role === "Source");
-export const isOct = (items: Assembly[]) =>
-  items.some((a) => a.role === "Recombiner");
 export const foldMirror = (a: Assembly) =>
   a.role === "Reference 1" || a.role === "Reference 2";
 export const centeredMirror = (a: Assembly) => foldMirror(a) || a.centered;
@@ -464,10 +456,10 @@ export function title(a: Assembly) {
   if (a.optic === "Source")
     return a.light?.sweepNm ? "Swept source" : "Light source";
   if (foldMirror(a)) return "Reference mirror " + a.role!.slice(-1);
+  if (a.stageMm !== undefined) return "Mirror on micrometer stage";
   if (a.centered) return "Steering mirror";
   if (a.leaf) return "Plant leaf";
-  if (a.role === "Recombiner") return "Recombining splitter";
-  if (a.role) return a.optic ? "Mirror " + a.role : a.role;
+  if (a.role) return a.role;
   if (
     isMicroscopy(a) ||
     opticType(a.optic) === "Filter" ||

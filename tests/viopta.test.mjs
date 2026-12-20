@@ -380,8 +380,11 @@ test("power follows each detector, filter and enabled source independently", () 
 });
 
 test("the full screen integrates both incoherent arms before display exposure", () => {
-  const rig = michelson().filter((a) => a.role);
-  rig.find((a) => a.role === "Source").light = { ...defaults, bandwidthNm: 10 };
+  const rig = michelson().slice(0, 5);
+  rig.find((a) => a.optic === "Source").light = {
+    ...defaults,
+    bandwidthNm: 10,
+  };
   const screen = rig.find((a) => a.role === "Screen");
   const power = () =>
     pattern(trace(rig), new Uint8ClampedArray(128 * 128 * 4), 128);
@@ -432,7 +435,7 @@ test("aligned unequal arms produce circular fringes and two centered hits", () =
   const result = trace(michelson());
   for (const arm of [result.a, result.b]) {
     assert.equal(arm.lost, 0);
-    assert.equal(arm.hits.length, 317);
+    assert.equal(arm.total - arm.clipped, 317);
     assert.ok(arm.path.at(-1).distanceTo(result.screen) < 1e-8);
   }
   const pixels = picture(result, 216);
@@ -491,7 +494,7 @@ test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
 });
 test("Michelson bases sit across the beam and use separate mounting holes", () => {
   const rig = michelson();
-  const source = rig.find((a) => a.role === "Source");
+  const source = rig.find((a) => a.optic === "Source");
   const holes = new Set();
   for (const a of rig) {
     assert.ok(fitsTable(a));
@@ -587,11 +590,12 @@ test("clipping can affect the edge while passing the center", () => {
   const rig = michelson();
   rig[2].light = { ...defaults, divergenceMrad: 30 };
   const { a } = trace(rig);
-  assert.equal(a.centerLoss, "");
+  assert.equal(a.stop, "Screen");
   assert.ok(a.lost > 0 && a.lost < a.total);
-  assert.ok(a.losses.includes("Return at splitter"));
+  assert.equal(a.route.filter((p) => p === rig[3]).length, 2);
   rig[0].heightMm += 30;
-  assert.equal(trace(rig).a.lost, a.total);
+  assert.equal(trace(rig).count, 1);
+  assert.equal(traceFree(rig[2], rig).stop, "Post in path");
 });
 test("an opaque post before the beam splitter removes both contributions", () => {
   const rig = michelson();
@@ -600,19 +604,19 @@ test("an opaque post before the beam splitter removes both contributions", () =>
     xMm: 212.5,
     yMm: 187.5,
   });
-  const { a, b, screen } = trace(rig);
-  for (const arm of [a, b]) {
-    assert.equal(arm.lost, arm.total);
-    assert.equal(arm.field(screen).re, 0);
-    assert.equal(arm.field(screen).im, 0);
-  }
+  const beam = traceFree(rig[2], rig);
+  assert.equal(beam.stop, "Post in path");
+  assert.equal(beam.transverse.power, 0);
+  const result = trace(rig);
+  assert.equal(result.count, 0);
+  assert.equal(pattern(result, new Uint8ClampedArray(128 * 128 * 4), 128), 0);
 });
 test("clipping the center leaves a diffracted beam and a visible contribution", () => {
   const rig = michelson();
   rig[0].heightMm = 117.4;
   const result = trace(rig);
-  const { a } = result;
-  assert.equal(a.centerLoss, "Mirror A");
+  const a = [result.a, result.b].find((arm) => arm.route.includes(rig[0]));
+  assert.ok(a.lost > 0);
   assert.ok(a.lost < a.total);
   const section = a.sections.at(-1);
   assert.ok(section.fraction > 0 && section.fraction < 0.5);
@@ -695,13 +699,21 @@ test("the free table follows a return to the source and samples the lens rim", (
   source.light = { ...defaults, elevationDeg: -25 };
   assert.equal(traceFree(source, [source]).stop, "Table");
 });
-test("source, splitter and screen rotation affect the Michelson trace", () => {
-  for (const i of [2, 3, 4]) {
+test("turning the source or screen breaks the path and turning the cube sends light directly to the screen", () => {
+  for (const i of [2, 4]) {
     const rig = michelson();
     rig[i] = turnAssembly(rig[i], 1);
-    const { a, b } = trace(rig);
-    assert.ok(a.lost === a.total || b.lost === b.total);
+    assert.equal(trace(rig).count, 0);
   }
+  const rig = michelson();
+  rig[3] = turnAssembly(rig[3], 1);
+  const result = trace(rig);
+  const [direct, folded] = [result.a, result.b].sort(
+    (a, b) => a.length - b.length,
+  );
+  assert.deepEqual(direct.route, [rig[5], rig[3], rig[4]]);
+  assert.equal(direct.weight, 0.5);
+  assert.ok(folded.route.includes(rig[0]) && folded.route.includes(rig[1]));
 });
 test("scaled diffraction preserves the fundamental mode and resolves the first Airy minimum", () => {
   const field = spatialField(true);

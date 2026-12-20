@@ -4,7 +4,6 @@ import { mirrorOffsetMm, standardAssembly } from "../src/catalog.ts";
 import {
   michelson,
   oct,
-  freeLayout,
   assemblyFor,
   nextPart,
   placement,
@@ -150,7 +149,7 @@ test("a Mach-Zehnder with independent mirrors splits and recombines without a te
 });
 
 test("shared hardware cannot be orphaned or duplicated in a saved layout", () => {
-  const assemblies = freeLayout(oct());
+  const assemblies = oct();
   const check = () =>
     parseProject(serializeProject({ beamHeightMm: 105, assemblies }));
   check();

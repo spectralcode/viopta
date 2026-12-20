@@ -15,14 +15,12 @@ import {
   carriage,
   directions,
   defaultTable,
-  isOct,
   objectives,
   isObjective,
   optics,
   focalLength,
   replaceAssembly,
   snap,
-  fixedStations,
   footprint,
   footprintOffset,
   offset,
@@ -36,7 +34,6 @@ import {
   type Direction,
 } from "./catalog";
 import {
-  trace,
   traceBranches,
   traceFree,
   focusingOptic,
@@ -53,7 +50,7 @@ import {
   formatPower,
   formatSignal,
 } from "./detector";
-import { balanced, diodePower, receiverChannels, scan } from "./oct";
+import { balanced, diodePower, receiverChannels } from "./oct";
 import { cameraPower, lineImage } from "./line-oct";
 import { trapOptics } from "./trap";
 import { showTrap } from "./trap-camera";
@@ -380,178 +377,157 @@ function simulate() {
   if (stageMm !== undefined)
     byId("stagePosition").textContent =
       Number((stageMm * 1000).toFixed(5)) + " µm";
-  if (!fixedStations(items)) {
-    sampleBeam = undefined;
-    let results = [microscope()];
-    let best = -1;
-    const sample = items.find((a) => a.optic === "Slide");
-    const direct = sources.flatMap((source) => traceBranches(source, items));
-    // Trace the two half-maximum wavelengths through the grating and camera lens.
-    const dispersed = new Set<Assembly>();
-    for (const beam of direct) {
-      showPath(beam, beam.light, beam.skip);
-      if (
-        beam.dispersion &&
-        beam.light.bandwidthNm &&
-        paths.getAttribute("aria-pressed") === "true"
-      ) {
-        const grating = beam.route.find((a) => a.optic === "Grating")!;
-        if (!dispersed.has(grating)) {
-          dispersed.add(grating);
-          for (const sign of [-1, 1]) {
-            const light = {
-              ...beam.light,
-              wavelengthNm:
-                beam.light.wavelengthNm + (sign * beam.light.bandwidthNm) / 2,
-            };
-            const ray = traceFree(
-              { ...beam.source, light },
-              items,
-              beam.branch,
-              undefined,
-              true,
+  sampleBeam = undefined;
+  let results = [microscope()];
+  let best = -1;
+  const sample = items.find((a) => a.optic === "Slide");
+  const direct = sources.flatMap((source) => traceBranches(source, items));
+  // Trace the two half-maximum wavelengths through the grating and camera lens.
+  const dispersed = new Set<Assembly>();
+  for (const beam of direct) {
+    showPath(beam, beam.light, beam.skip);
+    if (
+      beam.dispersion &&
+      beam.light.bandwidthNm &&
+      paths.getAttribute("aria-pressed") === "true"
+    ) {
+      const grating = beam.route.find((a) => a.optic === "Grating")!;
+      if (!dispersed.has(grating)) {
+        dispersed.add(grating);
+        for (const sign of [-1, 1]) {
+          const light = {
+            ...beam.light,
+            wavelengthNm:
+              beam.light.wavelengthNm + (sign * beam.light.bandwidthNm) / 2,
+          };
+          const ray = traceFree(
+            { ...beam.source, light },
+            items,
+            beam.branch,
+            undefined,
+            true,
+          );
+          if (ray.gratingIndex)
+            showPath(
+              ray,
+              {
+                ...light,
+                wavelengthNm: sign < 0 ? 475 : 640,
+                powerMw: light.powerMw / 2,
+              },
+              ray.gratingIndex,
             );
-            if (ray.gratingIndex)
-              showPath(
-                ray,
-                {
-                  ...light,
-                  wavelengthNm: sign < 0 ? 475 : 640,
-                  powerMw: light.powerMw / 2,
-                },
-                ray.gratingIndex,
-              );
-          }
         }
       }
-      if (beam.source === items[selected] && byId("beamStatus") && !beam.skip) {
-        const branches = direct.filter((b) => b.source === beam.source);
-        byId("beamStatus").textContent = !output(beam.light)
-          ? "Source off"
-          : branches.length > 1
-            ? branches.length +
-              " paths · " +
-              branches.filter((b) => b.receiver).length +
-              " reach a sensor"
-            : (beam.stop || "Table edge") +
-              " · " +
-              beam.length.toFixed(1) +
-              " mm from source" +
-              (beam.clipped
-                ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
-                : "");
-      }
-      if (byId("microscope").hidden && !sample) continue;
-      const { scans, paths: emissions } = detectorScans(beam, items);
-      for (const emission of emissions) showPath(emission, emission.light);
-      const score =
-        (scans.some((s) => s.image) ? 100 : 0) +
-        beam.route.length +
-        Math.max(0, ...emissions.map((p) => p.route.length));
-      if (score > best) {
-        results = scans;
-        sampleBeam = beam;
-        best = score;
-      }
     }
-    showInstruments(direct);
-    const sensors = items.filter((a) => a.optic === "Photodiode");
-    sensors.forEach((sensor, i) => {
-      const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
-        sensor,
-        direct,
-      );
-      if (sourceMw) {
-        const fraction = powerMw / sourceMw;
-        reading(
-          sensor,
-          powerMw,
-          `${wavelengths.join(" + ")} nm${swept ? " center" : ""} · ${Number((fraction * 100).toPrecision(3))}% of source`,
-          fraction,
-        );
-      } else if (sample) {
-        const r = results[i] ?? results[0];
-        const line = r.wavelengthNm
-          ? r.wavelengthNm + " nm"
-          : r.signal
-            ? "Combined"
-            : "No signal";
-        reading(sensor, r.signal, line + " · Relative signal at center");
-      } else {
-        reading(
-          sensor,
-          0,
-          !sources.length
-            ? "Add a light source"
-            : direct.some((beam) => output(beam.light))
-              ? "No light · Check alignment"
-              : "Source off",
-          0,
-        );
-      }
-    });
-    if (!byId("microscope").hidden) {
-      showFocusingOptic();
-      byId("slideScan").hidden = !sample || !sensors.length;
-      const multiple = sensors.length > 1;
-      const images = byId("enlargeScan");
-      while (images.childElementCount > Math.max(1, sensors.length))
-        images.lastChild!.remove();
-      while (images.childElementCount < sensors.length)
-        images.append(document.createElement("canvas"));
-      const span = sample ? scanWidthUm(sample) : 0;
-      byId("microStatus").textContent = multiple
-        ? "Detectors · left to right"
-        : results[0].status;
-      byId("microSignal").textContent = multiple
-        ? "Relative signal at center"
-        : "Relative signal at center · " + formatSignal(results[0].signal);
-      byId("microDetail").innerHTML = multiple
-        ? sensors
-            .map((a, i) => {
-              const r = results[i] ?? results[0];
-              return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${formatSignal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
-            })
-            .join("")
-        : results[0].detail;
-      byId("scanLabel").textContent =
-        specimens[sample?.specimen ?? "root"] +
-        " · " +
-        (span || "16 × 10") +
-        " µm";
-      const gain = selectField("scanGain");
-      const render = () =>
-        images.querySelectorAll("canvas").forEach((canvas, i) => {
-          const result = results[i] ?? results[0];
-          canvas.setAttribute(
-            "aria-label",
-            `Detector ${i + 1} · ${result.status}`,
-          );
-          drawSlide(canvas, { ...result, span }, +gain.value);
-        });
-      gain.onchange = render;
-      render();
+    if (beam.source === items[selected] && byId("beamStatus") && !beam.skip) {
+      const branches = direct.filter((b) => b.source === beam.source);
+      byId("beamStatus").textContent = !output(beam.light)
+        ? "Source off"
+        : branches.length > 1
+          ? branches.length +
+            " paths · " +
+            branches.filter((b) => b.receiver).length +
+            " reach a sensor"
+          : (beam.stop || "Table edge") +
+            " · " +
+            beam.length.toFixed(1) +
+            " mm from source" +
+            (beam.clipped
+              ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
+              : "");
     }
-    return;
+    if (byId("microscope").hidden && !sample) continue;
+    const { scans, paths: emissions } = detectorScans(beam, items);
+    for (const emission of emissions) showPath(emission, emission.light);
+    const score =
+      (scans.some((s) => s.image) ? 100 : 0) +
+      beam.route.length +
+      Math.max(0, ...emissions.map((p) => p.route.length));
+    if (score > best) {
+      results = scans;
+      sampleBeam = beam;
+      best = score;
+    }
   }
-  if (isOct(items)) return showScan();
-  const result = trace(items);
-  const { light, a, b } = result;
-  showPath(a, light);
-  showPath(b, light, b.splitIndex);
-  showScreen(result, true);
-  byId("losses").innerHTML = [a, b]
-    .map((arm, k) => {
-      const loss = arm.lost === arm.total ? "Blocked" : "Clipped";
-      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + arm.length.toFixed(1) + " mm"}</div>`;
-    })
-    .join("");
-  if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
-  else if (!a.centerLoss && !b.centerLoss)
-    byId("losses").insertAdjacentHTML(
-      "beforeend",
-      `<div title="Optical path length of B minus A">Path difference · ${(b.opticalLength - a.opticalLength).toFixed(6)} mm</div>`,
+  showInstruments(direct);
+  const sensors = items.filter((a) => a.optic === "Photodiode");
+  sensors.forEach((sensor, i) => {
+    const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
+      sensor,
+      direct,
     );
+    if (sourceMw) {
+      const fraction = powerMw / sourceMw;
+      reading(
+        sensor,
+        powerMw,
+        `${wavelengths.join(" + ")} nm${swept ? " center" : ""} · ${Number((fraction * 100).toPrecision(3))}% of source`,
+        fraction,
+      );
+    } else if (sample) {
+      const r = results[i] ?? results[0];
+      const line = r.wavelengthNm
+        ? r.wavelengthNm + " nm"
+        : r.signal
+          ? "Combined"
+          : "No signal";
+      reading(sensor, r.signal, line + " · Relative signal at center");
+    } else {
+      reading(
+        sensor,
+        0,
+        !sources.length
+          ? "Add a light source"
+          : direct.some((beam) => output(beam.light))
+            ? "No light · Check alignment"
+            : "Source off",
+        0,
+      );
+    }
+  });
+  if (!byId("microscope").hidden) {
+    showFocusingOptic();
+    byId("slideScan").hidden = !sample || !sensors.length;
+    const multiple = sensors.length > 1;
+    const images = byId("enlargeScan");
+    while (images.childElementCount > Math.max(1, sensors.length))
+      images.lastChild!.remove();
+    while (images.childElementCount < sensors.length)
+      images.append(document.createElement("canvas"));
+    const span = sample ? scanWidthUm(sample) : 0;
+    byId("microStatus").textContent = multiple
+      ? "Detectors · left to right"
+      : results[0].status;
+    byId("microSignal").textContent = multiple
+      ? "Relative signal at center"
+      : "Relative signal at center · " + formatSignal(results[0].signal);
+    byId("microDetail").innerHTML = multiple
+      ? sensors
+          .map((a, i) => {
+            const r = results[i] ?? results[0];
+            return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${formatSignal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
+          })
+          .join("")
+      : results[0].detail;
+    byId("scanLabel").textContent =
+      specimens[sample?.specimen ?? "root"] +
+      " · " +
+      (span || "16 × 10") +
+      " µm";
+    const gain = selectField("scanGain");
+    const render = () =>
+      images.querySelectorAll("canvas").forEach((canvas, i) => {
+        const result = results[i] ?? results[0];
+        canvas.setAttribute(
+          "aria-label",
+          `Detector ${i + 1} · ${result.status}`,
+        );
+        drawSlide(canvas, { ...result, span }, +gain.value);
+      });
+    gain.onchange = render;
+    render();
+  }
 }
 function showScreen(
   result: Fields,
@@ -700,7 +676,13 @@ function showInstruments(beams: Beam[]) {
     if (count > 2 || (count === 2 && !b))
       losses.textContent +=
         " Showing up to two paths from the strongest source.";
-    if (a?.clipped || b?.clipped) losses.textContent += " Beam clipped.";
+    for (const [i, arm] of [a, b].entries()) {
+      if (!arm || !output(light)) continue;
+      const line = document.createElement("div");
+      line.className = arm.clipped ? "warn" : "";
+      line.textContent = `Path ${i + 1} · ${arm.length.toFixed(1)} mm · ${arm.clipped ? `Clipped ${arm.clipped}/${arm.total} rays` : "Clear"}`;
+      losses.append(line);
+    }
   }
   const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
   const { plus, minus } = receiverChannels(items, beams, swept);
@@ -764,40 +746,6 @@ function differenceReading(
     `PD+ ${formatPower(plus)} · PD− ${formatPower(minus)}`,
     Math.abs(plus - minus) / (output(light) || 1),
   );
-}
-function showScan() {
-  const result = scan(items);
-  const { plus, minus } = result;
-  const { a, b, light } = plus;
-  showPath(a, light);
-  if (b.splitIndex) showPath(b, light, b.splitIndex);
-  // Both outputs share all flights up to the second cube.
-  const secondOutput = [minus.a, minus.b].filter((arm) => arm.returnIndex);
-  for (const arm of secondOutput) showPath(arm, light, arm.returnIndex);
-  const warnings = new Set<string>();
-  for (const arm of [a, b, ...secondOutput]) {
-    if (!arm.lost) continue;
-    if (
-      !arm.returnIndex &&
-      arm.receiver &&
-      arm.losses.includes(arm.receiver.role!)
-    )
-      warnings.add("Intercepted by " + arm.receiver.role);
-    else if (
-      arm.returnIndex &&
-      arm.lost === arm.total &&
-      arm.losses.length === 1 &&
-      arm.losses[0] === "Missed path"
-    )
-      warnings.add("Output misses both detectors");
-    else
-      warnings.add(
-        (arm.lost === arm.total ? "Blocked" : "Clipped") +
-          " · " +
-          arm.losses.join(", "),
-      );
-  }
-  renderScan(result, light, warnings);
 }
 function renderScan(
   result: ReturnType<typeof balanced>,

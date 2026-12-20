@@ -42,8 +42,6 @@ import {
   sampleRadiusUm,
   settingLimits,
   mirrorOffsetMm,
-  isOct,
-  fixedStations,
   type Assembly,
 } from "./catalog.ts";
 import {
@@ -569,7 +567,7 @@ export function nearest(
                 ? radial <= lensMount.clearRadiusMm
                   ? "lens"
                   : "Lens mount"
-                : radial <= 12 && d.dot(plane.normal) < 0
+                : (radial <= 12 || reference) && d.dot(plane.normal) < 0
                   ? "mirror"
                   : "Mirror mount";
           distance = t;
@@ -581,7 +579,13 @@ export function nearest(
     }
     if (u <= 0.001 || u >= distance) continue;
     const margin = reference ? 2.5 * reference.wave.radiusAt(u) : 0;
-    if (reference && !a.optic && r < 12.5 + margin && h < a.heightMm + margin) {
+    if (
+      reference &&
+      !a.optic &&
+      !a.role &&
+      r < 12.5 + margin &&
+      h < a.heightMm + margin
+    ) {
       kind = "shadow";
     } else if (a.optic && r < 15 && Math.abs(h - a.heightMm) < 15) {
       kind = a.optic === "Source" ? "Source housing" : "Housing";
@@ -598,9 +602,8 @@ export function nearest(
 type Emitter = Assembly & { collectionNa?: number };
 type Flight = {
   beam?: Path;
-  target?: { point: V; normal: V } | "detector";
-  route?: Assembly[];
-  source?: Emitter;
+  route: Assembly[];
+  source: Emitter;
   scatter?: V;
   split?: () => boolean | undefined;
 };
@@ -609,14 +612,10 @@ function flight(
   d: V,
   items: Assembly[],
   n: number,
-  { beam, target, route, source, split, scatter }: Flight,
+  { beam, route, source, split, scatter }: Flight,
 ) {
-  let previous = source;
-  const plane = target === "detector" ? undefined : target;
+  let previous: Assembly | undefined = source;
   for (let bounce = 0; bounce < 24; bounce++) {
-    const limit = plane
-      ? intersection(p, d, plane.point, plane.normal)
-      : Infinity;
     const edge = (x: number, v: number, max: number) =>
       v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
     const boundary = Math.min(
@@ -624,32 +623,29 @@ function flight(
       edge(p.y, d.y, table.depth),
       Math.max(1500, table.width + table.depth),
     );
-    const missed = !(limit > 0.001 && limit <= boundary);
     const { hit, kind, distance, normal, port } = nearest(
       p,
       d,
-      missed ? boundary : limit,
+      boundary,
       items,
       previous,
-      target ? beam : undefined,
+      beam,
     );
     previous = hit;
-    if (hit) route?.push(hit);
-    if (kind === "lens" || (target && beam && kind === "Lens mount")) {
+    if (hit && kind !== "shadow") route.push(hit);
+    if (kind === "lens" || (beam && kind === "Lens mount")) {
       const entry = new V();
       const incident = beam && d.clone();
-      if (!throughLens(p, d, hit!, n, entry, !!beam && !!target)) {
+      if (!throughLens(p, d, hit!, n, entry, !!beam)) {
         beam?.advance(p);
         return "Lens mount";
       }
       beam?.lens(hit!, entry, p, n, incident!, d);
+      if (beam && beam.transverse.power < 1e-10) return "Lens mount";
       continue;
     }
     p.addScaledVector(d, distance);
-    beam?.advance(
-      p,
-      normal ?? (kind === "clear" && !missed ? plane?.normal : undefined),
-    );
+    beam?.advance(p, normal);
     if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
       const cube = kind === "Beam splitter";
       const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
@@ -690,7 +686,7 @@ function flight(
         p.distanceTo(diskCenter(hit, port)) > receiverFor(hit).radiusMm
       )
         return hit.role + " housing";
-      return target === "detector" ? "" : (port ?? hit.role!);
+      return port ?? hit.role!;
     }
     if (kind === "Roof ridge" && hit) {
       // Limit of the two reflections when the path between them shrinks to zero.
@@ -801,7 +797,7 @@ function flight(
       }
       continue;
     }
-    if (kind === "Microscopy" && hit && normal && source) {
+    if (kind === "Microscopy" && hit && normal) {
       const nm = lightFor(source).wavelengthNm;
       const { point } = opticPlane(hit, d);
       if (isObjective(hit.optic)) {
@@ -819,7 +815,6 @@ function flight(
         beam &&
         source.collectionNa &&
         hit.optic === "Pinhole" &&
-        route &&
         tubeLens(route) &&
         !beam.pinhole
       ) {
@@ -887,14 +882,14 @@ function flight(
       if (beam!.transverse.power < 1e-10) return "Post in path";
       continue;
     }
-    if (kind === "mirror" && !target) {
+    if (kind === "mirror") {
       beam?.aperture(p, d, mirrorPlane(hit!).point, normal!, 12);
+      if (beam && beam.transverse.power < 1e-10) return "Mirror mount";
       beam?.reflect(normal!);
       d.reflect(normal!);
       continue;
     }
-    if (kind !== "clear") return kind === "mirror" ? "Added mirror" : kind;
-    return missed && target ? "Missed path" : "";
+    return kind === "clear" ? "" : kind;
   }
   return "Bounce limit";
 }
@@ -1186,17 +1181,10 @@ export function refocus({ source, branch }: Beam, items: Assembly[]) {
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[]) {
-  const paths = fixedStations(items)
-    ? (isOct(items)
-        ? [trace(items, "Detector +"), trace(items, "Detector −")]
-        : [trace(items)]
-      ).flatMap(({ a, b }) => [a.path, b.path])
-    : items
-        .filter((a) => a.optic === "Source")
-        .flatMap((a) => traceBranches(a, items))
-        .flatMap((beam) =>
-          [beam, ...emissions(beam, items)].map((b) => b.path),
-        );
+  const paths = items
+    .filter((a) => a.optic === "Source")
+    .flatMap((a) => traceBranches(a, items))
+    .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
   );
@@ -1253,13 +1241,7 @@ export function lensAlignment(items: Assembly[]) {
   };
 }
 
-function detectorField(
-  beam: Path,
-  spot: V,
-  exit: V,
-  horizontal: V,
-  blocked = false,
-) {
+function detectorField(beam: Path, spot: V, exit: V, horizontal: V) {
   const { radius, curvature, gouy } = beam.wave;
   beam.transverse.advance(gouy);
   const delta = new V();
@@ -1269,12 +1251,10 @@ function detectorField(
     delta.addScaledVector(exit, -axial);
     const r2 = delta.lengthSq();
     const path = beam.opticalLength + axial + (curvature * r2) / 2;
-    const { re, im } = blocked
-      ? { re: 0, im: 0 }
-      : beam.transverse.at(
-          delta.dot(beam.right) / radius,
-          delta.dot(beam.up) / radius,
-        );
+    const { re, im } = beam.transverse.at(
+      delta.dot(beam.right) / radius,
+      delta.dot(beam.up) / radius,
+    );
     const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
     const dz = exit.z + curvature * delta.z;
     return { re: re / radius, im: im / radius, path, dx, dz };
@@ -1322,7 +1302,11 @@ export function incident(
     beam.route.some((part) => part.role === "Sample");
   const [a, b] = arms
     .slice(0, 2)
-    .sort((a, b) => Number(fromSample(b)) - Number(fromSample(a)))
+    .sort(
+      (a, b) =>
+        Number(fromSample(b)) - Number(fromSample(a)) ||
+        b.branch.localeCompare(a.branch),
+    )
     .map((beam) => {
       const reflections = beam.branch.split("R").length - 1;
       const phase =
@@ -1337,163 +1321,24 @@ export function incident(
   return { a, b, count: hits.length, ...plane };
 }
 
-// Follow both contributions to one detector port. A is the OCT sample path.
+// A single readout uses the same physical paths as the interactive table.
 export function trace(
-  assemblies: Assembly[],
-  port: "Screen" | DetectorPort = isOct(assemblies) ? "Detector +" : "Screen",
+  items: Assembly[],
+  port: "Screen" | DetectorPort = "Screen",
 ) {
-  const station = (role: Assembly["role"]) =>
-    assemblies.find((a) => a.role === role)!;
-  const source = station("Source"),
-    light = lightFor(source),
-    start = center(source);
-  const { direction } = launch(source);
-  const plane = detectorPlane(station(port), light);
-  const { screen, horizontal, detector } = plane;
-  const oct = port !== "Screen";
-  const end = {
-    point: screen,
-    normal: facing(detector).negate(),
-  };
-  const split = (cube: Assembly, reflect: boolean, name: string) => ({
-    point: center(cube),
-    normal: splitterNormal(cube),
-    reflect,
-    name,
-    splitter: true,
-    power: 0.5,
-  });
-  const mirror = (a: Assembly, name: string) => ({
-    ...mirrorPlane(a),
-    name,
-    reflect: true,
-    splitter: false,
-    power: 1,
-  });
-  const cube = station("Beam splitter");
-  function route(id: "A" | "B") {
-    const first = split(cube, oct ? id === "A" : id === "B", "Beam splitter");
-    const back = split(cube, !oct && id === "A", "Return at splitter");
-    if (!oct) return [first, mirror(station(id), "Mirror " + id), back];
-    const last = split(
-      station("Recombiner"),
-      (port === "Detector +") === (id === "A"),
-      "Recombiner",
-    );
-    if (id === "B")
-      return [
-        first,
-        mirror(station("Reference 1"), "Reference mirror 1"),
-        mirror(station("Reference 2"), "Reference mirror 2"),
-        last,
-      ];
-    const target = station("Sample"),
-      normal = facing(target);
-    return [
-      first,
-      {
-        point: center(target).addScaledVector(normal, -target.depthMm!),
-        normal,
-        reflect: true,
-        name: "Sample",
-        splitter: false,
-        power: target.reflectivity!,
-      },
-      back,
-      last,
-    ];
-  }
-  const items = assemblies.filter((a) => !a.role || (oct && isDetector(a)));
-  const n = glassIndex(light.wavelengthNm);
-  function arm(id: "A" | "B") {
-    const surfaces = route(id);
-    let splitIndex = 0,
-      returnIndex = 0;
-    function walk(p: V, d: V, beam?: Path) {
-      for (const s of surfaces) {
-        const fail = flight(p, d, items, n, { beam, target: s });
-        if (fail) return fail;
-        if (!s.splitter && d.dot(s.normal) >= 0) return s.name;
-        const radius = !s.splitter
-          ? p.distanceTo(s.point)
-          : Math.hypot(
-              (p.x - s.point.x) * s.normal.y - (p.y - s.point.y) * s.normal.x,
-              p.z - s.point.z,
-            );
-        const clear = s.splitter ? splitterClearMm : 12;
-        if (!beam && radius > clear) return s.name;
-        beam?.aperture(p, d, s.point, s.normal, clear, s.splitter);
-        if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
-        if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
-        if (beam && s === surfaces.at(-1)) {
-          returnIndex = beam.path.length - 1;
-          beam.splitterLength = beam.opticalLength;
-        }
-        if (beam) beam.weight *= s.power;
-        if (s.reflect) {
-          beam?.reflect(s.normal);
-          d.reflect(s.normal);
-        }
-      }
-      // The output direction belongs to the cube. Either head can receive it.
-      if (oct) return flight(p, d, items, n, { beam, target: "detector" });
-      const fail = flight(p, d, items, n, { beam, target: end });
-      if (fail) return fail;
-      if (
-        d.dot(end.normal) >= 0 ||
-        (!beam &&
-          Math.max(
-            Math.abs(p.clone().sub(screen).dot(horizontal)),
-            Math.abs(p.z - screen.z),
-          ) >
-            screenWidthMm / 2)
-      )
-        return port;
-      return "";
-    }
-    const beam = beamPath(start, source),
-      exit = direction.clone(),
-      spot = start.clone();
-    const stop = walk(spot, exit, beam);
-    if (oct && id === "A") beam.leaf = !!station("Sample").leaf;
-    const centerLoss = walk(start.clone(), direction.clone());
-    const losses = new Set<string>(),
-      hits: V[] = [];
-    let lost = 0;
-    const total = sample(source, (p, d) => {
-      const loss = walk(p, d);
-      if (loss) {
-        lost++;
-        losses.add(loss);
-      } else hits.push(p);
-    });
-    return {
-      ...beam,
-      splitIndex,
-      returnIndex,
-      centerLoss,
-      spot,
-      exit,
-      lost,
-      total,
-      losses: [...losses],
-      hits,
-      gouy: beam.wave.gouy,
-      field: detectorField(
-        beam,
-        spot,
-        exit,
-        horizontal,
-        !!stop && !beam.receiver,
-      ),
-    };
-  }
-  return { a: arm("A"), b: arm("B"), ...plane };
+  const detector = items.find((a) => a.role === port);
+  if (!detector) return;
+  return incident(
+    detector,
+    items
+      .filter((a) => a.optic === "Source")
+      .flatMap((a) => traceBranches(a, items)),
+  );
 }
 
 export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
-export type Fields = ReturnType<typeof trace> | ReturnType<typeof incident>;
+export type Fields = ReturnType<typeof incident>;
 const dark = { re: 0, im: 0, path: 0, dx: 0, dz: 0 };
 export function pattern(
   result: Fields,

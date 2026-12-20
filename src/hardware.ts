@@ -964,7 +964,7 @@ export function makeAssembly(
   else if (a.optic === "Photodiode" || a.role === "Sample" || isDetector(a))
     addSensor();
   else if (a.role === "Screen") addScreen();
-  else if (a.role === "Beam splitter" || a.role === "Recombiner") addSplitter();
+  else if (a.role === "Beam splitter") addSplitter();
   else if (opticType(a.optic) === "Mirror") addMirror();
   else if (opticType(a.optic) === "Spectral") addSpectral();
   else if (isMicroscopy(a) || opticType(a.optic) === "Filter") addMicroscopy();
@@ -1126,7 +1126,7 @@ export function makeAssembly(
       mesh(slide, plate(shape, height, edge), black, 0, 0, h);
     }
 
-    // The drive projects from the outboard (+X) end, opposite mirror A's face.
+    // The drive projects from the outboard (+X) end.
     mesh(
       body,
       plate(rounded(l / 2 - 1, -12, 11.4, 24, 1.4), 14.6, edge),

@@ -5,7 +5,12 @@ import {
   type Assembly,
   type DetectorPort,
 } from "./catalog.ts";
-import { incident, trace, type Beam, type Fields } from "./interference.ts";
+import {
+  incident,
+  traceBranches,
+  type Beam,
+  type Fields,
+} from "./interference.ts";
 import { output, visibility, type Light } from "./source.ts";
 
 let fft: FFT;
@@ -60,7 +65,6 @@ function diode(
   { horizontal, screen, light, detector }: Fields,
   a?: Fields["a"],
   b?: Fields["b"],
-  sign = 1,
 ) {
   // Project the disk area perpendicular to the incoming ray.
   const cosine = (arm: Fields["a"]) =>
@@ -69,7 +73,7 @@ function diode(
     wb = b ? b.weight * cosine(b) : 0;
   const { radiusMm } = receiverFor(detector);
   const p = screen.clone();
-  const difference = a && b && sign ? a.opticalLength - b.opticalLength : 0;
+  const difference = a && b ? a.opticalLength - b.opticalLength : 0;
   const delay = Math.abs(difference) < 1e-10 ? 0 : difference;
   const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
   let re = 0,
@@ -96,7 +100,7 @@ function diode(
         p.z += z;
         const field = arm.field(p);
         power += field.re ** 2 + field.im ** 2;
-        if (arm !== finer || !a || !b || !sign) continue;
+        if (arm !== finer || !a || !b) continue;
         const u = a === arm ? field : a.field(p),
           v = b === arm ? field : b.field(p);
         const phase = k * (u.path - v.path - delay) - a.gouy + b.gouy;
@@ -110,7 +114,7 @@ function diode(
   const sample = wa * integrate(a),
     reference = wb * integrate(b);
   const scale = (output(light) * 2) / Math.PI;
-  const gain = sign * 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
+  const gain = 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
   const arm = a ?? b;
   const background = (sample + reference) * scale;
   return {
@@ -135,21 +139,12 @@ function diode(
 }
 
 export function scan(items: Assembly[]) {
-  const plus = trace(items, "Detector +"),
-    minus = trace(items, "Detector −");
-  const outputs = [plus, minus];
-  // Count each interception once. The phase follows the output of the
-  // recombiner even when the two detector heads exchange positions.
-  const [positive, negative] = outputs.map((head) => {
-    const a = outputs.find(({ a }) => a.receiver === head.detector)?.a;
-    const b = outputs.find(
-      ({ b }) => b.splitIndex && b.receiver === head.detector,
-    )?.b;
-    const pair = outputs.find((port) => port.a === a && port.b === b);
-    const mixed = pair && pair.a.returnIndex && pair.b.returnIndex;
-    return diode(head, a, b, !mixed ? 0 : pair === plus ? 1 : -1);
-  });
-  return { plus, minus, ...sweep(plus.light, positive, negative) };
+  const source = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
+  if (!source) return;
+  const beams = traceBranches(source, items);
+  const { plus, minus } = receiverChannels(items, beams, source);
+  if (!plus || !minus) return;
+  return { beams, plus, minus, ...balanced(plus, minus) };
 }
 
 export function balanced(plus: Fields, minus: Fields) {

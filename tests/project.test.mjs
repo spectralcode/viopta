@@ -6,13 +6,20 @@ import {
   starters,
   table,
 } from "../src/catalog.ts";
-import { confocal, michelson, oct } from "../src/builder.ts";
+import {
+  confocal,
+  examples,
+  exampleLayout,
+  michelson,
+  oct,
+} from "../src/builder.ts";
+import { kitTable } from "../src/kit.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 
-function roundTrip(assemblies, example) {
-  const project = { table, beamHeightMm: 101.2, example, assemblies };
+function roundTrip(assemblies, measurement) {
+  const project = { table, beamHeightMm: 101.2, measurement, assemblies };
   const file = serializeProject(project);
   const loaded = parseProject(file);
   assert.deepEqual(
@@ -23,15 +30,67 @@ function roundTrip(assemblies, example) {
   return loaded.assemblies;
 }
 
-test("legacy projects reopen and save as viopta without changing the setup", () => {
-  const file = serializeProject({
-    table,
-    example: "Michelson",
-    beamHeightMm: 105,
-    assemblies: michelson(),
-  });
-  const legacy = JSON.stringify({ ...JSON.parse(file), format: "viota" });
-  assert.equal(serializeProject(parseProject(legacy)), file);
+test("legacy station names load as ordinary editable parts without changing the layout", () => {
+  for (const [example, roles] of [
+    ["Michelson", ["A", "B", "Source"]],
+    ["Swept-source OCT", [null, "Source", null, null, null, "Recombiner"]],
+  ]) {
+    const assemblies = exampleLayout(example);
+    const file = serializeProject({
+      table,
+      beamHeightMm: 105,
+      assemblies,
+      measurement: examples[example],
+    });
+    const legacy = {
+      ...JSON.parse(file),
+      format: "viota",
+      example,
+      measurement: undefined,
+    };
+    roles.forEach((role, i) => {
+      if (role) legacy.assemblies[i].role = role;
+    });
+    const loaded = parseProject(JSON.stringify(legacy));
+    assert.equal(serializeProject(loaded), file);
+    loaded.assemblies.splice(0, 1);
+    roundTrip(loaded.assemblies, loaded.measurement);
+  }
+});
+
+test("every example can be extended, reordered and saved as a regular project", () => {
+  for (const [example, measurement] of Object.entries(examples)) {
+    const size = example === "Optical tweezers" ? kitTable : table;
+    const assemblies = exampleLayout(example);
+    const project = {
+      example,
+      table: size,
+      beamHeightMm: 105,
+      assemblies,
+      measurement,
+    };
+    const opened = parseProject(serializeProject(project));
+    assert.equal(opened.example, undefined);
+    assert.equal(opened.measurement, measurement);
+    assert.deepEqual(opened.assemblies, JSON.parse(JSON.stringify(assemblies)));
+    opened.assemblies.reverse();
+    opened.assemblies.splice(
+      opened.assemblies.findIndex(
+        (a) => a.optic === "Source" || a.kit === "laser",
+      ),
+      1,
+    );
+    opened.table = { ...size, width: size.width + 200 };
+    opened.assemblies.push({
+      ...standardAssembly("BA1/M", "Grating", 105),
+      xMm: size.width + 87.5,
+      yMm: 112.5,
+    });
+    assert.deepEqual(
+      parseProject(serializeProject(opened)),
+      JSON.parse(JSON.stringify(opened)),
+    );
+  }
 });
 
 test("project files keep fine positions, signed focal lengths and bare supports", () => {
@@ -94,6 +153,7 @@ test("sharing an edited Michelson leaves the other table and display preferences
   assemblies[4].analyzerDeg = 37;
   const file = serializeProject({
     example: "Michelson",
+    measurement: "Interferogram",
     beamHeightMm: 105,
     assemblies,
     theme: "dark",
@@ -103,7 +163,7 @@ test("sharing an edited Michelson leaves the other table and display preferences
     format: "viopta",
     version: 1,
     table,
-    example: "Michelson",
+    measurement: "Interferogram",
     beamHeightMm: 105,
     assemblies: JSON.parse(JSON.stringify(assemblies)),
   });
@@ -119,7 +179,7 @@ test("both PT1 mirrors and the swept source reproduce the same balanced signal",
     linearK: false,
     samplesPerSweep: 1024,
   });
-  const loaded = roundTrip(items, "Swept-source OCT");
+  const loaded = roundTrip(items, "OCT signal");
   assert.deepEqual(scan(loaded).signal, scan(items).signal);
 });
 
@@ -131,10 +191,10 @@ test("the confocal project preserves a second channel and a removed pinhole", ()
     items.findIndex((a) => a.optic === "Pinhole"),
     1,
   );
-  roundTrip(items, "Confocal microscope");
+  roundTrip(items, "Confocal image");
 });
 
-test("unsupported versions, invalid parts and broken stations cannot load", () => {
+test("unsupported versions, invalid parts and broken shared hardware cannot load", () => {
   const file = {
     format: "viopta",
     version: 1,
@@ -152,7 +212,7 @@ test("unsupported versions, invalid parts and broken stations cannot load", () =
     { table: { ...table, pitch: 20 } },
     { example: "constructor" },
     { beamHeightMm: null },
-    { assemblies: file.assemblies.slice(1) },
+    { assemblies: file.assemblies.filter((a) => a.role !== "Reference 2") },
   ])
     bad(patch);
 
@@ -167,8 +227,8 @@ test("unsupported versions, invalid parts and broken stations cannot load", () =
     [0, { xMm: -1 }],
     [0, { xMm: 112.5, yMm: 237.5 }],
     [1, { light: { ...file.assemblies[1].light, samplesPerSweep: 1e9 } }],
-    [1, { light: undefined }],
-    [2, { role: "Screen" }],
+    [1, { light: null }],
+    [2, { role: "Invalid" }],
     [3, { stageMm: 0.1 }],
     [3, { optic: "missing" }],
     [3, { yawRad: "0" }],

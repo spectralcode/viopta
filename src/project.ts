@@ -6,7 +6,6 @@ import {
   settingLimits,
   validFocalLength,
   fitsTable,
-  fixedStations,
   foldMirror,
   holders,
   labels,
@@ -26,7 +25,6 @@ import { kit } from "./kit.ts";
 import { isKnob, knobs } from "./knobs.ts";
 import {
   examples,
-  exampleLayout,
   instruments,
   measurements,
   instrumentUsed,
@@ -47,12 +45,11 @@ export type Project = {
 const format = "viopta";
 const version = 1;
 
-// A demo's workspace is the user's other table. Keep it out of shared files.
+// The example name and previous table are navigation state only.
 export function serializeProject(project: Project) {
   const {
     table = defaultTable,
     beamHeightMm,
-    example,
     measurement,
     assemblies,
   } = project;
@@ -61,7 +58,6 @@ export function serializeProject(project: Project) {
     version,
     table,
     beamHeightMm,
-    example,
     measurement,
     assemblies,
   };
@@ -110,11 +106,7 @@ function validSetting(key: string, value: unknown) {
   return key === "bandNm" && validBand(value);
 }
 
-function validAssembly(
-  v: unknown,
-  fixed: boolean,
-  station?: Assembly,
-): v is Assembly {
+function validAssembly(v: unknown): v is Assembly {
   if (!record(v)) return false;
   const {
     kit: part,
@@ -143,30 +135,21 @@ function validAssembly(
   )
     return false;
 
-  if (fixed) {
-    if (
-      role !== station?.role ||
-      (v.stageMm !== undefined) !== (station?.stageMm !== undefined)
-    )
-      return false;
-  } else {
-    const pair = role === "Reference 1" || role === "Reference 2";
-    if (pair && (v.stageMm === undefined || base !== "direct")) return false;
-    if (v.stageMm !== undefined && opticType(optic) !== "Mirror") return false;
-    if (
-      role !== undefined &&
-      !pair &&
-      (optic ||
-        !keyOf(instruments, role) ||
-        role === "Swept source" ||
-        role === "Broadband source")
-    )
-      return false;
-  }
-  if (station && opticType(optic) !== opticType(station.optic)) return false;
+  const pair = role === "Reference 1" || role === "Reference 2";
+  if (pair && (v.stageMm === undefined || base !== "direct")) return false;
+  if (v.stageMm !== undefined && opticType(optic) !== "Mirror") return false;
+  if (
+    role !== undefined &&
+    !pair &&
+    (optic ||
+      !keyOf(instruments, role) ||
+      role === "Swept source" ||
+      role === "Broadband source")
+  )
+    return false;
   if (
     glassCube !== undefined &&
-    (fixed || role !== "Beam splitter" || typeof glassCube !== "boolean")
+    (role !== "Beam splitter" || typeof glassCube !== "boolean")
   )
     return false;
   if (
@@ -187,12 +170,9 @@ function validAssembly(
       : depthMm !== undefined || reflectivity !== undefined
   )
     return false;
-  const swept = fixed
-    ? !!station?.light?.sweepNm
-    : record(light) && !!light.sweepNm;
   if (
-    (light !== undefined || swept) &&
-    (optic !== "Source" || !validLight(light, swept))
+    light !== undefined &&
+    (optic !== "Source" || !validLight(light, record(light) && !!light.sweepNm))
   )
     return false;
   if (!Object.entries(settings).every(([k, value]) => validSetting(k, value)))
@@ -200,7 +180,6 @@ function validAssembly(
   if (part !== undefined)
     return (
       keyOf(kit, part) &&
-      !fixed &&
       !role &&
       !optic &&
       base === "direct" &&
@@ -251,15 +230,21 @@ export function parseProject(text: string): Project {
   )
     throw new Error("Invalid project settings. Choose another file.");
 
-  // Interferometers depend on fixed stations. Lenses and other additions are optional.
-  const layout = example ? exampleLayout(example) : [];
-  const stations = fixedStations(layout) ? layout.filter((a) => a.role) : [];
-  if (assemblies.length < stations.length)
-    throw new Error("The project is missing required assemblies.");
   const items: Assembly[] = [];
   for (const a of assemblies) {
+    // Older examples named the stations in a prescribed beam path.
+    if (example && record(a)) {
+      if (a.role === "Recombiner") a.role = "Beam splitter";
+      if (
+        (a.role === "Source" && a.optic === "Source") ||
+        ((a.role === "A" || a.role === "B") &&
+          keyOf(optics, a.optic) &&
+          opticType(a.optic) === "Mirror")
+      )
+        delete a.role;
+    }
     if (
-      !validAssembly(a, !!stations.length, stations[items.length]) ||
+      !validAssembly(a) ||
       (a.kit && items.some((b) => b.kit === a.kit)) ||
       (a.role && instrumentUsed(items, a.role)) ||
       !fitsTable(a, table) ||
@@ -281,5 +266,10 @@ export function parseProject(text: string): Project {
       (first.baseRotationRad ?? 0) !== (second.baseRotationRad ?? 0))
   )
     throw new Error("Both OCT reference mirrors must share one stage.");
-  return { table, beamHeightMm, example, measurement, assemblies: items };
+  return {
+    table,
+    beamHeightMm,
+    measurement: measurement ?? (example && examples[example]),
+    assemblies: items,
+  };
 }

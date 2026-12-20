@@ -18,7 +18,6 @@ import {
   fitLayout,
   defaultLabel,
   defaultMirror,
-  fixedStations,
   optics,
   objectives,
   isObjective,
@@ -85,7 +84,6 @@ import {
   type Example,
   automaticMeasurement,
   measurements,
-  freeLayout,
   nextPart,
   stepName,
   alignToBeam,
@@ -165,12 +163,8 @@ let project: Project = {
   assemblies: [first],
 };
 const isDemo = () => !!project.example;
-const interferometer = () => fixedStations(project.assemblies);
-const defaultMeasurement = () =>
-  project.example
-    ? examples[project.example]
-    : automaticMeasurement(project.assemblies);
-const measurement = () => project.measurement ?? defaultMeasurement();
+const measurement = () =>
+  project.measurement ?? automaticMeasurement(project.assemblies);
 const emitter = () =>
   project.assemblies.find(
     (a) =>
@@ -304,19 +298,13 @@ function refresh(moved?: Assembly) {
   }
   const pair = !!stage && foldMirror(stage);
   byId("stageLabel").textContent =
-    pair || line
-      ? "Reference · Stage"
-      : stage?.role === "A"
-        ? "Mirror A · Stage"
-        : "Mirror · Stage";
+    pair || line ? "Reference · Stage" : "Mirror · Stage";
   button("editStage").title = pair
     ? "Move both reference mirrors"
     : "Adjust the stage micrometer";
   beamSize.hidden = byId("diameter").parentElement!.hidden = !source;
   button("resetDemo").hidden =
-    !interferometer() &&
-    project.example !== "Leaf OCT" &&
-    project.example !== "Line-field OCT";
+    !project.example || active !== examples[project.example];
   if (source && !byId("detector").hidden) {
     beamSize.value = String(lightFor(source).diameterMm);
     byId("diameter").textContent = lightFor(source).diameterMm + " mm";
@@ -419,10 +407,6 @@ function history(from: Project[], to: Project[]) {
   );
 }
 function remove() {
-  if (current().role && interferometer()) {
-    notice("Choose Measure → Edit as project to unlock all assemblies.");
-    return;
-  }
   const { optic } = current();
   const keepView = optic === "Pinhole" || !!band(current());
   const assemblies = foldMirror(current())
@@ -485,20 +469,10 @@ function measurementPanel(active: Measurement) {
         : "detector",
   );
 }
-function unlock(active: Measurement) {
-  showProject({
-    table,
-    assemblies: freeLayout(project.assemblies),
-    beamHeightMm: project.beamHeightMm,
-    measurement: active,
-  });
-}
 function chooseMeasurement(active: Measurement) {
   cancelPlacement();
   suggestions = true;
-  if (isDemo() && active !== "Off" && active !== defaultMeasurement()) {
-    unlock(active);
-  } else if (active === "Trap camera" && startKit())
+  if (active === "Trap camera" && startKit())
     commit({ ...project, measurement: active, table: kitTable });
   else if (active !== project.measurement)
     commit({ ...project, measurement: active });
@@ -531,16 +505,8 @@ function measureMenu() {
     detail: "Track detector readings over time",
     action: showPlot,
   });
-  if (isDemo())
-    addRow({
-      name: "Edit as project",
-      detail: "Keep this layout and unlock every assembly",
-      action: () => unlock(active),
-    });
   addMenu(
-    isDemo()
-      ? "<p>Changing instruments opens an editable project. Undo to return to the example.</p>"
-      : "<p>For a guided build, start with File → New project and choose a measurement. Use Add for individual parts.</p>",
+    "<p>For a guided build, start with File → New project and choose a measurement. Use Add for individual parts.</p>",
   );
 }
 function showPlot() {
@@ -555,13 +521,7 @@ function showPlot() {
 function showStep() {
   for (const step of document.querySelectorAll<HTMLElement>(".buildStep"))
     step.hidden = true;
-  if (
-    !suggestions ||
-    isDemo() ||
-    !project.measurement ||
-    measurement() === "Off"
-  )
-    return;
+  if (!suggestions || !project.measurement || measurement() === "Off") return;
   const step =
     measurementPanel(measurement()).querySelector<HTMLElement>(".buildStep")!;
   const next = nextPart(
@@ -630,7 +590,6 @@ function catalog(attach = false) {
   };
 
   addMenu(`<p class="modelNote">${byId("modelNote").textContent}</p>`);
-  const fixed = interferometer();
   const groups: Record<string, (Optic | Instrument)[]> = {
     Optics: [],
     Interferometry: [],
@@ -641,11 +600,6 @@ function catalog(attach = false) {
   for (const id of opticList) {
     const { type } = optics[id];
     if (attach && id === "Slide") continue;
-    if (
-      fixed &&
-      (id === "Source" || type === "Microscopy" || type === "Spectral")
-    )
-      continue;
     if (type === "Spectral") {
       groups["Line-field OCT"].push(id);
       continue;
@@ -655,10 +609,9 @@ function catalog(attach = false) {
       groups.Microscopy.push(id);
     else groups.Optics.push(id);
   }
-  if (!fixed)
-    groups.Interferometry = (Object.keys(instruments) as Instrument[]).filter(
-      (id) => !attach || id !== "Reference 1",
-    );
+  groups.Interferometry = (Object.keys(instruments) as Instrument[]).filter(
+    (id) => !attach || id !== "Reference 1",
+  );
   for (const [label, ids] of Object.entries(groups)) {
     if (!ids.length) continue;
     addMenu(`<h3>${label}</h3>`);
@@ -672,17 +625,20 @@ function catalog(attach = false) {
           detail: instruments[id],
           image,
           action: used ? undefined : action,
-          note: used ? "Already in use" : undefined,
+          note: !used
+            ? undefined
+            : project.assemblies.some((a) => a.role === id)
+              ? "Already on table"
+              : id === "Balanced detector"
+                ? "Remove the separate heads first"
+                : "Remove the balanced detector first",
         });
         continue;
       }
       const { name, type, description } = optics[id];
       let detail = description;
       if (type === "Mirror")
-        detail =
-          "Ø25.4 mm · Ref. " +
-          id +
-          (!attach && !fixed ? " · Stage option" : "");
+        detail = "Ø25.4 mm · Ref. " + id + (!attach ? " · Stage option" : "");
       else if (id === "Source")
         detail = wavelengthLimits.join("–") + " nm · " + description;
       else if ((type === "Lens" && id !== "Generic") || isObjective(id))
@@ -694,32 +650,30 @@ function catalog(attach = false) {
       row.dataset.group = (
         (type === "Spectral" ? "line-field oct spectral spectrometer " : "") +
         optics[id].mount +
-        (type === "Mirror" && !attach && !fixed ? " " + micrometer.id : "")
+        (type === "Mirror" && !attach ? " " + micrometer.id : "")
       ).toLowerCase();
     }
   }
   if (attach) return;
-  if (!fixed) {
-    addMenu("<h3>Optical tweezers · Ref. EDU-OT3/M</h3>");
-    for (const id of kitIds) {
-      const { name, reference } = kit[id];
-      const used = project.assemblies.some((a) => a.kit === id);
-      const row = addRow({
-        name,
-        detail: "Ref. " + reference,
-        image: preview(thumbnails[id]),
-        note: used ? "Already on table" : undefined,
-        action: used
-          ? undefined
-          : () => {
-              const next = kitPart(id);
-              if (!startKit() && placementProblem(next, project.assemblies))
-                place(next);
-              else addPlacement(next);
-            },
-      });
-      row.dataset.group = "optical tweezers edu-ot3/m";
-    }
+  addMenu("<h3>Optical tweezers · Ref. EDU-OT3/M</h3>");
+  for (const id of kitIds) {
+    const { name, reference } = kit[id];
+    const used = project.assemblies.some((a) => a.kit === id);
+    const row = addRow({
+      name,
+      detail: "Ref. " + reference,
+      image: preview(thumbnails[id]),
+      note: used ? "Already on table" : undefined,
+      action: used
+        ? undefined
+        : () => {
+            const next = kitPart(id);
+            if (!startKit() && placementProblem(next, project.assemblies))
+              place(next);
+            else addPlacement(next);
+          },
+    });
+    row.dataset.group = "optical tweezers edu-ot3/m";
   }
   addMenu("<h3>Standard assemblies</h3>");
   for (const [id, a] of starters)
@@ -753,7 +707,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
         ? [current().base]
         : baseList
   ).map((base) => assemblyFor(id, base, target));
-  if (!attach && opticType(optic) === "Mirror" && !interferometer()) {
+  if (!attach && opticType(optic) === "Mirror") {
     choices.push({
       ...standardAssembly("BA1/M", optic, target),
       centered: true,
@@ -1060,7 +1014,7 @@ function sourceControls(a: Assembly) {
           : ""
       }
       <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
-      ${interferometer() ? "" : '<small id="beamStatus"></small>'}
+      <small id="beamStatus"></small>
       <button id="defaults" class="link">Reset source</button>
     </div>`);
   if (byId("matchFilters")) button("matchFilters").onclick = filterMenu;
@@ -1324,7 +1278,7 @@ function stageControls(a: Assembly) {
   addControls(`
     <div class="stage">
       <div class="control">${knobButton("stageMm")}${numberField("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
-      <input id="stageRange" aria-label="${foldMirror(a) ? "Move both reference mirrors" : "Move mirror A"}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
+      <input id="stageRange" aria-label="${foldMirror(a) ? "Move both reference mirrors" : "Move mirror"}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
       ${knobTip}
       <div class="increments">
         <button data-step="-${division}">−${division} µm</button>
@@ -1635,9 +1589,9 @@ function inspect() {
     aligned.yMm !== a.yMm;
   panel.innerHTML = `<div class="section"><div class="heading">
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
- <button id="copy" aria-label="Duplicate" title="Duplicate" ${(a.role && interferometer()) || uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}" ${a.role && interferometer() ? "hidden" : ""}>${icon("bin")}</button>
+ <button id="copy" aria-label="Duplicate" title="Duplicate" ${uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}">${icon("bin")}</button>
  </div>
- ${mirror ? `<details class="tilt" ${a.role || a.centered || a.kit ? "open" : ""}><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
+ ${mirror ? `<details class="tilt" open><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${numberField("x", "X", a.xMm)}${numberField("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
@@ -1701,7 +1655,7 @@ function inspect() {
       setting(a, "scatterDeg", "Scatter half-angle", "°", "0.1");
   } else if (mirror) mirrorControls(a);
   else if (a.role === "Sample") sampleControls(a);
-  else if (a.role === "Beam splitter" && !interferometer()) {
+  else if (a.role === "Beam splitter") {
     addControls(
       `<label class="option"><input type="checkbox" id="glassCube" ${a.glassCube ? "checked" : ""}> Include glass delay</label><p>${cubeWidthMm} mm of crown glass per pass at normal incidence.</p>`,
     );
@@ -2209,6 +2163,7 @@ function example(name?: Example) {
           table: name === "Optical tweezers" ? kitTable : defaultTable,
           beamHeightMm: defaultHeightMm,
           assemblies: exampleLayout(name),
+          measurement: examples[name],
           example: name,
         }
       : (project.workspace ?? project),

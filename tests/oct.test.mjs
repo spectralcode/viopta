@@ -10,22 +10,14 @@ import {
   turnAssembly,
 } from "../src/catalog.ts";
 import { leafOct, oct, nextPart, placement } from "../src/builder.ts";
-import { traceBranches } from "../src/interference.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { glassIndex } from "../src/source.ts";
 import { plotLine } from "../src/plot.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
-import { scan, receiverChannels, balanced } from "../src/oct.ts";
+import { scan } from "../src/oct.ts";
 
 function near(actual, expected, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`);
-}
-
-function readLeaf(items) {
-  const source = items.find((a) => a.optic === "Source");
-  const beams = traceBranches(source, items);
-  const { plus, minus } = receiverChannels(items, beams, source);
-  return { beams, plus, minus, ...balanced(plus, minus) };
 }
 
 test("matched lenses focus both leaf OCT outputs on the balanced receiver", () => {
@@ -37,7 +29,7 @@ test("matched lenses focus both leaf OCT outputs on the balanced receiver", () =
   });
   const { assemblies } = parseProject(file);
   const { beams, plus, minus, plusPathMm, minusPathMm, maxBeatMhz } =
-    readLeaf(assemblies);
+    scan(assemblies);
   assert.equal(plus.detector, minus.detector);
   near(plus.screen.distanceTo(minus.screen), 50.8);
   near(plusPathMm, 307.6 + (12.7 + 6.4) * (glassIndex(850) - 1));
@@ -58,9 +50,7 @@ test("matched lenses focus both leaf OCT outputs on the balanced receiver", () =
     near(b.weight, 10 ** -2.4 / 4);
   }
   assert.equal(beams.filter((b) => b.stop === "Optical isolator").length, 1);
-  const withoutLens = readLeaf(
-    assemblies.filter((a) => a !== plus.a.route.at(-2)),
-  );
+  const withoutLens = scan(assemblies.filter((a) => a !== plus.a.route.at(-2)));
   assert.ok(withoutLens.plus.a.wave.radius > 0.8);
   near(withoutLens.plusPathMm, plusPathMm - 6.4 * (glassIndex(850) - 1));
   near(withoutLens.minusPathMm, minusPathMm);
@@ -85,7 +75,7 @@ test("matched lenses focus both leaf OCT outputs on the balanced receiver", () =
 
 test("two steering mirrors on each side of the PT1 align the reference independently", () => {
   const items = leafOct();
-  const { plus } = readLeaf(items);
+  const { plus } = scan(items);
   const reference = plus.b.route.filter((a) => !plus.a.route.includes(a));
   const mirrors = reference.filter(
     (a) => a.centered || a.stageMm !== undefined,
@@ -96,7 +86,7 @@ test("two steering mirrors on each side of the PT1 align the reference independe
   );
   for (const mirror of mirrors.filter((a) => a.centered)) {
     mirror.yawRad = 0.001;
-    const tilted = readLeaf(items);
+    const tilted = scan(items);
     for (const { a, b, screen } of [tilted.plus, tilted.minus]) {
       near(a.spot.distanceTo(screen), 0);
       assert.ok(b.spot.distanceTo(screen) > 0.08);
@@ -104,17 +94,17 @@ test("two steering mirrors on each side of the PT1 align the reference independe
     assert.equal(tilted.peakMm, null);
     mirror.yawRad = 0;
   }
-  near(readLeaf(items).peakMm, 0.12, 0.001);
+  near(scan(items).peakMm, 0.12, 0.001);
 });
 
 test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter", () => {
   const items = leafOct();
-  const initial = readLeaf(items);
+  const initial = scan(items);
   near(initial.peakMm, 0.12, 0.001);
   const at = (result, z) => result.profile[Math.round(z / result.binMm)];
   for (const z of [0.146, 0.225, 0.37]) assert.ok(at(initial, z) > 0.002);
   const stage = items.findIndex((a) => a.role === "Reference 1");
-  const moved = readLeaf(
+  const moved = scan(
     replaceAssembly(items, stage, {
       ...items[stage],
       stageMm: items[stage].stageMm + 0.05,
@@ -124,33 +114,33 @@ test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter
   assert.ok(at(moved, 0.32) > 0.002);
   const nd = items.find((a) => a.optic === "ND");
   nd.opticalDensity = 3.4;
-  const dim = readLeaf(items);
+  const dim = scan(items);
   near(dim.plus.b.weight / initial.plus.b.weight, 0.1);
   near(at(dim, 0.12) / at(initial, 0.12), Math.sqrt(0.1), 0.0001);
   const sample = items.find((a) => a.role === "Sample");
   sample.leaf = false;
-  assert.ok(at(readLeaf(items), 0.37) < 1e-6);
+  assert.ok(at(scan(items), 0.37) < 1e-6);
   sample.reflectivity = 0;
-  const dark = readLeaf(items);
+  const dark = scan(items);
   near(dark.plusMw, dark.minusMw);
   assert.equal(dark.peakMm, null);
 });
 
 test("moving the shared detector and removing one steering mirror change physical hits", () => {
   const items = leafOct();
-  const { plus, minus, plusMw, minusMw } = readLeaf(items);
+  const { plus, minus, plusMw, minusMw } = scan(items);
   const last = plus.a.route.findLast((a) => a.centered);
   last.yawRad = 0.005;
-  const tilted = readLeaf(items);
+  const tilted = scan(items);
   near(tilted.plus.a.spot.distanceTo(plus.screen), 0.4, 0.01);
   near(tilted.minus.a.spot.distanceTo(minus.screen), 0);
   near(tilted.plusMw, plusMw);
   near(tilted.minusMw, minusMw);
-  const removed = readLeaf(items.filter((a) => a !== last));
+  const removed = scan(items.filter((a) => a !== last));
   assert.equal(removed.plusMw, 0);
   assert.ok(removed.minusMw > 0);
   plus.detector.yMm += 5;
-  const shifted = readLeaf(items);
+  const shifted = scan(items);
   assert.ok(shifted.plusMw + shifted.minusMw < 1e-7);
 });
 
@@ -166,7 +156,7 @@ test("starting with a balanced receiver guides a complete editable leaf setup", 
   const { assemblies } = parseProject(
     serializeProject({ beamHeightMm: 105, assemblies: items }),
   );
-  near(readLeaf(assemblies).peakMm, 0.12, 0.001);
+  near(scan(assemblies).peakMm, 0.12, 0.001);
 });
 
 test("the balanced live plot spans both signs and centers zero", () => {
@@ -183,13 +173,13 @@ test("the balanced live plot spans both signs and centers zero", () => {
 
 test("receiver bandwidth attenuates fast sweeps and the cube delay shifts the echo", () => {
   const rig = leafOct();
-  const slow = readLeaf(rig);
+  const slow = scan(rig);
   rig[0].light.sweepRateKhz = 200;
-  const fast = readLeaf(rig);
+  const fast = scan(rig);
   assert.ok(fast.maxBeatMhz > 1);
   assert.ok(Math.max(...fast.profile) < 0.6 * Math.max(...slow.profile));
   rig.find((a) => a.role === "Beam splitter").glassCube = false;
-  near(readLeaf(rig).pathDifferenceMm, 0.24 - 25.4 * (glassIndex(850) - 1));
+  near(scan(rig).pathDifferenceMm, 0.24 - 25.4 * (glassIndex(850) - 1));
 });
 
 test("two right-angle folds bring both arms to each balanced detector head", () => {
@@ -225,12 +215,13 @@ test("two right-angle folds bring both arms to each balanced detector head", () 
 test("a detector before the first splitter absorbs the input only once", () => {
   const rig = oct();
   Object.assign(rig[6], { xMm: 187.5, yMm: 237.5, rotationRad: -Math.PI / 2 });
-  const { plus, minus, plusMw, minusMw, peakMm } = scan(rig);
-  for (const arm of [plus.a, plus.b, minus.a, minus.b]) {
-    assert.equal(arm.path.length, 2);
-    near(arm.spot.x, 187.5);
-    assert.equal(arm.splitIndex, 0);
-  }
+  const { beams, plus, minus, plusMw, minusMw, peakMm } = scan(rig);
+  assert.equal(beams.length, 1);
+  assert.equal(plus.count, 1);
+  assert.equal(minus.count, 0);
+  assert.deepEqual(plus.a.route, [rig[6]]);
+  assert.equal(plus.a.path.length, 2);
+  near(plus.a.spot.x, 187.5);
   near(plusMw, rig[1].light.powerMw, 0.001);
   near(minusMw, 0);
   assert.equal(peakMm, null);
@@ -245,19 +236,20 @@ test("the side and back of a detector block the sample arm without collecting li
     [Math.PI / 2, 299.5],
   ]) {
     head.rotationRad = rotationRad;
-    const { plus, minus, plusMw, minusMw, peakMm } = scan(rig);
-    for (const arm of [plus.a, minus.a]) {
-      near(arm.spot.y, y);
-      assert.equal(arm.centerLoss, "Detector − housing");
-      assert.equal(arm.returnIndex, 0);
-    }
+    const { beams, plus, minus, plusMw, minusMw, peakMm } = scan(rig);
+    const intercepted = beams.find((b) => b.route.at(-1) === head);
+    near(intercepted.spot.y, y);
+    assert.equal(intercepted.stop, "Detector − housing");
+    assert.deepEqual(intercepted.route, [rig[2], head]);
+    assert.equal(plus.count, 1);
+    assert.equal(minus.count, 0);
     near(plusMw, 1.25, 0.001);
     near(minusMw, 0);
     assert.equal(peakMm, null);
   }
   head.rotationRad = 0;
   const front = scan(rig);
-  near(front.plus.a.spot.y, head.yMm);
+  near(front.minus.a.spot.y, head.yMm);
   near(front.minusMw, 2.5, 0.001);
   assert.equal(front.peakMm, null);
   head.xMm += 2;
@@ -267,15 +259,18 @@ test("the side and back of a detector block the sample arm without collecting li
   const clear = scan(rig);
   near(clear.peakMm, 0.2, 0.001);
   near(clear.minusMw, 0);
-  near(clear.minus.a.spot.y, 0);
+  assert.equal(clear.minus.count, 0);
+  assert.equal(clear.beams.filter((b) => b.spot.y === 0).length, 2);
 });
 
 test("a detector body in the beam blocks it even when its disk is off the path", () => {
   const rig = oct();
   Object.assign(rig[6], { xMm: 282.5, yMm: 312.5 });
-  const { plus, plusMw, peakMm } = scan(rig);
-  near(plus.a.spot.y, 293.5);
-  assert.equal(plus.a.centerLoss, "Detector + housing");
+  const { beams, plus, plusMw, peakMm } = scan(rig);
+  const intercepted = beams.find((b) => b.route.at(-1) === rig[6]);
+  near(intercepted.spot.y, 293.5);
+  assert.equal(intercepted.stop, "Detector + housing");
+  assert.equal(plus.count, 0);
   near(plusMw, 0);
   assert.equal(peakMm, null);
 });
@@ -290,7 +285,8 @@ test("the reference arm stops at a moved head and swapped outputs reverse the di
     rotationRad: -Math.PI / 2,
   };
   const blocked = scan(replaceAssembly(rig, 6, moved));
-  near(blocked.plus.b.spot.x, moved.xMm);
+  assert.equal(blocked.plus.count, 1);
+  near(blocked.plus.a.spot.x, moved.xMm);
   near(blocked.plusMw, 2.5, 0.001);
   near(blocked.minusMw, 0.025, 0.001);
   assert.equal(blocked.peakMm, null);
