@@ -156,7 +156,7 @@ export function makeTable(real: boolean) {
       z,
     );
   const screw = grubScrew(real);
-  screw.position.set(width - 5 * r, 5 * r - 0.5, -0.5);
+  screw.position.set(width - 5 * r, 5 * r - 0.5, -0.75);
   group.add(screw);
   return { root: group, screw };
 }
@@ -164,6 +164,7 @@ export function makeTable(real: boolean) {
 // A loose cage rod setscrew, leaning against the threads of an M6 hole.
 function grubScrew(real: boolean) {
   const screw = new T.Group();
+  screw.scale.set(0.85, 0.85, 1);
   screw.rotation.set(0.16, 0, 0.38);
   const steel = finish(0x838689, 0.84, 0.39, real);
   const profile = [new T.Vector2(0, -6.1)];
