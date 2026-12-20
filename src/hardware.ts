@@ -32,6 +32,51 @@ import { knobAngle, type Knob } from "./knobs.ts";
 
 const turn = Math.PI * 2;
 
+// Shared, mipmapped 16 mm tiles. The grain follows each part as it turns.
+type Finish = "satin" | "blasted" | "turned";
+const finishes = new Map<Finish, T.DataTexture>();
+function grain(kind: Finish) {
+  const cached = finishes.get(kind);
+  if (cached) return cached;
+  const n = kind === "blasted" ? 128 : 256,
+    data = new Uint8Array(n * n * 4);
+  let seed = 193;
+  const noise = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+  for (let y = 0; y < n; y++) {
+    const line = kind === "turned" ? noise() * 38 : 0;
+    for (let x = 0; x < n; x++) {
+      const v = 204 + line + noise() * (kind === "turned" ? 42 : 100);
+      data.set([v, v, v, 255], 4 * (y * n + x));
+    }
+  }
+  const map = new T.DataTexture(data, n, n);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.repeat.setScalar(1 / 16);
+  map.generateMipmaps = true;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.magFilter = T.LinearFilter;
+  map.anisotropy = 4;
+  map.userData.shared = true;
+  map.needsUpdate = true;
+  finishes.set(kind, map);
+  return map;
+}
+
+// Extrusions already use millimeters. Unwrap turned parts by distance
+// along the profile, with a whole number of tiles around the circumference.
+function unwrap(g: T.LatheGeometry) {
+  const { points, segments } = g.parameters;
+  const width =
+    16 *
+    Math.max(1, Math.round((turn * Math.max(...points.map((p) => p.x))) / 16));
+  let v = 0;
+  for (let j = 0; j < points.length; j++) {
+    if (j) v += points[j].distanceTo(points[j - 1]);
+    for (let i = 0; i <= segments; i++)
+      g.attributes.uv.setXY(i * points.length + j, (width * i) / segments, v);
+  }
+}
+
 function mesh(
   parent: T.Object3D,
   g: T.BufferGeometry,
@@ -40,6 +85,12 @@ function mesh(
   y = 0,
   z = 0,
 ) {
+  if (
+    g instanceof T.LatheGeometry &&
+    m instanceof T.MeshStandardMaterial &&
+    m.bumpMap
+  )
+    unwrap(g);
   const obj = new T.Mesh(g, m);
   obj.position.set(x, y, z);
   obj.castShadow = obj.receiveShadow = true;
@@ -52,10 +103,17 @@ function finish(
   metalness: number,
   roughness: number,
   real: boolean,
+  texture?: Finish,
 ) {
-  return real
-    ? new T.MeshStandardMaterial({ color, metalness, roughness })
-    : new T.MeshLambertMaterial({ color });
+  if (!real) return new T.MeshLambertMaterial({ color });
+  const material = new T.MeshStandardMaterial({ color, metalness, roughness });
+  if (texture) {
+    if (texture === "satin") material.envMapIntensity = 0.3;
+    if (texture === "blasted") material.envMapIntensity = 0.36;
+    material.map = material.roughnessMap = material.bumpMap = grain(texture);
+    material.bumpScale = texture === "turned" ? 0.014 : 0.028;
+  }
+  return material;
 }
 
 // A single tile includes the tabletop, countersink and dark thread ridges.
@@ -144,6 +202,25 @@ export function makeTable(real: boolean) {
   group.add(tiles);
   const edge = finish(0x55595e, 0.7, 0.46, real);
   const { width, depth } = table;
+  // The brushed surface also reflects the room. Keep hardware shadows
+  // visible in that fill light without changing the table finish.
+  if (real) {
+    const shadow = mesh(
+      group,
+      new T.PlaneGeometry(width, depth),
+      new T.ShadowMaterial({
+        opacity: 0.17,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetUnits: -1,
+      }),
+      width / 2,
+      depth / 2,
+      0.04,
+    );
+    shadow.castShadow = false;
+    shadow.raycast = () => {};
+  }
   for (const x of [0, width])
     mesh(group, new T.BoxGeometry(0.15, depth, 8), edge, x, depth / 2, -4);
   for (const y of [0, depth])
@@ -377,11 +454,11 @@ export function makeAssembly(a: Assembly, real: boolean) {
     post = part("post"),
     mount = part("mount"),
     optic = part("optic");
-  const black = finish(0x202226, 0.68, 0.32, real),
-    anodized = finish(0x151619, 0.56, 0.39, real);
-  const steel = finish(0xb7b7b6, 0.92, 0.29, real),
-    brass = finish(0xcda060, 0.87, 0.28, real);
-  const dark = finish(0x080a0c, 0.15, 0.68, real);
+  const black = finish(real ? 0x2c2b2a : 0x202226, 0.2, 0.64, real, "satin"),
+    anodized = finish(real ? 0x242323 : 0x151619, 0.22, 0.66, real, "satin");
+  const steel = finish(0xb7b7b6, 0.8, 0.49, real, "turned"),
+    brass = finish(0xcda060, 0.8, 0.51, real, "turned");
+  const dark = finish(0x080a0c, 0.85, 0.76, real);
   const edge = real ? 0.36 : 0;
   const onStage = a.stageMm !== undefined;
   let moveSlide: ((data: Assembly) => void) | undefined;
@@ -644,6 +721,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
       body.add(label);
     }
   }
+  let polished: T.MeshStandardMaterial | undefined;
   if (a.post) {
     const h = a.postHolder;
     mesh(holder, holderBody(h, real), anodized);
@@ -661,7 +739,18 @@ export function makeAssembly(a: Assembly, real: boolean) {
     mesh(knob, ring(7.7, 3, 8.5, real), black, 0, 0, 5);
     mesh(knob, ring(6.7, 3, 1), anodized, 0, 0, 13);
     bolt(knob, 0, 0, 12.8, 4.4, 1.6, black);
-    mesh(post, ring(6.35, 2, a.post), steel, 0, 0, -a.post);
+    const shaft = finish(
+      real ? 0xe4e4e3 : 0xb7b7b6,
+      0.84,
+      0.48,
+      real,
+      "turned",
+    );
+    if (shaft instanceof T.MeshStandardMaterial) {
+      polished = shaft;
+      shaft.bumpScale = 0.008;
+    }
+    mesh(post, ring(6.35, 2, a.post), shaft, 0, 0, -a.post);
     if (!a.optic && !a.role) mesh(post, ring(2, 0, 5), steel);
     if (real) {
       const hole = mesh(
@@ -890,10 +979,11 @@ export function makeAssembly(a: Assembly, real: boolean) {
         outline[i ? "lineTo" : "moveTo"](x, z);
       outline.closePath();
       outline.holes.push(bore(13.55));
-      face(plate(outline, 8.4, edge), black, 0, -7.3, 0, front);
+      const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
+      face(plate(outline, 8.4, edge), body ?? black, 0, -7.3, 0, front);
       const back = rounded(-24.6, -25, 43.6, 44, 4);
       back.holes.push(bore(13.2));
-      face(plate(back, 10.2, edge), anodized, 0, 5.1, 0);
+      face(plate(back, 10.2, edge), body ?? anodized, 0, 5.1, 0);
       for (const [x, z] of [
         [-20, 13],
         [13, -20],
@@ -1270,7 +1360,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     }
   }
   update(a);
-  return { root, update, knobs };
+  return { root, update, knobs, polished, post, holder };
 }
 
 export function dispose(group: T.Object3D) {
@@ -1279,7 +1369,7 @@ export function dispose(group: T.Object3D) {
     if (o instanceof T.InstancedMesh) o.dispose();
     if (o instanceof T.Mesh) {
       o.geometry.dispose();
-      o.material.map?.dispose();
+      if (!o.material.map?.userData.shared) o.material.map?.dispose();
       o.material.uniforms?.densityMap?.value?.dispose();
       o.material.dispose();
     }

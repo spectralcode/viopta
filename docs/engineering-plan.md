@@ -102,7 +102,7 @@ Use one project, one scene and one camera. Apply two small sets of rendering opt
 | Setting | Realistic | Fast |
 | --- | --- | --- |
 | Materials | [Physically based materials](https://threejs.org/docs/pages/MeshStandardMaterial.html) with distinct roughness for steel, anodized metal and mirror coatings. Use [transmission](https://threejs.org/docs/pages/MeshPhysicalMaterial.html) on glass. | Simple opaque shading and lightly tinted transparent optics. |
-| Lighting | A locally bundled high dynamic range environment, a soft key light and one filtered [shadow map](https://threejs.org/manual/pages/shadows.html). | Ambient and directional light. No shadow maps or transmission passes. |
+| Lighting | A procedurally lit room, one cached [shadow map](https://threejs.org/manual/pages/shadows.html) and screen-space ambient occlusion on opaque hardware. Refresh steel post reflections after layout edits. | Ambient and directional light. No shadow maps or transmission passes. |
 | Detail | Beveled edges, machined recesses, readable adjusters and subtle surface texture. | Keep outlines, mounting holes and clear apertures. Omit cosmetic detail. |
 | Resolution | Antialiased image with a [cap on total pixels](https://threejs.org/manual/pages/responsive.html). | Render at most one pixel per CSS pixel. Keep text at native resolution. |
 

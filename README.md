@@ -108,6 +108,7 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 ## Model limits
 
+- In Realistic mode, a shadow map follows the main light. Screen-space ambient occlusion shades gaps between visible parts, so fine shadows can change as you orbit. After you stop moving parts, viota updates each steel post's reflection from the midpoint of its exposed section. Fast mode skips these effects. Both modes use the same optical calculations.
 - Photodetectors report simulated incident optical power. The model omits responsivity, electrical gain, noise and saturation. The Michelson screen estimate integrates the 256 × 256 field before display exposure. Spots smaller than a screen pixel can be undersampled.
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the PT1 carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
 - Mirror A uses the standard Thorlabs PT1 with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse BA1/M base fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.

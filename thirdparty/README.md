@@ -18,6 +18,8 @@ The [Thorlabs plano-convex catalog](https://www.thorlabs.com/images/Catalog/V19_
 
 The meshes, materials and icons are original. No vendor CAD, product photos, logos or original lens files are included. Thorlabs part numbers identify nominal reference products. No manufacturer endorsement is implied.
 
+Thorlabs photographs of a [mounted mirror](https://media.thorlabs.com/contentassets/30d0cef9c1404dd8a05696b352dbd90e/optical_post_base_a1-780.jpg), [base and fasteners](https://media.thorlabs.com/globalassets/family-pages/sharedassets/o/op/optical_base_holder_a1-780.jpg?v=1116060106) and [steel post](https://media.thorlabs.com/contentassets/4d444b1acbd149d6b2d4a9476cccecb0/tr50em_a1-600.jpg) and listings for the [PH50/M holder](https://www.meetoptics.com/docs/webp/thorlabs/5266e2aa929267d036b14c402461cbf3_617_780_crop_.webp) and [KM100 mount](https://www.ebay.com/itm/326843145310) guided the procedural finishes. Grain and roughness are visual estimates.
+
 The refractive index at each source wavelength is calculated from the Sellmeier coefficients in the [SCHOTT N-BK7 data sheet](https://media.schott.com/api/public/content/41e799d0bf874807a0bb8e702fbb75b5?v=54856406). The [Gaussian beam propagation reference](https://www.edmundoptics.com/knowledge-center/application-notes/lasers/gaussian-beam-propagation/) describes the paraxial model. viota implements these calculations locally.
 
 - [Mount drawing](https://lenlasers.ru/upload/iblock/6ec/ktbnusqapocokwjy9ap56lzyq7yvgjx0/KM100_AutoCADPDF.pdf), [lens mount drawing](https://thin01mstroc282prod.dxcloud.episerver.net/globalassets/items/l/lm/lmr/lmr1_m/0002-e0w.pdf), [mirror catalog](https://www.thorlabs.com/images/Catalog/V21/V21_3_Optics.pdf#page=113)

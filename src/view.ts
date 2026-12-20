@@ -1,6 +1,7 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
+import { measureDepth, releaseDepth, shadeAssembly } from "./contact-shadows";
 import { isKnob, type Knob } from "./knobs";
 import {
   baseHeight,
@@ -592,7 +593,7 @@ export function setTheme(dark: boolean) {
   outline.material.color.set(dark ? 0x86caff : 0x0e639c);
   draw();
 }
-// The walls beyond the table are visible in the mirrors only.
+// The room beyond the table is visible only in reflections.
 const wall = document.createElement("canvas");
 wall.width = wall.height = 512;
 const paint = wall.getContext("2d")!;
@@ -620,7 +621,16 @@ const walls = new T.Mesh(
 walls.position.set(300, 225, -355);
 walls.rotation.x = Math.PI / 2;
 walls.layers.set(2);
-scene.add(walls);
+const room = walls.clone();
+const wrap = reflection.clone();
+wrap.wrapS = T.MirroredRepeatWrapping;
+wrap.repeat.x = 2;
+room.material = new T.MeshBasicMaterial({ map: wrap, side: T.BackSide });
+room.position.z = 75;
+room.scale.y = 2;
+room.layers.set(0);
+room.visible = false;
+scene.add(walls, room);
 const perspective = new T.PerspectiveCamera(29, 1, 1, 4000);
 perspective.layers.enable(1);
 const orthographic = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
@@ -657,7 +667,8 @@ light.shadow.bias = -0.00015;
 light.target.position.set(300, 225, 0);
 light.position.set(-80, -150, 760);
 renderer.shadowMap.type = T.VSMShadowMap;
-light.shadow.radius = 4;
+renderer.shadowMap.autoUpdate = false;
+light.shadow.radius = 6;
 light.shadow.blurSamples = 8;
 scene.add(light, light.target, ambient);
 
@@ -704,18 +715,75 @@ const vector = new T.Vector3();
 const ray = new T.Raycaster();
 const plane = new T.Plane(new T.Vector3(0, 0, 1));
 
-// Long studio softboxes make curved steel legible at every camera angle.
+// Capture the bench from the exposed part of each post. The camera can
+// then move freely without rebuilding either reflections or shadows.
+const postMaps = new Map<number, T.WebGLRenderTarget>();
+let pmrem: T.PMREMGenerator;
+let refresh = 0;
+function polish(material: T.MeshStandardMaterial, map: T.WebGLRenderTarget) {
+  material.envMap = map.texture;
+  material.envMapIntensity = 1.2;
+  material.roughness = 0.27;
+  material.needsUpdate = true;
+}
+function reflectPost(i: number) {
+  const { polished, post, holder } = models[i];
+  if (!polished) return;
+  const top = holder.position.z + items[i].postHolder;
+  const position = post.localToWorld(
+    new T.Vector3(0, 0, (top - post.position.z) / 2),
+  );
+  const showOutline = outline.visible;
+  beams.visible = outline.visible = post.visible = holder.visible = false;
+  room.visible = true;
+  try {
+    const target = pmrem.fromScene(scene, 0, 0.1, 2000, {
+      size: 128,
+      position,
+    });
+    postMaps.get(i)?.dispose();
+    postMaps.set(i, target);
+    polish(polished, target);
+  } finally {
+    room.visible = false;
+    beams.visible = post.visible = holder.visible = true;
+    outline.visible = showOutline;
+  }
+}
+
+function updateLighting() {
+  renderer.shadowMap.needsUpdate = real;
+  clearTimeout(refresh);
+  if (!real) return;
+  // Wait for a drag to settle, then spread the captures across frames.
+  const queue = models.map((_, i) => i).filter((i) => models[i].polished);
+  const next = () => {
+    if (!highlighted && !renderer.shadowMap.needsUpdate) {
+      reflectPost(queue.shift()!);
+      if (!queue.length) return draw();
+    }
+    refresh = window.setTimeout(next, highlighted ? 150 : 16);
+  };
+  if (queue.length) refresh = window.setTimeout(next, 120);
+}
+
+// The room and bench stay fixed in world space as the camera moves.
 function studio() {
   const env = new T.Scene();
   env.background = new T.Color(0.045, 0.054, 0.07);
   const panels = [
     [0, 6, 0, 10, 7, 2.5],
-    [5, 1, 1, 1.8, 9, 7],
-    [-5, 1, -1, 2.5, 9, 5],
-    [-3, 1, 5, 1.2, 9, 6],
-    [1, 1, 5, 2, 8, 2],
-    [2, 1, -5, 2.8, 9, 4],
-    [0, -5, 0, 9, 9, 0.2],
+    [5, 2.6, 1, 1.8, 5.4, 7],
+    [-5, 1.4, -1, 2.5, 6.5, 5],
+    [-3, 2.5, 5, 1.2, 5, 6],
+    [1, 2, 5, 2, 5, 2],
+    [2, 2.6, -5, 2.8, 5, 4],
+    [0, -1.25, 0, 9, 9, 0.72],
+    [-1.85, -0.91, 1.6, 2.1, 1.3, 3.2],
+    [-0.06, -0.7, -1.2, 2, 1.5, 0.11],
+    [1.4, -0.86, -0.3, 1, 1.45, 2.6],
+    [-0.56, -1, 0.3, 1.3, 0.6, 1.8],
+    [1, -0.75, 4, 5, 2.6, 1.6],
     [-1, -1, -5, 1.4, 8, 0.01],
     [3, 0, 4, 0.85, 9, 0.01],
   ];
@@ -728,10 +796,8 @@ function studio() {
     obj.lookAt(0, 0, 0);
     env.add(obj);
   }
-  const pmrem = new T.PMREMGenerator(renderer);
   const map = pmrem.fromScene(env, 0.02);
   dispose(env);
-  pmrem.dispose();
   return map;
 }
 export function setMode(realistic: boolean) {
@@ -740,16 +806,20 @@ export function setMode(realistic: boolean) {
   light.castShadow = renderer.shadowMap.enabled = real;
   ambient.intensity = real ? 0.32 : 1.68;
   if (real) {
+    pmrem = new T.PMREMGenerator(renderer);
     environment = studio();
     scene.environment = environment.texture;
     scene.environmentRotation.x = Math.PI / 2;
     scene.environmentIntensity = 0.65;
   } else {
     scene.environment = null;
+    releaseDepth();
+    pmrem?.dispose();
     environment?.dispose();
     environment = undefined;
     light.shadow.dispose();
     light.shadow.map = null;
+    light.shadow.mapPass = null;
   }
   const lost = surface?.screw.visible ?? true;
   if (surface) {
@@ -800,16 +870,25 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
   const keep = (i: number) => !rebuild && list[i] === items[i];
   models.forEach(({ root }, i) => {
     if (keep(i)) return;
+    if (!real || !list[i]?.post) {
+      postMaps.get(i)?.dispose();
+      postMaps.delete(i);
+    }
     scene.remove(root);
     dispose(root);
   });
   models = list.map((a, i) => {
     if (keep(i)) return models[i];
     const model = makeAssembly(a, real);
+    if (real) shadeAssembly(model.root, scene);
+    const previous = postMaps.get(i);
+    if (previous && model.polished) polish(model.polished, previous);
     scene.add(model.root);
     return model;
   });
   const previous = items;
+  if (rebuild || list.length !== items.length || list.some((_, i) => !keep(i)))
+    updateLighting();
   items = [...list];
   buildMeters(previous);
   select(index, rotationTarget);
@@ -880,6 +959,7 @@ export function update(a: Assembly) {
     if (items[i] !== item) models[i].update(item);
   });
   items = next;
+  updateLighting();
   draw();
 }
 export function previewLight(light: Light) {
@@ -1123,6 +1203,10 @@ function overlay() {
       })
       .join("") + '<circle r="3" fill="#43505c"/>';
 }
+function renderScene() {
+  if (real && models.length) measureDepth(renderer, scene, camera);
+  renderer.render(scene, camera);
+}
 export function draw() {
   if (!pending)
     pending = requestAnimationFrame(() => {
@@ -1130,7 +1214,7 @@ export function draw() {
       if (dirty) simulate();
       camera.updateMatrixWorld();
       overlay();
-      renderer.render(scene, camera);
+      renderScene();
     });
 }
 function markView(mode: string) {
@@ -1259,6 +1343,7 @@ export function hit(e: PointerEvent) {
 }
 export function recoverScrew() {
   surface.screw.visible = false;
+  updateLighting();
   canvas.style.cursor = "grab";
   draw();
 }
@@ -1289,7 +1374,7 @@ export function point(e: PointerEvent, z = 0, axis?: Direction["axis"]) {
 export function saveImage() {
   const link = document.createElement("a");
   outline.visible = false;
-  renderer.render(scene, camera);
+  renderScene();
   link.href = canvas.toDataURL();
   link.download = "viota.png";
   link.click();
