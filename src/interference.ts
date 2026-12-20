@@ -117,6 +117,7 @@ export function mirrorPlane(a: Assembly) {
   };
 }
 
+type Medium = "air" | "glass" | "objective";
 function beamPath(start: V, source: Assembly) {
   const light = lightFor(source);
   const transverse = spatialField(light.gaussian);
@@ -129,7 +130,7 @@ function beamPath(start: V, source: Assembly) {
     weight: number;
     spread: number;
     fraction: number;
-    glass: boolean;
+    medium: Medium;
     profile: ReturnType<typeof transverse.profile>;
     right: V;
     up: V;
@@ -138,14 +139,17 @@ function beamPath(start: V, source: Assembly) {
     length = 0,
     opticalLength = 0,
     lensCount = 0;
-  function add(p: V, glass = false) {
+  function add(p: V, medium: Medium = "air") {
     const length = p.distanceTo(path[path.length - 1]);
     sections.push({
       weight,
-      spread: glass ? 0 : wave.slopeSquared * length ** 2,
+      spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
       fraction: transverse.power,
-      glass,
-      profile: glass ? undefined : transverse.profile(wave.gouyAt(-length / 2)),
+      medium,
+      profile:
+        medium === "air"
+          ? transverse.profile(wave.gouyAt(-length / 2))
+          : undefined,
       right: right.clone(),
       up: up.clone(),
     });
@@ -218,6 +222,12 @@ function beamPath(start: V, source: Assembly) {
         normal: normal.clone(),
       });
   }
+  function inside(p: V, medium: Exclude<Medium, "air">, n = 1) {
+    const distance = path.at(-1)!.distanceTo(p);
+    length += distance;
+    opticalLength += distance * n;
+    add(p, medium);
+  }
   function lens(a: Assembly, entry: V, p: V, n: number, incident: V, exit: V) {
     advance(entry, facing(a));
     const normal = facing(a);
@@ -244,9 +254,7 @@ function beamPath(start: V, source: Assembly) {
       forward || !isPlano(a),
       !forward || !isPlano(a),
     );
-    length += entry.distanceTo(p);
-    opticalLength += entry.distanceTo(p) * n;
-    add(p, true);
+    inside(p, "glass", n);
   }
   return {
     path,
@@ -262,6 +270,7 @@ function beamPath(start: V, source: Assembly) {
     reflect,
     shadow,
     advance,
+    inside,
     lens,
     attenuate(factor: number) {
       weight *= factor;
@@ -285,8 +294,7 @@ type Path = ReturnType<typeof beamPath>;
 const intersection = (p: V, d: V, point: V, normal: V) =>
   (point.dot(normal) - p.dot(normal)) / d.dot(normal);
 
-// The objective's effective principal plane sits one focal length before the sample.
-function opticPlane(a: Assembly) {
+function opticPlane(a: Assembly, incident: V) {
   const point = center(a),
     normal = facing(a);
   if (a.optic === "Slide") {
@@ -297,12 +305,39 @@ function opticPlane(a: Assembly) {
     );
     point.add(new V(x, y, (a.stageZUm ?? 0) / 1000));
   }
-  if (a.optic === "MY20X-824")
+  if (a.optic === "MY20X-824") {
+    const rear = incident.dot(normal) > 0;
     point.addScaledVector(
       normal,
-      objective.sampleDistanceMm - objective.focalLengthMm,
+      objective.frontMm - (rear ? objective.lengthMm : 0),
     );
+  }
   return { point, normal };
+}
+
+// The effective lens plane is outside the barrel. Transfer the ray and wave
+// through that plane, but record only the physical faces, in either direction.
+function throughObjective(p: V, d: V, entry: V, normal: V, beam?: Path) {
+  const { workingDistanceMm, focalLengthMm, lengthMm, na } = objective;
+  const forward = d.dot(normal) > 0;
+  const toPlane = workingDistanceMm - focalLengthMm + (forward ? lengthMm : 0);
+  const plane = entry.addScaledVector(normal, toPlane);
+  const before = toPlane / d.dot(normal);
+  p.addScaledVector(d, before);
+  const offset = p.clone().sub(plane);
+  const radius = na * focalLengthMm;
+  if (offset.length() > radius) return false;
+  beam?.wave.travel(before);
+  beam?.aperture(p, d, plane, normal, radius);
+  d.divideScalar(Math.abs(d.dot(normal)))
+    .addScaledVector(offset, -1 / focalLengthMm)
+    .normalize();
+  beam?.wave.thinLens(focalLengthMm);
+  const after = ((forward ? lengthMm : -lengthMm) - toPlane) / d.dot(normal);
+  p.addScaledVector(d, after);
+  beam?.wave.travel(after);
+  beam?.inside(p, "objective");
+  return true;
 }
 
 // Find the nearest additional optic or obstruction on a flight to the next plane.
@@ -332,7 +367,7 @@ function nearest(
     if (a.optic && a.optic !== "Source") {
       const lens = !!lensData(a) || a.optic === "Generic";
       const micro = isMicroscopy(a);
-      const plane = lens || micro ? opticPlane(a) : mirrorPlane(a);
+      const plane = lens || micro ? opticPlane(a, d) : mirrorPlane(a);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
@@ -422,15 +457,17 @@ function flight(
     );
     if (kind === "microscopy" && hit && normal && source) {
       const nm = lightFor(source).wavelengthNm;
-      const { point } = opticPlane(hit);
+      const { point } = opticPlane(hit, d);
+      if (hit.optic === "MY20X-824") {
+        if (!throughObjective(p, d, point, normal, beam)) return "Mount";
+        continue;
+      }
       const radius =
-        hit.optic === "MY20X-824"
-          ? objective.na * objective.focalLengthMm
-          : hit.optic === "Pinhole"
-            ? pinholeUm(hit) / 2000
-            : hit.optic === "Photodiode"
-              ? diodeRadiusMm
-              : 11.5;
+        hit.optic === "Pinhole"
+          ? pinholeUm(hit) / 2000
+          : hit.optic === "Photodiode"
+            ? diodeRadiusMm
+            : 11.5;
       if (
         beam &&
         source.optic === "Slide" &&
@@ -481,12 +518,6 @@ function flight(
           }
           break;
         }
-        case "MY20X-824":
-          d.divideScalar(Math.abs(d.dot(normal)))
-            .addScaledVector(p.clone().sub(point), -1 / objective.focalLengthMm)
-            .normalize();
-          beam?.wave.thinLens(objective.focalLengthMm);
-          break;
         case "Slide":
           return "Fluorescent sample";
         case "Photodiode":
@@ -597,7 +628,7 @@ export function fluorescence(
   const incoming = end.clone().sub(beam.path.at(-2)!).normalize();
   const focusMm = slide.pointTargets ? 0 : beam.wave.focus;
   const start = end.clone().addScaledVector(incoming, focusMm);
-  const { point, normal } = opticPlane(slide);
+  const { point, normal } = opticPlane(slide, incoming);
   const offset = point.sub(start).multiplyScalar(1000);
   // Relative brightness of a point on the slide, with a 0.5 µm reference waist.
   const powerMw =

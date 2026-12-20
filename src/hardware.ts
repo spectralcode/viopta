@@ -10,6 +10,7 @@ import {
   lensData,
   isPlano,
   isMicroscopy,
+  objective,
   pinholeUm,
   xyzStage,
   focalLength,
@@ -975,8 +976,10 @@ export function makeAssembly(a: Assembly, real: boolean) {
         );
       if (a.optic !== "Slide") block(15, 12, 12, -offset(a));
       if (a.optic === "MY20X-824") {
-        face(ring(16, 5, 50), steel, 0, 36, 0, optic);
-        face(ring(13, 5, 9, real), anodized, 0, 45, 0, optic);
+        const rear = objective.lengthMm - objective.frontMm;
+        const clear = objective.na * objective.workingDistanceMm;
+        face(ring(16, 5, rear - 9 + 14), steel, 0, rear - 9, 0, optic);
+        face(ring(13, 5, 9, real), anodized, 0, rear, 0, optic);
         face(ring(14, 5, 6), anodized, 0, -14, 0, optic);
         face(
           ring(14.2, 5, 2),
@@ -986,8 +989,9 @@ export function makeAssembly(a: Assembly, real: boolean) {
           0,
           optic,
         );
-        face(ring(11, 5, 8), steel, 0, -22, 0, optic);
-        face(ring(5, 0, 72), glass, 0, 43, 0, optic);
+        face(ring(11, clear, objective.frontMm - 22), steel, 0, -22, 0, optic);
+        face(ring(clear, 0, objective.frontMm - 22), glass, 0, -22, 0, optic);
+        face(ring(5, 0, 9), glass, 0, rear, 0, optic);
         face(ring(19, 16, 14), black, 0, 7, 0);
         mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
       } else if (a.optic === "Dichroic" || a.optic === "Channel") {

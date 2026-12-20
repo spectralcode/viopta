@@ -70,7 +70,12 @@ function showPath(
         b = path[i],
         length = a.distanceTo(b);
       const section = sections[i - 1];
-      if (length < 0.001 || section.fraction < 1e-8) continue;
+      if (
+        length < 0.001 ||
+        section.fraction < 1e-8 ||
+        section.medium === "objective"
+      )
+        continue;
       const direction = b.clone().sub(a).normalize();
       const rotation = new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -109,7 +114,7 @@ function showPath(
               power *
               section.weight *
               (map ? 1 : section.fraction) *
-              (section.glass ? 0.12 : 1),
+              (section.medium === "glass" ? 0.12 : 1),
           },
           segment: {
             value: new T.Vector4(length, r * r, s * s, section.spread),

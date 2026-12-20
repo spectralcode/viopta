@@ -45,7 +45,16 @@ const microscopy = (
   description: string,
   offset = 25.4,
 ) => ({ name, type: "Microscopy", mount, offset, description }) as const;
-export const objective = { focalLengthMm: 10, na: 0.4, sampleDistanceMm: 50 };
+export const objective = {
+  focalLengthMm: 10,
+  na: 0.4,
+  sampleDistanceMm: 50,
+  workingDistanceMm: 20,
+  lengthMm: 75,
+  get frontMm() {
+    return this.sampleDistanceMm - this.workingDistanceMm;
+  },
+};
 export type Band = [number, number];
 // Ideal filter edges and representative emission lines, in nm.
 const filterSet = (
@@ -121,7 +130,7 @@ export const optics = {
   "MY20X-824": microscopy(
     "Microscope objective",
     "Objective clamp",
-    "20× · NA 0.4 · 20 mm working distance",
+    `20× · NA ${objective.na} · ${objective.workingDistanceMm} mm working distance`,
   ),
   Slide: microscopy(
     "Fluorescent sample",

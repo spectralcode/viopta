@@ -51,6 +51,8 @@ Open **Confocal microscope** in the header or under **Examples** on a phone. **R
 
 The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode. The tube lens gives 10× magnification in this example. The objective's nominal 20× rating assumes a 200 mm tube lens.
 
+The excitation cone narrows from the objective face to the sample across the 20 mm working distance. Fluorescence travels back across the same gap. The simulation uses a 10 mm effective focal length and leaves the internal lens elements of the objective unmodeled.
+
 **Source** changes the laser wavelength alone. **Filters** lists the installed filters and lets you match the source, fluorescent label and primary filters in one edit. Choose an excitation → emission pair in nm (405 → 450, 488 → 520, 532 → 580, 561 → 610 or 640 → 665). Select a filter to edit its edges independently. The default 488 nm scan survives removal of either bandpass filter because the ideal source and label each emit one wavelength. A mismatched filter can still block the light.
 
 ### Optional second detection channel

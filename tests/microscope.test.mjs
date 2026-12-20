@@ -153,6 +153,52 @@ test("a confocal microscope assembles from standard supports aligned to the two 
   assert.match(scan(items).detail, /10×.*0.95 Airy/);
 });
 
+test("both confocal cones span the full gap between the objective face and sample", () => {
+  const items = confocal();
+  const excitation = traceFree(items[0], items);
+  const emission = fluorescence(excitation, items);
+  const { root } = makeAssembly(items[3], false);
+  root.updateMatrixWorld();
+  const barrel = new Box3().setFromObject(root.getObjectByName("optic"), true);
+  const sample = items[4].xMm;
+  assert(Math.abs(sample - barrel.max.x - 20) < 1e-6);
+  for (const [beam, step, radius] of [
+    [excitation, 1, 6],
+    [emission, -1, 8],
+  ]) {
+    const inside = beam.sections.findIndex((s) => s.medium === "objective");
+    const face = step === 1 ? inside + 1 : inside;
+    assert(Math.abs(beam.path[face - step].x - barrel.min.x) < 1e-6);
+    assert(Math.abs(beam.path[face].x - barrel.max.x) < 1e-6);
+    assert(Math.abs(beam.path[face + step].x - sample) < 0.001);
+    assert(Math.abs(beam.radii[face] - radius) < 0.001);
+    assert(beam.radii[face + step] < 0.001);
+    assert(
+      !beam.spots.some(
+        ({ point }) => point.x > barrel.max.x + 0.001 && point.x < sample,
+      ),
+    );
+  }
+  dispose(root);
+});
+
+test("moving the slide leaves the focus fixed and the objective still clips an oversized beam", () => {
+  const items = confocal();
+  const slide = items[4];
+  for (const focusUm of [-500, 500]) {
+    slide.focusUm = focusUm;
+    const beam = traceFree(items[0], items);
+    assert.equal(beam.stop, "Fluorescent sample");
+    assert(Math.abs(beam.path.at(-1).x + beam.wave.focus - slide.xMm) < 0.0001);
+    assert(Math.abs(beam.wave.radius - 0.15) < 0.001);
+    assert.equal(beam.clipped, 0);
+  }
+  items[0].light.diameterMm = 10;
+  const wide = traceFree(items[0], items);
+  assert(wide.clipped > 0 && wide.clipped < wide.total);
+  assert(wide.transverse.power > 0 && wide.transverse.power < 1);
+});
+
 test("the root has distinct optical sections and tracks stage motion in micrometers", () => {
   const section = (slide) => rootPlane(slide, 0, 200);
   const center = section({}),
