@@ -393,10 +393,22 @@ button.dial:hover:enabled {
   overflow: auto;
   font-size: 13px;
 }
+#enlargeScan {
+  display: block;
+  padding: 0;
+  margin: 8px 0 4px;
+  width: 100%;
+  cursor: zoom-in;
+}
+#enlargeScan[aria-pressed="true"] {
+  cursor: zoom-out;
+}
+#microscope:has(#enlargeScan[aria-pressed="true"]) {
+  width: min(430px, calc(100% - 40px));
+}
 #slideImage {
   display: block;
   width: 100%;
-  margin: 8px 0 4px;
   border-radius: var(--radius);
 }
 #microStatus,
@@ -474,7 +486,9 @@ button.dial:hover:enabled {
 .source .control {
   margin: 8px 0;
 }
-.source select {
+.source select,
+#specimen,
+#scanWidthUm {
   font: inherit;
   color: inherit;
   background: var(--field);

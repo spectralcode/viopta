@@ -13,6 +13,7 @@ import {
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
 import { microscope } from "../src/microscope.ts";
+import { rootScan } from "../src/root.ts";
 
 function scan(items) {
   const beam = traceFree(items[0], items);
@@ -41,9 +42,44 @@ test("a confocal microscope assembles from standard supports aligned to the two 
   assert.match(scan(items).detail, /10×.*0.95 Airy/);
 });
 
+test("the root has distinct optical sections and tracks stage motion in micrometers", () => {
+  const section = (slide) => rootScan(slide, 0.44, 1.3, 200);
+  const center = section({}),
+    side = section({ focusUm: 55 });
+  const count = (image) => image.filter((pixel) => pixel > 0).length;
+  assert(count(center) > count(side) && count(side) > 1000);
+  assert.equal(count(section({ focusUm: 100 })), 0);
+  const moved = section({ stageYUm: 5, stageZUm: 4 });
+  for (let j = 10; j < 180; j += 4)
+    for (let i = 10; i < 180; i += 4)
+      assert.equal(moved[(j - 4) * 200 + i + 5], center[j * 200 + i]);
+  assert(count(section({ scanWidthUm: 50 })) > count(center));
+});
+
+test("the root scan responds to aperture, focus and a blocked return", () => {
+  const items = confocal(),
+    original = scan(items);
+  assert.equal(original.span, 200);
+  assert(original.signal > 0);
+  items[4].focusUm = 30;
+  assert.notDeepEqual(
+    scan(items).image.subarray(80000, 80400),
+    original.image.subarray(80000, 80400),
+  );
+  items[7].pinholeUm = 2;
+  const small = scan(items);
+  assert(small.peak < original.peak && small.radiusUm < original.radiusUm);
+  items[4].focusUm = 150;
+  assert.match(scan(items).status, /Outside the root/);
+  items[4].focusUm = 0;
+  items[8].yMm -= 25;
+  assert.equal(scan(items).signal, 0);
+});
+
 test("sample translation changes the scanned target and focus independently", () => {
   const items = confocal(),
     slide = items[4];
+  slide.pointTargets = true;
   const initial = scan(items);
   assert(initial.signal > 0.5);
   slide.stageYUm = 3;
@@ -83,6 +119,7 @@ test("the return spot responds to focal length, pinhole alignment and diameter",
   const items = confocal(),
     lens = items[6],
     pinhole = items[7];
+  items[4].pointTargets = true;
   const { signal } = scan(items);
   lens.focalLengthMm = 125;
   assert(scan(items).signal < signal / 20);

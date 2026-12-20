@@ -244,6 +244,9 @@ function simulate() {
         !result.detail || !items.some((a) => a.optic === "Photodiode");
       byId("microSignal").textContent =
         "Relative signal at center · " + result.signal.toFixed(3);
+      byId("scanLabel").textContent = result.span
+        ? "Simulated Arabidopsis root · " + result.span + " µm"
+        : "Point targets · 16 × 10 µm";
       drawSlide(byId("slideImage") as HTMLCanvasElement, result);
     }
     return;

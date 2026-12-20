@@ -36,6 +36,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
 | Sample focus | `focusUm` | Sample displacement along the objective axis, in µm. |
+| Scan width | `scanWidthUm` | Width of the square optical section of the root, in µm. |
+| Point targets | `pointTargets` | Use a flat calibration slide in place of the simulated root. |
 | Transverse position | `stageYUm`, `stageZUm` | Horizontal and vertical positions across the test slide, in µm. |
 | Pinhole diameter | `pinholeUm` | Diameter of the detection aperture, in µm. |
 | Horizontal offset | `offsetUm` | Horizontal shift of the pinhole from its mount center, in µm. |

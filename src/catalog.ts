@@ -150,6 +150,8 @@ export type Assembly = {
   focusUm?: number;
   stageYUm?: number;
   stageZUm?: number;
+  pointTargets?: boolean;
+  scanWidthUm?: number;
   role?:
     | "Source"
     | "Beam splitter"

@@ -875,31 +875,48 @@ const xyzAxes = [
   ["stageZUm", "Z · Vertical", xyzStage.limitUm],
 ] as const;
 function xyzControls(a: Assembly) {
+  const span = a.pointTargets ? 12 : 80;
   const controls = xyzAxes
     .map(([key, label, limit]) => {
       const value = a[key] ?? 0;
-      const center = clamp(value, -limit + 12, limit - 12);
+      const center = clamp(value, -limit + span, limit - span);
       return slider(
         key,
         label,
         value,
-        round(center - 12),
-        round(center + 12),
+        round(center - span),
+        round(center + span),
         "µm",
       );
     })
     .join("");
-  panel
-    .querySelector(".prescription")!
-    .insertAdjacentHTML(
-      "afterend",
-      "<h3>XYZ stage · " +
-        xyzStage.id +
-        "</h3>" +
-        controls +
-        `<small>Drag a micrometer or type up to ±${xyzStage.limitUm} µm. Hold Shift to drag slowly.</small>` +
-        '<button class="link" id="centerXYZ">Center stage</button>',
-    );
+  panel.querySelector(".prescription")!.insertAdjacentHTML(
+    "afterend",
+    `<div class="control"><label for="specimen">Sample</label>
+      <select id="specimen"><option value="root">Arabidopsis root</option><option value="points">Point targets</option></select></div>
+      ${a.pointTargets ? "" : '<div class="control"><label for="scanWidthUm">Scan width</label><select id="scanWidthUm"><option value="200">200 µm</option><option value="100">100 µm</option><option value="50">50 µm</option></select></div>'}
+      <h3>XYZ stage · ` +
+      xyzStage.id +
+      "</h3>" +
+      controls +
+      `<small>Drag a micrometer or type up to ±${xyzStage.limitUm} µm. Hold Shift to drag slowly.</small>` +
+      '<button class="link" id="centerXYZ">Center stage</button>',
+  );
+  const sample = byId("specimen") as HTMLSelectElement;
+  sample.value = a.pointTargets ? "points" : "root";
+  sample.onchange = () =>
+    edit({
+      ...a,
+      pointTargets: sample.value === "points",
+      focusUm: 0,
+      stageYUm: 0,
+      stageZUm: 0,
+    });
+  const width = byId("scanWidthUm") as HTMLSelectElement | null;
+  if (width) {
+    width.value = String(a.scanWidthUm ?? 200);
+    width.onchange = () => edit({ ...a, scanWidthUm: +width.value });
+  }
   for (const [key, , limit] of xyzAxes)
     bindSlider(key, (value) => ({ ...a, [key]: value }), "0.1", limit);
   button("centerXYZ").onclick = () =>
@@ -1540,6 +1557,12 @@ function example(name?: keyof typeof examples) {
 button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
 button("confocal").onclick = () => example("Confocal microscope");
+const enlarge = button("enlargeScan");
+enlarge.onclick = () =>
+  enlarge.setAttribute(
+    "aria-pressed",
+    String(enlarge.getAttribute("aria-pressed") !== "true"),
+  );
 button("resetMicroscope").onclick = button("resetDemo").onclick = () =>
   example(project.example);
 button("examples").onclick = () => {

@@ -8,6 +8,7 @@ import {
 } from "./catalog.ts";
 import type { traceFree } from "./interference.ts";
 import { output } from "./source.ts";
+import { rootScan, scanPixels } from "./root.ts";
 
 type Beam = ReturnType<typeof traceFree>;
 // Coordinates of the point targets on the test slide, in µm from its center.
@@ -29,6 +30,8 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     status,
     signal: 0,
     peak: 0,
+    image: undefined,
+    span: 0,
     points: [] as number[][],
     radiusUm: 0,
     detail: "",
@@ -110,6 +113,38 @@ export function microscope(excitation?: Beam, emission?: Beam) {
       magnification / Math.hypot(radius * 1000, diameter / 2),
     );
   const slide = route.at(-1)!;
+  const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
+  const status =
+    problem || light.wavelengthNm + " → " + emission.light.wavelengthNm + " nm";
+  if (span) {
+    const rayleigh =
+      (Math.PI * (1000 * excitation.wave.radius) ** 2) /
+      (light.wavelengthNm / 1000);
+    const axial =
+      1 /
+      Math.hypot(
+        1 / rayleigh,
+        (magnification * objective.na) /
+          Math.hypot(radius * 1000, diameter / 2),
+      );
+    const image = peak
+      ? rootScan(slide, radiusUm, axial)
+      : new Float32Array(scanPixels ** 2);
+    const signal = peak * image[((scanPixels + 1) * scanPixels) / 2];
+    return {
+      ...dark(
+        peak && !image.some((value) => value > 0)
+          ? "Outside the root. Center the XYZ stage."
+          : status,
+      ),
+      span,
+      image,
+      peak,
+      signal,
+      radiusUm,
+      detail,
+    };
+  }
   const points = targets.map(([x, z]) => [
     x + (slide.stageYUm ?? 0),
     z + (slide.stageZUm ?? 0),
@@ -122,6 +157,8 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     );
   const visible = points.some(([x, z]) => Math.abs(x) <= 8 && Math.abs(z) <= 5);
   return {
+    image: undefined,
+    span,
     points,
     peak,
     signal,
@@ -130,7 +167,7 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     status:
       problem ||
       (!visible && "The targets are outside the scan. Center the XYZ stage.") ||
-      light.wavelengthNm + " → " + emission.light.wavelengthNm + " nm",
+      status,
   };
 }
 
@@ -139,8 +176,35 @@ export function drawSlide(
   canvas: HTMLCanvasElement,
   result: ReturnType<typeof microscope>,
 ) {
+  canvas.width = result.image ? scanPixels : 432;
+  canvas.height = result.image ? scanPixels : 270;
   const ctx = canvas.getContext("2d")!,
     scale = canvas.width / 16;
+  if (result.image) {
+    const bitmap = ctx.createImageData(scanPixels, scanPixels);
+    const data = bitmap.data;
+    let seed = 1209;
+    for (let i = 0; i < result.image.length; i++) {
+      // Reproducible intensity texture, independent of the optical readout.
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const noise = seed / 4294967296;
+      const v = Math.sqrt(result.peak * result.image[i]) * (175 + noise * 150);
+      data[4 * i] = v * 0.14;
+      data[4 * i + 1] = v + noise * 6;
+      data[4 * i + 2] = v * 0.37 + noise * 4;
+      data[4 * i + 3] = 255;
+    }
+    ctx.putImageData(bitmap, 0, 0);
+    ctx.fillStyle = "white";
+    ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
+    ctx.font = "bold 17px system-ui";
+    ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
+    ctx.beginPath();
+    ctx.arc(scanPixels / 2, scanPixels / 2, 6, 0, Math.PI * 2);
+    ctx.strokeStyle = "#ffffffaa";
+    ctx.stroke();
+    return;
+  }
   ctx.fillStyle = "#030c11";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!result.peak) return;

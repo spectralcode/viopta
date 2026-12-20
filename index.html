@@ -176,13 +176,20 @@
           <summary>Confocal microscope</summary>
           <div id="microStatus" role="status"></div>
           <div id="slideScan" hidden>
-            <canvas
-              id="slideImage"
-              width="432"
-              height="270"
-              aria-label="Simulated point scan of the fluorescent test slide"
-            ></canvas>
-            <small>Simulated scan · 16 × 10 µm</small>
+            <button
+              id="enlargeScan"
+              aria-pressed="false"
+              aria-label="Enlarge scan"
+              title="Click to change scan size"
+            >
+              <canvas
+                id="slideImage"
+                width="432"
+                height="270"
+                aria-label="Simulated confocal scan"
+              ></canvas>
+            </button>
+            <small id="scanLabel"></small>
             <div id="microSignal"></div>
           </div>
           <div id="microDetail"></div>
@@ -298,8 +305,9 @@
         overlap use the center wavelength.
       </p>
       <p>
-        The confocal microscope scans a simulated fluorescent test slide. Select
-        XYZ stage or Pinhole to change the scan. The signal is relative to a 5
+        The confocal microscope scans a synthetic Arabidopsis root or a flat
+        slide of point targets. Select XYZ stage to change samples, focus and
+        scan width. Click the scan to enlarge it. The signal is relative to a 5
         mW beam focused to a 0.5 µm radius. The model uses a paraxial objective,
         ideal filter bands and a Gaussian point response.
       </p>

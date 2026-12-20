@@ -32,7 +32,9 @@ import {
 function center(a: Assembly) {
   const { x, y } = carriage(a);
   const c = new V(a.xMm + x, a.yMm + y, a.heightMm);
-  if (a.focusUm) c.addScaledVector(facing(a), a.focusUm / 1000);
+  // The target slide is a single plane. A volume emits at the selected depth.
+  if (a.pointTargets && a.focusUm)
+    c.addScaledVector(facing(a), a.focusUm / 1000);
   if (a.offsetUm) c.addScaledVector(facing(a).cross(axis), -a.offsetUm / 1000);
   return c;
 }
