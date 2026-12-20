@@ -55,6 +55,20 @@ const shade: T.MeshStandardMaterial["onBeforeCompile"] = (shader) => {
     );
 };
 
+export function shadeTable(root: T.Group, light: T.DirectionalLight) {
+  // Build the shadow map during the depth pass, before a reflection
+  // temporarily hides its own post and holder.
+  light.layers.enable(layer);
+  root.traverse((part) => {
+    // The shadow plane covers the table without drawing every bore again.
+    if (
+      part.castShadow ||
+      (part instanceof T.Mesh && part.material instanceof T.ShadowMaterial)
+    )
+      part.layers.enable(layer);
+  });
+}
+
 export function shadeAssembly(root: T.Group, scene: T.Scene) {
   root.traverse((part) => {
     if (!(part instanceof T.Mesh)) return;
@@ -65,8 +79,8 @@ export function shadeAssembly(root: T.Group, scene: T.Scene) {
       part.castShadow = part.receiveShadow = false;
       return;
     }
+    if (part.castShadow || part.receiveShadow) part.layers.enable(layer);
     if (!(m instanceof T.MeshStandardMaterial)) return;
-    part.layers.enable(layer);
     if (m.envMapIntensity !== 1) {
       m.envMap = scene.environment;
       m.envMapRotation.copy(scene.environmentRotation);

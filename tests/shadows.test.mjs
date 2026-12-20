@@ -1,10 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { measureDepth, shadeAssembly } from "../src/contact-shadows.ts";
+import {
+  measureDepth,
+  shadeAssembly,
+  shadeTable,
+} from "../src/contact-shadows.ts";
+import { dispose, makeTable } from "../src/hardware.ts";
 
-test("only opaque hardware blocks room light and the main shadow map", () => {
+test("the depth pass sees the shadow light, table plane and opaque hardware together", () => {
   const scene = new T.Scene();
+  const light = new T.DirectionalLight();
+  light.castShadow = true;
+  const { root: table } = makeTable(true);
+  shadeTable(table, light);
+  scene.add(table, light);
   const camera = new T.PerspectiveCamera();
   camera.layers.enable(1);
   const mask = camera.layers.mask;
@@ -34,6 +44,16 @@ test("only opaque hardware blocks room light and the main shadow map", () => {
     render() {
       assert.ok(output.depthTexture);
       assert.ok(scene.overrideMaterial.isMeshDepthMaterial);
+      assert.ok(light.layers.test(camera.layers));
+      const plane = table.children.find(
+        (p) => p.material instanceof T.ShadowMaterial,
+      );
+      assert.ok(plane.layers.test(camera.layers));
+      assert.ok(
+        !table.children
+          .find((p) => p.isInstancedMesh)
+          .layers.test(camera.layers),
+      );
       assert.deepEqual(
         parts.map((p) => p.layers.test(camera.layers)),
         [true, false, false],
@@ -44,5 +64,7 @@ test("only opaque hardware blocks room light and the main shadow map", () => {
   assert.equal(camera.layers.mask, mask);
   assert.equal(scene.overrideMaterial, null);
   assert.equal(output, null);
+  assert.ok(light.layers.test(camera.layers));
   assert.ok(parts.every((part) => part.layers.test(camera.layers)));
+  dispose(table);
 });

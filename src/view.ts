@@ -1,7 +1,12 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable, rounded } from "./hardware";
-import { measureDepth, releaseDepth, shadeAssembly } from "./contact-shadows";
+import {
+  measureDepth,
+  releaseDepth,
+  shadeAssembly,
+  shadeTable,
+} from "./contact-shadows";
 import { isKnob, type Knob } from "./knobs";
 import {
   baseHeight,
@@ -966,6 +971,7 @@ export function setMode(realistic: boolean) {
     dispose(surface.root);
   }
   surface = makeTable(real);
+  if (real) shadeTable(surface.root, light);
   surface.screw.visible = lost;
   scene.add(surface.root);
   resize();
@@ -1341,7 +1347,6 @@ function renderScene() {
   if (real && models.length) {
     const lightingChanged = renderer.shadowMap.needsUpdate;
     measureDepth(renderer, scene, camera);
-    // The depth pass updates the shadow map used by the post reflections.
     if (lightingChanged) refreshPosts();
   }
   renderer.render(scene, camera);
