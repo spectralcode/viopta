@@ -15,11 +15,15 @@ Arrange optical assemblies on a metric table in your browser. Try a Michelson in
 
 Search **Add** by part number or name. Choose **Generic lens** to enter a nonzero focal length in mm, then edit it in the inspector. Positive values converge and negative values diverge. This is an ideal thin lens with illustrative glass. **Flip lens** reverses a plano-convex or plano-concave singlet.
 
-Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. If the screws miss the table holes, **Align to grid** rotates the assembly to the nearest quarter turn about its anchor. You can also enter a precise angle under **Mount rotation**.
+Hold **Shift** while placing a new assembly to put it between holes. **Shift+drag** moves an existing assembly at one-tenth speed. You can press or release Shift mid-drag. **Shift+arrow** nudges the selection by 1 µm along X or Y. For a known position, enter X and Y in millimeters with up to three decimal places. Ordinary drags and arrow keys move in 25 mm steps and preserve any fine offset.
+
+Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. You can also enter a precise angle under **Mount rotation**.
+
+An **Off grid** position lets you simulate alignment between holes. Check how you would fasten the assembly before building it. **Align to grid** restores the nearest grid position and corrects the base angle if needed.
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 
-Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Arrow keys move one grid step. Escape cancels placement. **Save image** downloads a PNG.
+Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Escape cancels placement or a drag. **Save image** downloads a PNG.
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
 
@@ -34,6 +38,7 @@ The default scan stays visible if you remove either filter. The model uses a sin
 - Select **XYZ stage**. Drag any of the three micrometers or type a position in µm. Hold **Shift** to drag slowly. X focuses along the optical axis. Y and Z move targets across the scan. The axes turn with the assembly. **Center stage** zeros all three.
 - The default sample is a synthetic *Arabidopsis thaliana* root tip. Try X = 25 µm and 55 µm to see sections through different cell layers. Change **Scan width** from 200 to 50 µm to inspect the walls. Click the image to enlarge it without changing the scan. The circle marks the signal readout position.
 - Select **Pinhole**. Compare the default 15 µm aperture (about one Airy unit) with 4 µm and 100 µm. Try a **Horizontal offset** of 15 µm to reject most of the in-focus return, or change **Axial offset** to move the aperture along the beam. **Zero offsets** restores all three fine adjustments.
+- To move the entire pinhole assembly, try **Shift+↑** or **Shift+↓**. Watch the scan change with each micrometer. **Align to grid** restores the assembly position while keeping the pinhole's internal adjustments.
 - Move the whole pinhole assembly clear of the return beam or delete it. The scan stays visible with more light from other depths. Use **Display gain** at 0.1× to inspect bright regions. Gain changes only the preview. Use **Undo** to restore the pinhole.
 - Choose **Point targets** under **Sample** to check alignment. Try Y = 3 µm and Z = −1 µm to bring a second target to the center. Try X = 5 µm to defocus.
 - To build from scratch, use the 488 nm source with a 6 mm beam. Put the sample center 50 mm beyond the objective post. On the return beam, place the pinhole one focal length beyond the generic lens. Choose **Direct mount** where wide bases would overlap.

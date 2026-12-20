@@ -2,6 +2,8 @@ import { defaults, sweptSource, type Light } from "./source.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
 export const table = { width: 600, depth: 450, pitch: 25 };
+export const fineStepMm = 0.001;
+export const fineScale = 0.1;
 const lens = (name: string, focalLengthMm?: number) =>
   ({
     name,
@@ -366,23 +368,63 @@ export const footprintOffset = (a: Assembly) =>
           : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
         0,
       );
-export function snap(a: Assembly, xMm: number, yMm: number) {
+// New parts snap to the holes. Whole steps preserve a fine adjustment.
+export function snap(
+  a: Assembly,
+  xMm: number,
+  yMm: number,
+  mode: "grid" | "step" | "fine" = "grid",
+) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
-  function axis(n: number, length: number, size: number, offset: number) {
-    const pitch = table.pitch;
-    const first = (edge: number) =>
-      (Math.ceil(edge / pitch - 0.5 - 1e-9) + 0.5) * pitch;
-    return clamp(
-      Math.round((n - pitch / 2) / pitch) * pitch + pitch / 2,
-      first(size / 2 - offset),
-      length - first(size / 2 + offset),
+  const pitch = mode === "fine" ? fineStepMm : table.pitch;
+  function axis(
+    n: number,
+    length: number,
+    size: number,
+    offset: number,
+    start: number,
+  ) {
+    const origin = mode === "step" ? start : mode === "grid" ? pitch / 2 : 0;
+    const step = clamp(
+      Math.round((n - origin) / pitch),
+      Math.ceil((size / 2 - offset - origin) / pitch - 1e-8),
+      Math.floor((length - size / 2 - offset - origin) / pitch + 1e-8),
     );
+    return Number((origin + step * pitch).toFixed(3));
   }
   return {
     ...a,
-    xMm: axis(xMm, table.width, width, shift.x),
-    yMm: axis(yMm, table.depth, depth, shift.y),
+    xMm: axis(xMm, table.width, width, shift.x, a.xMm),
+    yMm: axis(yMm, table.depth, depth, shift.y, a.yMm),
+  };
+}
+
+export function fitsTable(a: Assembly) {
+  const p = snap(a, a.xMm, a.yMm, "fine");
+  return p.xMm === a.xMm && p.yMm === a.yMm;
+}
+
+export function translation(a: Assembly, start: { x: number; y: number }) {
+  let last = start,
+    next = a,
+    fine = false;
+  return (point: typeof start, shift: boolean) => {
+    // Change speed from the last displayed position, discarding any unsnapped motion.
+    if (fine !== shift) {
+      start = last;
+      a = next;
+      fine = shift;
+    }
+    last = point;
+    const scale = fine ? fineScale : 1;
+    next = snap(
+      a,
+      a.xMm + (point.x - start.x) * scale,
+      a.yMm + (point.y - start.y) * scale,
+      fine ? "fine" : "step",
+    );
+    return next;
   };
 }
 

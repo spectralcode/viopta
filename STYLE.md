@@ -32,6 +32,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Catalog | `catalog` | Available parts and assemblies. |
 | Part | `part` | One item, such as a mirror, post or screw. |
 | Assembly | `assembly` | Connected parts that move together and can be edited individually. |
+| Fine translation | `fineStepMm`, `fineScale` | Move an assembly between grid positions in 1 µm steps or drag at one-tenth speed. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |

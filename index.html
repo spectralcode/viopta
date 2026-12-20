@@ -74,7 +74,7 @@
       <section id="view" aria-label="Virtual optical table">
         <canvas
           tabindex="0"
-          aria-label="Drag a part to move its assembly. Click a part for rotation arrows or the post for mount rotation. Drag the table to orbit, right drag to pan, scroll to zoom."
+          aria-label="Drag a part to move its assembly. Hold Shift to drag slowly or press Shift and an arrow key for a 1 µm step. Click a part for rotation arrows or the post for mount rotation. Drag the table to orbit, right drag to pan, scroll to zoom."
         ></canvas>
         <svg id="guide" aria-hidden="true"><path /></svg>
         <svg id="rotationGuide" aria-hidden="true">
@@ -99,9 +99,13 @@
             <use href="#arcs" stroke="transparent" stroke-width="24" />
           </g>
         </svg>
-        <div id="rotationHint" class="float">
+        <div id="rotationHint" class="float dragHint">
           <strong id="rotationValue"></strong>
           <span><kbd>Shift</kbd> Fine adjustment</span>
+        </div>
+        <div id="translationHint" class="float dragHint" hidden>
+          <strong id="translationValue"></strong>
+          <span><kbd>Shift</kbd> Fine translation</span>
         </div>
         <button
           id="grip"

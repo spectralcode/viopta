@@ -132,6 +132,23 @@ test("the return spot responds to focal length, pinhole alignment and diameter",
   pinhole.offsetUm = 20;
   assert(scan(items).signal < signal / 100);
 });
+test("fine assembly moves shift the confocal lens and pinhole in the traced beam", () => {
+  const items = confocal(),
+    lens = items[6],
+    pinhole = items[7];
+  items[4].pointTargets = true;
+  const { signal } = scan(items);
+  items[7] = snap(pinhole, pinhole.xMm, pinhole.yMm + 0.01, "fine");
+  const displaced = scan(items).signal;
+  assert(displaced > 0 && displaced < signal / 2);
+  items[7] = { ...pinhole, offsetUm: 10 };
+  assert(Math.abs(scan(items).signal - displaced) < 1e-8);
+  items[7] = pinhole;
+  items[6] = snap(lens, lens.xMm + 0.5, lens.yMm, "fine");
+  assert(scan(items).signal < signal);
+  items[7] = snap(pinhole, pinhole.xMm + 0.5, pinhole.yMm, "fine");
+  assert(scan(items).signal > signal * 0.99);
+});
 test("the 488 nm scan survives removing either or both ideal filters", () => {
   const items = confocal();
   const reference = scan(items);

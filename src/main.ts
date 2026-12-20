@@ -16,6 +16,11 @@ import {
   round,
   clamp,
   snap,
+  table,
+  fineStepMm,
+  fineScale,
+  fitsTable,
+  translation,
   standardAssembly,
   starter,
   title,
@@ -73,6 +78,7 @@ const past: Project[] = [],
   future: Project[] = [];
 let selected = 0;
 let placing: Assembly | undefined;
+let placementPointer: PointerEvent | undefined;
 let alignLens: ReturnType<typeof lensAlignment> | undefined;
 let timer = 0;
 let cancelDrag: (() => void) | undefined;
@@ -88,7 +94,7 @@ function close() {
   popup.replaceChildren();
   view.highlight("");
 }
-function refresh() {
+function refresh(moved?: Assembly) {
   const swept = isOct(project.assemblies);
   button("examples").hidden =
     button("confocal").hidden =
@@ -143,16 +149,17 @@ function refresh() {
   button("redo").disabled = !future.length;
   button("beam").innerHTML =
     icon("height") + `Beam height <strong>${project.beamHeightMm} mm</strong>`;
-  view.sync(project.assemblies, selected);
+  if (moved) view.update(moved);
+  else view.sync(project.assemblies, selected);
   inspect();
 }
-function commit(next: Project) {
+function commit(next: Project, moved?: Assembly) {
   past.push(project);
   if (past.length > 80) past.shift();
   future.length = 0;
   project = next;
   notice();
-  refresh();
+  refresh(moved);
 }
 function edit(a: Assembly) {
   const problem = placementProblem(a);
@@ -161,30 +168,29 @@ function edit(a: Assembly) {
     refresh();
     return;
   }
-  if (JSON.stringify(a) === JSON.stringify(current())) {
+  const previous = current();
+  if (JSON.stringify(a) === JSON.stringify(previous)) {
     view.update(a);
     inspect();
     return;
   }
   const assemblies = replaceAssembly(project.assemblies, selected, a);
-  commit({ ...project, assemblies });
+  // Reuse the hardware during repeated nudges.
+  const moved = previous.xMm !== a.xMm || previous.yMm !== a.yMm;
+  commit({ ...project, assemblies }, moved ? a : undefined);
 }
 function others() {
   return project.assemblies.filter((_, i) => i !== selected);
 }
 function placementProblem(a: Assembly) {
-  if (a.baseRotationRad !== current().baseRotationRad) {
-    const next = snap(a, a.xMm, a.yMm);
-    if (next.xMm !== a.xMm || next.yMm !== a.yMm)
-      return "Move the base away from the table edge before turning it.";
-  }
+  if (!fitsTable(a)) return "Move the base away from the table edge.";
   if (overlaps(a, others())) return "Bases overlap. Choose an open position.";
 }
 function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
   if (placing) {
     alignLens = undefined;
-    placing = snap(a, a.xMm, a.yMm);
+    placing = snap(a, a.xMm, a.yMm, "fine");
     view.update(placing);
   } else edit(a);
 }
@@ -572,10 +578,7 @@ function replacements(key: string) {
             b.post === a.post &&
             b.postHolder === a.postHolder
           : info.id === part.id;
-      const conflict =
-        overlaps(b, others()) ||
-        snap(b, b.xMm, b.yMm).yMm !== b.yMm ||
-        snap(b, b.xMm, b.yMm).xMm !== b.xMm;
+      const conflict = placementProblem(b);
       const describe =
         key === "optic"
           ? optics[b.optic!].description
@@ -622,6 +625,7 @@ function replacements(key: string) {
 function place(a: Assembly) {
   close();
   notice();
+  placementPointer = undefined;
   alignLens =
     a.optic && (optics[a.optic].type === "Lens" || isMicroscopy(a))
       ? lensAlignment(project.assemblies)
@@ -631,7 +635,7 @@ function place(a: Assembly) {
   byId("microscope").hidden = true;
   view.sync([...project.assemblies, placing], project.assemblies.length);
   view.frame("Top", true);
-  panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
+  panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Click to place on the grid. Hold <kbd>Shift</kbd> to place between holes.</p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
   button("turn").onclick = () => rotateAssembly(1);
   if (alignLens)
     panel
@@ -654,19 +658,16 @@ function cancelPlacement() {
   refresh();
   view.frame();
 }
-function position(e: PointerEvent, confirm = false) {
+function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
   const point = view.point(e);
   if (!placing || !point) return;
-  placing = snap(placing, point.x, point.y);
-  if (alignLens) placing = snap(alignLens(placing), point.x, point.y);
+  placementPointer = e;
+  const mode = fine ? "fine" : "grid";
+  placing = snap(placing, point.x, point.y, mode);
+  if (alignLens) placing = snap(alignLens(placing), point.x, point.y, mode);
   const blocked = overlaps(placing, project.assemblies);
   byId("coordinates").textContent =
-    "X " +
-    placing.xMm +
-    " mm · Y " +
-    placing.yMm +
-    " mm" +
-    (blocked ? " · Bases overlap" : "");
+    coordinates(placing) + (blocked ? " · Bases overlap" : "");
   view.update(placing);
   canvas.style.cursor = blocked ? "not-allowed" : "crosshair";
   if (!confirm) return;
@@ -686,8 +687,11 @@ function position(e: PointerEvent, confirm = false) {
   );
 }
 
+function coordinates(a: Assembly) {
+  return `X ${a.xMm} mm · Y ${a.yMm} mm`;
+}
 function number(id: string, label: string, value: number, unit = "mm") {
-  return `<label class="number">${label.length === 1 ? "<b>" + label + "</b>" : ""}<input id="${id}" type="number" aria-label="${label}" value="${value}" step="${label.length === 1 ? 25 : 0.1}">${unit}</label>`;
+  return `<label class="number">${label.length === 1 ? "<b>" + label + "</b>" : ""}<input id="${id}" type="number" aria-label="${label}" value="${value}" step="${id === "x" || id === "y" ? fineStepMm : 0.1}">${unit}</label>`;
 }
 function validFocal(field: HTMLInputElement) {
   if (field.valueAsNumber && Number.isFinite(field.valueAsNumber)) return true;
@@ -996,6 +1000,11 @@ function inspect() {
     range = travel(a);
   const mirror = a.optic && optics[a.optic].type === "Mirror";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
+  const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
+  const offGrid =
+    aligned.baseRotationRad !== a.baseRotationRad ||
+    aligned.xMm !== a.xMm ||
+    aligned.yMm !== a.yMm;
   panel.innerHTML = `<div class="section"><div class="heading">
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${a.role ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="Delete" ${a.role ? "hidden" : ""}>${icon("bin")}</button>
@@ -1003,11 +1012,12 @@ function inspect() {
  ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div><button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${number("x", "X", a.xMm)}${number("y", "Y", a.yMm)}</div>
+ <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
+ ${offGrid ? '<div class="warn">Off grid <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
  <div class="turns"><span>Rotate assembly</span><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
-  ${gridCorrection(a) ? '<div class="warn">Screws off grid. <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
-  ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small id="rotationTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
+  ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small class="adjustTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
      const info =
@@ -1022,8 +1032,7 @@ function inspect() {
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
   button("turnBack").onclick = () => rotateAssembly(-1);
-  if (button("gridTurn"))
-    button("gridTurn").onclick = () => edit(rotate(a, gridCorrection(a)));
+  if (offGrid) button("gridTurn").onclick = () => edit(aligned);
   if (a.stageMm !== undefined) stageControls(a);
   if (a.post) {
     const rotation = input("rotation"),
@@ -1239,17 +1248,20 @@ function inspect() {
         a,
         id === "x" ? value : a.xMm,
         id === "y" ? value : a.yMm,
+        "fine",
       );
       edit(next);
-      if (next[id === "x" ? "xMm" : "yMm"] !== value)
-        notice("Snapped to the nearest 25 mm grid position.");
+      if (next[id === "x" ? "xMm" : "yMm"] !== Number(value.toFixed(3)))
+        notice("Position limited by the table edge.");
     };
     field.onchange = () => {
       if (Number.isFinite(field.valueAsNumber))
         change(
           id === "rotation"
             ? Number(field.valueAsNumber.toFixed(2))
-            : round(field.valueAsNumber),
+            : id === "height"
+              ? round(field.valueAsNumber)
+              : field.valueAsNumber,
         );
       else inspect();
     };
@@ -1336,6 +1348,7 @@ function drag(
   el.setPointerCapture(e.pointerId);
   let next = start;
   cancelDrag = () => {
+    translationHint.hidden = true;
     el.onpointermove = el.onpointerup = el.onpointercancel = null;
     el.releasePointerCapture(e.pointerId);
     cancelDrag = undefined;
@@ -1435,11 +1448,18 @@ canvas.addEventListener(
       knobDrag(e, a, knob);
       return;
     }
-    if (p)
+    if (p) {
+      const move = translation(a, p);
       drag(e, a, (event) => {
         const q = view.point(event);
-        return q ? snap(a, a.xMm + q.x - p.x, a.yMm + q.y - p.y) : a;
+        if (!q) return a;
+        const next = move(q, event.shiftKey);
+        translationHint.hidden = false;
+        byId("translationValue").textContent = coordinates(next);
+        followPointer(translationHint, event);
+        return next;
       });
+    }
   },
   true,
 );
@@ -1510,14 +1530,20 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 const arrows = byId("rotate");
-const hint = byId("rotationHint");
-const sensitivity = (e: PointerEvent) => (e.shiftKey ? 0.1 : 1);
-arrows.addEventListener("pointermove", (e) => {
-  hint.style.left = clamp(e.clientX, 92, innerWidth - 92) + "px";
+const translationHint = byId("translationHint");
+const sensitivity = (e: PointerEvent) => (e.shiftKey ? fineScale : 1);
+function followPointer(hint: HTMLElement, e: PointerEvent) {
+  const margin = hint.offsetWidth / 2 + 8;
+  hint.style.left = clamp(e.clientX, margin, innerWidth - margin) + "px";
   hint.style.top = (e.clientY < 150 ? e.clientY + 92 : e.clientY - 24) + "px";
-});
+}
+arrows.addEventListener("pointermove", (e) =>
+  followPointer(byId("rotationHint"), e),
+);
 function fineMode(e: KeyboardEvent) {
   document.body.classList.toggle("fine", e.shiftKey);
+  if (placing && placementPointer && e.key === "Shift" && !e.repeat)
+    position(placementPointer, false, e.shiftKey);
 }
 window.addEventListener("keydown", fineMode);
 window.addEventListener("keyup", fineMode);
@@ -1724,11 +1750,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Delete") remove();
   if (e.key.startsWith("Arrow")) {
     e.preventDefault();
+    const step = e.shiftKey ? fineStepMm : table.pitch;
     edit(
       snap(
         a,
-        a.xMm + (e.key === "ArrowLeft" ? -25 : e.key === "ArrowRight" ? 25 : 0),
-        a.yMm + (e.key === "ArrowDown" ? -25 : e.key === "ArrowUp" ? 25 : 0),
+        a.xMm +
+          (e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0),
+        a.yMm +
+          (e.key === "ArrowDown" ? -step : e.key === "ArrowUp" ? step : 0),
+        e.shiftKey ? "fine" : "step",
       ),
     );
   }

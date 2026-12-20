@@ -11,6 +11,8 @@ import {
   overlaps,
   rotate,
   gridCorrection,
+  fitsTable,
+  translation,
   snap,
   standardAssembly,
   table,
@@ -118,6 +120,32 @@ test("grid snapping respects table edges and touching bases", () => {
   assert.equal(b.yMm, 437.5);
   assert.equal(overlaps(snap(b, 87, 437), [b]), true);
   assert.equal(overlaps(snap(b, 112, 437), [b]), false);
+});
+test("fine translation starts at the displayed position and preserves the offset on release", () => {
+  const a = standardAssembly("BA1/M");
+  const move = translation(a, { x: 0, y: 0 });
+  const coarse = move({ x: 19, y: 3 }, false);
+  assert.equal(coarse.xMm, a.xMm + 25);
+  assert.deepEqual(move({ x: 19, y: 3 }, true), coarse);
+  const fine = move({ x: 21, y: 2.99 }, true);
+  assert.equal(fine.xMm, coarse.xMm + 0.2);
+  assert.equal(fine.yMm, 212.499);
+  assert.deepEqual(move({ x: 21, y: 2.99 }, false), fine);
+  assert.deepEqual(move({ x: 46, y: 2.99 }, false), {
+    ...fine,
+    xMm: fine.xMm + 25,
+  });
+  assert.deepEqual(snap(fine, fine.xMm, fine.yMm), coarse);
+});
+test("fine positions respect the footprint at a table edge and a neighboring base", () => {
+  const a = standardAssembly("BA1/M");
+  const edge = snap(a, 0, 34.5678, "fine");
+  assert.equal(edge.xMm, 37.5);
+  assert.equal(edge.yMm, 34.568);
+  assert(fitsTable(edge));
+  assert(!fitsTable(turnAssembly(edge, 1)));
+  assert(!overlaps(snap(a, 112.5, edge.yMm, "fine"), [edge]));
+  assert(overlaps(snap(a, 112.499, edge.yMm, "fine"), [edge]));
 });
 test("turning the base carries the mount, bolt spacing and collision footprint", () => {
   const a = {
