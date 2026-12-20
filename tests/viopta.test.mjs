@@ -38,17 +38,33 @@ import {
 } from "../src/interference.ts";
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
-import { michelson, instruments } from "../src/builder.ts";
+import {
+  assemblyFor,
+  exampleLayout,
+  examples,
+  michelson,
+  instruments,
+} from "../src/builder.ts";
+import { partList, previewId, previewPart } from "../src/parts.ts";
+import { secondChannel } from "../src/channels.ts";
 import { kitIds } from "../src/kit.ts";
 
-test("every Add menu entry has an offline preview", () => {
+test("the catalog and example inspectors have offline previews for every part", () => {
   const ids = [
     ...Object.keys(optics),
     ...Object.keys(instruments),
     ...kitIds,
     ...starters.map(([id]) => id),
   ];
-  assert.deepEqual(Object.keys(thumbnails).sort(), ids.sort());
+  const assemblies = [
+    ...Object.keys(examples).flatMap(exampleLayout),
+    ...secondChannel(exampleLayout("Confocal microscope")),
+    ...Object.keys(optics).map((optic) => assemblyFor(optic, "BA1/M")),
+    ...starters.map(([, a]) => a),
+  ];
+  for (const a of assemblies)
+    for (const { key } of partList(a))
+      ids.push(a.kit ?? previewId(a, previewPart(a, key)));
   for (const id of ids)
     assert.match(thumbnails[id], /^data:image\/webp;base64,UklGR/, id);
 });

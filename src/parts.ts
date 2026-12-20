@@ -3,6 +3,7 @@ import {
   bases,
   balancedReceiver,
   centeredMirror,
+  defaultFocalLengthMm,
   diodeRadiusMm,
   foldMirror,
   focalLength,
@@ -23,11 +24,49 @@ import {
   type Optic,
 } from "./catalog.ts";
 import { description } from "./channels.ts";
-import { lightFor } from "./source.ts";
+import { defaults, lightFor, output } from "./source.ts";
 import { kit } from "./kit.ts";
 
 export const baseList = Object.keys(bases) as Base[];
 export const opticList = Object.keys(optics) as Optic[];
+
+export const previewPart = (a: Assembly, key: string) =>
+  key !== "head" ? key : a.role === "Balanced detector" ? "optic" : "mount";
+
+// A loose part looks the same on every assembly that uses it.
+export function previewId(a: Assembly, part: string) {
+  const stage = a.stageMm !== undefined;
+  switch (part) {
+    case "optic":
+      if (a.optic === "Source") {
+        const light = lightFor(a);
+        const { wavelengthNm: nm, diameterMm: d } = light;
+        if (!output(light)) return "Source off " + nm;
+        if (nm !== defaults.wavelengthNm || d !== defaults.diameterMm)
+          return `Source ${nm} ${d}`;
+      }
+      if (a.optic === "Generic" && focalLength(a) !== defaultFocalLengthMm)
+        return "Generic " + focalLength(a);
+      if (a.bandNm) return a.optic + " " + a.bandNm.join("-");
+      return a.optic ?? a.role!;
+    case "mount":
+      return (
+        "Mount " +
+        (a.optic ? optics[a.optic].mount : a.role) +
+        (centeredMirror(a) ? " centered" : "")
+      );
+    case "stage":
+      return foldMirror(a) ? "Shared stage" : "Stage";
+    case "post":
+      return "Post " + a.post + (a.optic || a.role ? "" : " bare");
+    case "postHolder":
+      return "Holder " + a.postHolder;
+    case "base":
+      return a.base + (!a.post ? " bare" : stage ? " stage" : "");
+    default:
+      return part + (stage ? " stage" : a.optic === "Slide" ? " slide" : "");
+  }
+}
 
 type Part = {
   key: string;

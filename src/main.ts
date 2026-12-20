@@ -98,10 +98,10 @@ import {
   focusingChoices,
   opticList,
   partList,
+  previewPart,
 } from "./parts";
 import { parseProject, serializeProject, type Project } from "./project";
 import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
-import thumbnails from "./thumbnails.json";
 import { focusingOptic, lensAlignment, refocus } from "./interference";
 import {
   defaults,
@@ -360,6 +360,8 @@ button("refocus").onclick = () => {
     );
   commit({ ...project, assemblies });
 };
+const unchanged = (a: Assembly, b: Assembly) =>
+  JSON.stringify(a) === JSON.stringify(b);
 function edit(a: Assembly) {
   const problem = placementProblem(a);
   if (problem) {
@@ -368,7 +370,7 @@ function edit(a: Assembly) {
     return;
   }
   const previous = current();
-  if (JSON.stringify(a) === JSON.stringify(previous)) {
+  if (unchanged(a, previous)) {
     view.update(a);
     inspect();
     return;
@@ -419,19 +421,6 @@ function remove() {
 
 const heading = (label: string, back = false) =>
   `<div class="popup-head">${back ? '<button id="back" aria-label="Back">' + icon("back") + "</button>" : ""}<h2>${label}</h2><button id="close" aria-label="Close">${icon("close")}</button></div>`;
-const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
-const thumbnail = (a: Assembly, part = "") =>
-  preview(
-    a.kit
-      ? thumbnails[a.kit]
-      : part === "optic" &&
-          a.optic &&
-          (a.optic === "Photodiode" ||
-            isObjective(a.optic) ||
-            opticType(a.optic) === "Mirror")
-        ? thumbnails[a.optic]
-        : view.thumbnailUrl(a, part),
-  );
 type Row = {
   name: string;
   detail: string;
@@ -616,7 +605,7 @@ function catalog(attach = false) {
     if (!ids.length) continue;
     addMenu(`<h3>${label}</h3>`);
     for (const id of ids) {
-      const image = preview(thumbnails[id]);
+      const image = view.preview(id);
       const action = () => assemblies(id, attach);
       if (isInstrument(id)) {
         const used = instrumentUsed(project.assemblies, id);
@@ -662,7 +651,7 @@ function catalog(attach = false) {
     const row = addRow({
       name,
       detail: "Ref. " + reference,
-      image: preview(thumbnails[id]),
+      image: view.preview(id),
       note: used ? "Already on table" : undefined,
       action: used
         ? undefined
@@ -682,7 +671,7 @@ function catalog(attach = false) {
       detail: partList(a)
         .map((p) => p.id)
         .join(" · "),
-      image: preview(thumbnails[id]),
+      image: view.preview(id),
       action: () => place({ ...a }),
     });
 }
@@ -754,7 +743,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
               .slice(a.optic ? 2 : 1)
               .map((p) => p.id)
               .join(" · "),
-      image: thumbnail({ ...a, heightMm: height }),
+      image: view.thumbnail({ ...a, heightMm: height }),
       note: fits
         ? `Matches · ${min}–${max} mm`
         : `Out of range · ${min}–${max} mm`,
@@ -838,7 +827,7 @@ function replacements(key: string) {
             : `${b[key as "post" | "postHolder"]} mm · ${range.min}–${range.max} mm height`;
     addRow({
       name: mount ? bases[b.base].name : info.id,
-      image: thumbnail(b, mount ? "" : key),
+      image: view.thumbnail(b, mount ? "" : key),
       detail: describe,
       active: same,
       note: same
@@ -1616,13 +1605,8 @@ function inspect() {
        p.key === "stage" && foldMirror(a)
          ? project.assemblies.find((b) => b.role === "Reference 1")!
          : a;
-     const part =
-       p.key === "head"
-         ? a.role === "Balanced detector"
-           ? "optic"
-           : "mount"
-         : p.key;
-     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${thumbnail(owner, part)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
+     const part = previewPart(a, p.key);
+     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${view.thumbnail(owner, part)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
@@ -1635,7 +1619,7 @@ function inspect() {
     for (const [i, b] of project.assemblies.entries())
       addRow({
         name: title(b),
-        image: thumbnail(b),
+        image: view.thumbnail(b),
         detail: `X ${b.xMm} · Y ${b.yMm} mm`,
         active: i === selected,
         action: () => {
@@ -1795,18 +1779,25 @@ function drag(
   canvas.removeAttribute("title");
   el.setPointerCapture(e.pointerId);
   let next = start;
-  cancelDrag = () => {
+  const release = () => {
     el.onpointermove = el.onpointerup = el.onpointercancel = null;
     el.releasePointerCapture(e.pointerId);
     cancelDrag = undefined;
-    view.update(start);
-    inspect();
+  };
+  cancelDrag = () => {
+    release();
+    if (next !== start) {
+      view.update(start);
+      inspect();
+    }
   };
   el.onpointermove = (p) => {
     if (click && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4)
       return;
     click = undefined;
-    next = preview(p);
+    const candidate = preview(p);
+    if (unchanged(candidate, next)) return;
+    next = candidate;
     const problem = placementProblem(next);
     notice(problem);
     if (problem) return;
@@ -1828,9 +1819,9 @@ function drag(
     }
   };
   el.onpointerup = () => {
-    cancelDrag?.();
+    release();
     if (click) click();
-    else edit(next);
+    else if (next !== start) edit(next);
   };
   el.onpointercancel = cancelDrag;
 }

@@ -43,7 +43,8 @@ import {
   type Beam,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
-import { focusingChoices } from "./parts";
+import { focusingChoices, previewId } from "./parts";
+import thumbnails from "./thumbnails.json";
 import {
   collectedPower,
   createDetector,
@@ -84,6 +85,7 @@ const mipmaps = () =>
   });
 const primaryLevels = mipmaps();
 let activeScreen = 0;
+const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
@@ -382,7 +384,23 @@ function simulate() {
   let results = [microscope()];
   let best = -1;
   const sample = items.find((a) => a.optic === "Slide");
-  const direct = sources.flatMap((source) => traceBranches(source, items));
+  beamStatus.clear();
+  const direct = sources.flatMap((source) => {
+    const branches = traceBranches(source, items);
+    const [beam] = branches;
+    beamStatus.set(
+      source,
+      !output(beam.light)
+        ? "Source off"
+        : branches.length > 1
+          ? `${branches.length} paths · ${branches.filter((b) => b.receiver).length} reach a sensor`
+          : `${beam.stop || "Table edge"} · ${beam.length.toFixed(1)} mm from source` +
+            (beam.clipped
+              ? ` · ${beam.clipped}/${beam.total} rays deviate`
+              : ""),
+    );
+    return branches;
+  });
   // Trace the two half-maximum wavelengths through the grating and camera lens.
   const dispersed = new Set<Assembly>();
   for (const beam of direct) {
@@ -420,23 +438,6 @@ function simulate() {
             );
         }
       }
-    }
-    if (beam.source === items[selected] && byId("beamStatus") && !beam.skip) {
-      const branches = direct.filter((b) => b.source === beam.source);
-      byId("beamStatus").textContent = !output(beam.light)
-        ? "Source off"
-        : branches.length > 1
-          ? branches.length +
-            " paths · " +
-            branches.filter((b) => b.receiver).length +
-            " reach a sensor"
-          : (beam.stop || "Table edge") +
-            " · " +
-            beam.length.toFixed(1) +
-            " mm from source" +
-            (beam.clipped
-              ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
-              : "");
     }
     if (byId("microscope").hidden && !sample) continue;
     const { scans, paths: emissions } = detectorScans(beam, items);
@@ -1258,10 +1259,11 @@ export function select(
 ) {
   selected = index;
   if (items[index]?.role === "Screen") {
-    activeScreen = items
+    const screen = items
       .slice(0, index)
       .filter((a) => a.role === "Screen").length;
-    dirty = true;
+    if (screen !== activeScreen) dirty = true;
+    activeScreen = screen;
   }
   meterList
     .querySelectorAll<HTMLButtonElement>("button")
@@ -1283,7 +1285,10 @@ export function select(
       : target;
   rotationGuide.classList.toggle("knob", !!activeKnob);
   markKnob();
-  if (items[index]?.optic === "Source" || items[index]?.optic === "Camera")
+  if (
+    items[index]?.optic === "Camera" &&
+    items.some((a, i) => i !== index && a.optic === "Camera")
+  )
     dirty = true;
   outline.visible = index >= 0;
   if (index >= 0) {
@@ -1299,6 +1304,7 @@ export function select(
 }
 export function update(a: Assembly) {
   dirty = true;
+  if (items[selected] === a) return draw();
   const next = replaceAssembly(items, selected, a);
   next.forEach((item, i) => {
     if (items[i] !== item) models[i].update(item);
@@ -1560,9 +1566,17 @@ export function draw() {
     pending = requestAnimationFrame(() => {
       pending = 0;
       if (dirty) simulate();
+      else if (previews.length && !renderer.shadowMap.needsUpdate)
+        fillPreview();
+      const status = byId("beamStatus");
+      if (status) {
+        const text = beamStatus.get(items[selected]) ?? "";
+        if (status.textContent !== text) status.textContent = text;
+      }
       camera.updateMatrixWorld();
       overlay();
       renderScene();
+      if (previews.length) draw();
     });
 }
 function markView(mode: string) {
@@ -1748,23 +1762,47 @@ export function saveImage() {
   draw();
 }
 
-const cache = new Map<string, string>();
-export function thumbnailUrl(a: Assembly, part = "") {
-  const key = [
-    part,
-    a.base,
-    a.postHolder,
-    a.post,
-    a.optic,
-    a.focalLengthMm,
-    a.centered,
-    a.leaf,
-    a.role,
-    a.stageMm !== undefined,
-    real,
-  ].join();
-  if (!cache.has(key)) cache.set(key, renderThumbnail(a, part).toDataURL());
-  return cache.get(key)!;
+const cache = new Map<string, string>(Object.entries(thumbnails));
+export const preview = (id: string) =>
+  `<img class="thumb" src="${cache.get(id)}" alt="">`;
+const previews: { id: string; key: string; a: Assembly; part: string }[] = [];
+let previewNumber = 0;
+export function thumbnail(a: Assembly, part = "") {
+  if (a.kit) return preview(a.kit);
+  const key = part
+    ? previewId(a, part)
+    : [
+        a.base,
+        a.postHolder,
+        a.post,
+        a.optic && previewId(a, "optic"),
+        a.focalLengthMm,
+        a.centered,
+        a.leaf,
+        a.role,
+        a.stageMm !== undefined,
+        real,
+      ].join();
+  if (cache.has(key)) return preview(key);
+  const id = "preview-" + ++previewNumber;
+  requestAnimationFrame(() => {
+    if (!byId(id)) return;
+    previews.push({ id, key, a, part });
+    draw();
+  });
+  return `<img class="thumb" id="${id}" alt="">`;
+}
+// Custom parts and complete assemblies share the table renderer. Draw one
+// missing preview per frame and discard requests for menus already closed.
+function fillPreview() {
+  while (previews.length) {
+    const { id, key, a, part } = previews.shift()!;
+    const image = byId(id) as HTMLImageElement;
+    if (!image) continue;
+    if (!cache.has(key)) cache.set(key, renderThumbnail(a, part).toDataURL());
+    image.src = cache.get(key)!;
+    break;
+  }
 }
 export function renderThumbnail(a: Assembly, part = "") {
   // Cached parts previews show the supplied hardware even when it cannot fit here.
@@ -1814,6 +1852,5 @@ export function renderThumbnail(a: Assembly, part = "") {
   renderer.setViewport(0, 0, width, height);
   dispose(sample.root);
   if (part) dispose(obj);
-  draw();
   return bitmap;
 }

@@ -186,7 +186,7 @@ The simulation traces the center wavelength through the placed parts. Blue and r
 
 Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run dev`. Run `npm test` for the mechanical and optical checks. `npm run build` type-checks and writes a static site to `dist/`. Use `npm run preview` to test that build. The relative asset URLs support hosting in a subdirectory.
 
-**Add** uses bundled previews so opening the catalog requires no 3D rendering. After changing a catalog model, run `await import("/scripts/thumbnails.mjs")` in the browser console on a fresh dev page. Replace `src/thumbnails.json` with the downloaded file.
+**Add** and the assembly inspector use bundled previews for standard parts. After changing a model, run `await import("/scripts/thumbnails.mjs")` in the browser console on a fresh dev page. Replace `src/thumbnails.json` with the downloaded file.
 
 ## Model limits
 
