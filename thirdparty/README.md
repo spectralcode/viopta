@@ -1,6 +1,6 @@
 # Third-party materials
 
-The MIT license in the project root covers original viota work. Other authors retain their own licenses. Run `npm run build` after dependency changes to refresh the [complete package inventory](packages.md) from the lockfile and copy notices into the static build.
+The MIT license in the project root covers original viopta work. Other authors retain their own licenses. Run `npm run build` after dependency changes to refresh the [complete package inventory](packages.md) from the lockfile and copy notices into the static build.
 
 - [Three.js](https://threejs.org/) provides WebGL rendering, OrbitControls, Reflector, BufferGeometryUtils for smoothing screw heads and lighting environment tools. See the [MIT notice](three-LICENSE.txt).
 - [Vite](https://vite.dev/) builds the site and may include runtime helpers. See its [license and bundled notices](vite-LICENSE.md).
@@ -12,12 +12,12 @@ The MIT license in the project root covers original viota work. Other authors re
 ## Distribution
 
 - Ship the static site with its license and notice files or the standalone HTML with its embedded notices. Keep these notices intact, including copyright holders' names. For a source release, include the project license and this directory.
-- viota generates its own geometry, finishes, icons, previews, sample images and simulations. Catalog codes identify comparison points for nominal size or function. Check interfaces and optical specifications independently. There is no manufacturer affiliation or endorsement.
+- viopta generates its own geometry, finishes, icons, previews, sample images and simulations. Catalog codes identify comparison points for nominal size or function. Check interfaces and optical specifications independently. There is no manufacturer affiliation or endorsement.
 - Keep supplier files outside the release. This includes photos, logos, drawings, CAD, lens files, manuals, copied descriptions and catalog exports. The references below document design inputs. They confer no redistribution rights. Obtain appropriate permission before including external material.
 
 ## Optical models
 
-- viota designs spherical singlets from focal length, diameter and assumed thickness using the thick lensmaker equation. It uses no imported surface prescriptions. The optional `node --experimental-strip-types scripts/lenses.mjs <folder>` compares against locally supplied `LB1471.zmx` and `LB1676.zmx` files and prints differences. It writes no files and runs separately from the build.
+- viopta designs spherical singlets from focal length, diameter and assumed thickness using the thick lensmaker equation. It uses no imported surface prescriptions. The optional `node --experimental-strip-types scripts/lenses.mjs <folder>` compares against locally supplied `LB1471.zmx` and `LB1676.zmx` files and prints differences. It writes no files and runs separately from the build.
 - The six crown glass Sellmeier coefficients match the N-BK7 formula 2 record in the [refractiveindex.info database](https://refractiveindex.info/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). The application computes dispersion and paraxial propagation locally.
 
 ## Mechanical references
@@ -41,7 +41,7 @@ The MIT license in the project root covers original viota work. Other authors re
 - Reference data include the green filter bands (MDF-GFP2), the nominal objective specifications (MY5X-802 pp. 16–17) and the XYZ stage layout and travel (OTKB-FLS p. 4, MAX341 p. 4, MAX311D/M drawings). The objective barrels, slide adapter and stage geometry are original approximations.
 - The 405, 532, 561 and 640 nm filter sets, channel splitter and 660–710 nm bandpass are generic planning models. Their ideal edges and fluorescent labels are original examples.
 - The pinhole readout uses the Airy disk diameter. The simulation includes the displaced detection response described in [Pinhole shifting lifetime imaging microscopy](https://pmc.ncbi.nlm.nih.gov/articles/PMC2743888/).
-- [Kobayashi et al. on root greening in Arabidopsis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3336121/) report weak chlorophyll fluorescence near root tips and stronger signals in inner tissues of mature roots. [Kodama on chloroplast autofluorescence](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0152484) describes excitation at 488 nm and red emission around 680 nm, as well as shorter-wavelength background. viota uses a single 680 nm line, synthetic spatial distribution and illustrative excitation strengths. It omits the shorter-wavelength background. No biological images or spectral datasets are bundled.
+- [Kobayashi et al. on root greening in Arabidopsis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3336121/) report weak chlorophyll fluorescence near root tips and stronger signals in inner tissues of mature roots. [Kodama on chloroplast autofluorescence](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0152484) describes excitation at 488 nm and red emission around 680 nm, as well as shorter-wavelength background. viopta uses a single 680 nm line, synthetic spatial distribution and illustrative excitation strengths. It omits the shorter-wavelength background. No biological images or spectral datasets are bundled.
 - The synthetic *Arabidopsis thaliana* root uses original procedural geometry. [Root tissue organization](https://pmc.ncbi.nlm.nih.gov/articles/PMC3243349/), [optical sections of root zones](https://doi.org/10.3390/ijms21176385) and [longitudinal root-tip images](https://pmc.ncbi.nlm.nih.gov/articles/PMC3180798/figure/fig7/) informed the appearance. Cell dimensions and green wall brightness are illustrative.
 
 Document the source, version, license and shipped files here when adding any other dependency, data source or asset.

@@ -44,6 +44,7 @@ export type Project = {
   workspace?: Project;
 };
 
+const format = "viopta";
 const version = 1;
 
 // A demo's workspace is the user's other table. Keep it out of shared files.
@@ -56,7 +57,7 @@ export function serializeProject(project: Project) {
     assemblies,
   } = project;
   const file = {
-    format: "viota",
+    format,
     version,
     table,
     beamHeightMm,
@@ -213,11 +214,11 @@ function validAssembly(
 
 export function parseProject(text: string): Project {
   const file: unknown = JSON.parse(text);
-  if (!record(file) || file.format !== "viota")
-    throw new Error("Choose a viota project (.viota.json).");
+  if (!record(file) || (file.format !== format && file.format !== "viota"))
+    throw new Error("Choose a viopta project (.viopta.json).");
   if (file.version !== version)
     throw new Error(
-      "Unsupported project version. Open it in a compatible version of viota.",
+      "Unsupported project version. Open it in a compatible version of viopta.",
     );
   const { table: size, example, beamHeightMm, assemblies, measurement } = file;
   if (

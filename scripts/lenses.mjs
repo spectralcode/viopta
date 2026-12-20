@@ -23,7 +23,7 @@ for (const id of ["LB1471", "LB1676"]) {
   const thicknessMm = Number(read(front, "DISZ"));
   assert(thicknessMm > 0);
   const profile = optics[id].profile;
-  console.log(id, "viota minus local file (mm)", {
+  console.log(id, "viopta minus local file (mm)", {
     radius: profile.radiusMm - 1 / curvature,
     thickness: profile.thicknessMm - thicknessMm,
   });

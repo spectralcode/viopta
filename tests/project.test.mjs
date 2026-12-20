@@ -23,6 +23,17 @@ function roundTrip(assemblies, example) {
   return loaded.assemblies;
 }
 
+test("legacy projects reopen and save as viopta without changing the setup", () => {
+  const file = serializeProject({
+    table,
+    example: "Michelson",
+    beamHeightMm: 105,
+    assemblies: michelson(),
+  });
+  const legacy = JSON.stringify({ ...JSON.parse(file), format: "viota" });
+  assert.equal(serializeProject(parseProject(legacy)), file);
+});
+
 test("project files keep fine positions, signed focal lengths and bare supports", () => {
   roundTrip([]);
   for (const [, a] of starters) roundTrip([a]);
@@ -89,7 +100,7 @@ test("sharing an edited Michelson leaves the other table and display preferences
     workspace: { beamHeightMm: 95, assemblies: confocal() },
   });
   assert.deepEqual(JSON.parse(file), {
-    format: "viota",
+    format: "viopta",
     version: 1,
     table,
     example: "Michelson",
@@ -125,7 +136,7 @@ test("the confocal project preserves a second channel and a removed pinhole", ()
 
 test("unsupported versions, invalid parts and broken stations cannot load", () => {
   const file = {
-    format: "viota",
+    format: "viopta",
     version: 1,
     table,
     beamHeightMm: 105,

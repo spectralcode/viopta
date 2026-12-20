@@ -779,7 +779,7 @@ export function makeAssembly(
       pad(optic, 0, 0, 348, 46, 46, 3, red);
       for (const i of sides)
         for (const j of sides) bolt(optic, i * 18, j * 18, 351, 2, 1.2, steel);
-      if (real) marking(optic, "viota CMOS", 32, 0, 0, 351.1, "top");
+      if (real) marking(optic, "viopta CMOS", 32, 0, 0, 351.1, "top");
       updateKit = (data) =>
         optic.position.set(
           data.sensorXMm ?? 0,
@@ -873,7 +873,7 @@ export function makeAssembly(
       pad(mount, 0, 0, 5, w - 4, d - 16, 42, id === "lamp" ? black : red);
       pad(mount, 0, -d / 2 + 6, 5, w - 5, 5, 42, anodized);
       pad(mount, 0, 0, 47, w - 9, d - 20, 1, black);
-      if (real) marking(mount, "viota", 22, 0, 15, 48.1, "top");
+      if (real) marking(mount, "viopta", 22, 0, 15, 48.1, "top");
       if (id === "lamp")
         mesh(optic, ring(13, 0, 14, true), anodized, 0, -12, 48);
       else {
@@ -1006,7 +1006,7 @@ export function makeAssembly(
         0.07,
       );
       shadow.castShadow = shadow.receiveShadow = false;
-      marking(base, "viota", 17, 0, -w / 2 - 0.02, 5);
+      marking(base, "viopta", 17, 0, -w / 2 - 0.02, 5);
     }
   }
 
@@ -1162,7 +1162,7 @@ export function makeAssembly(
       );
       marks.rotation.x = -Math.PI / 2;
       mesh(body, new T.BoxGeometry(27, 0.18, 0.12), dark, 75, 0, z + 6.7);
-      marking(body, "viota", 10, 56, 0, 16.35, "side");
+      marking(body, "viopta", 10, 56, 0, 16.35, "side");
     }
   }
 
@@ -1259,7 +1259,7 @@ export function makeAssembly(
       -25.4,
     );
     if (real) {
-      const label = "viota   /   " + light.wavelengthNm + " nm";
+      const label = "viopta   /   " + light.wavelengthNm + " nm";
       marking(optic, label, 27, -35, 0, 11.96, "top");
       for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
     }
@@ -1358,7 +1358,7 @@ export function makeAssembly(
         );
         mesh(optic, ring(1, 0.5, 8), brass, x, 3, h / 2 + 1);
       }
-      if (real) marking(optic, "viota Si", 23, 0, -6, h / 2 + 0.05, "top");
+      if (real) marking(optic, "viopta Si", 23, 0, -6, h / 2 + 0.05, "top");
     } else {
       const {
         widthMm: w,
@@ -1541,7 +1541,7 @@ export function makeAssembly(
     face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
     face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
     if (real) {
-      marking(front, "viota", 19, -1, -16.1, -20.3);
+      marking(front, "viopta", 19, -1, -16.1, -20.3);
       mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
     }
     const gold = a.optic === "PF10-03-M01";
@@ -1702,7 +1702,7 @@ export function makeAssembly(
       ] as const)
         face(ring(r, 1.3, 7), m, x, -56, z);
     }
-    if (real) marking(mount, "viota XYZ", 32, 30, -57.5, 44);
+    if (real) marking(mount, "viopta XYZ", 32, 30, -57.5, 44);
     const drives = (
       [
         ["focusUm", 57, 19, 30, 0],

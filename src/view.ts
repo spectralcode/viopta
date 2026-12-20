@@ -1634,7 +1634,7 @@ export function saveImage() {
   outline.visible = false;
   renderScene();
   link.href = canvas.toDataURL();
-  link.download = "viota.png";
+  link.download = "viopta.png";
   link.click();
   outline.visible = selected >= 0;
   draw();

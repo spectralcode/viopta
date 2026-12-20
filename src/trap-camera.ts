@@ -301,7 +301,7 @@ export function trapControls(move: (a: Assembly) => void) {
   };
   button("trapCSV").onclick = () => {
     const a = document.createElement("a");
-    a.download = "viota-bead.csv";
+    a.download = "viopta-bead.csv";
     const rows = samples.map((row) => row.map((v) => v.toFixed(5)).join(","));
     a.href = URL.createObjectURL(
       new Blob(

@@ -1,4 +1,4 @@
-# viota style guide
+# viopta style guide
 
 [Product plan](product-plan.md) · [Engineering plan](engineering-plan.md)
 
@@ -18,7 +18,7 @@ Choose the shortest clear solution that preserves correctness. Apply this guide 
 - Keep the table in view. Show the common action first and details on selection. Prefer one control for one decision.
 - Use native controls, one system font and a 4 px spacing scale. Use 4 px corners for controls and 6 px corners for panels.
 - Use `#0e639cff` for primary actions. Use the shared theme colors for surfaces, text and selection. Give optical paths and warnings distinct marks and text.
-- Write **viota** in lowercase. Use US English, sentence case and short verb labels such as **Add mirror**, **Replace part** and **Save image**.
+- Write **viopta** in lowercase. Use US English, sentence case and short verb labels such as **Add mirror**, **Replace part** and **Save image**.
 - Explain the problem and give a next step. “The post is 5 mm too short. Choose a longer post.”
 - Keep the rendering control visible. **Realistic** and **Fast** change appearance only. Keep the same tools, controls and results.
 

@@ -25,4 +25,4 @@ const html = read("index.html")
   );
 if (html.includes("./assets/"))
   throw Error("Unexpected external assets in the offline build");
-writeFileSync("dist/viota.html", html);
+writeFileSync("dist/viopta.html", html);

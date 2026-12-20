@@ -1,8 +1,8 @@
-# viota — Virtual Optical Table
+# viopta — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts, a confocal fluorescence microscope or optical tweezers. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts, a confocal fluorescence microscope or optical tweezers. Open `dist/viopta.html` after building for a standalone version that runs locally with WebGL 2.
 
-**Independent models.** All components are viota simulations for planning. “Ref.” and part numbers in project files identify nominal sizes or functions for comparison. No manufacturer supplies, certifies or endorses these models. Verify fit and optical performance against the hardware you intend to use.
+**Independent models.** All components are viopta simulations for planning. “Ref.” and part numbers in project files identify nominal sizes or functions for comparison. No manufacturer supplies, certifies or endorses these models. Verify fit and optical performance against the hardware you intend to use.
 
 ## Try it
 
@@ -35,7 +35,7 @@ Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around
 
 Right-click empty space in the 3D view, click the table dimensions at the bottom left or choose **File → Table and background**. Pick a background color or choose **Auto** to follow the theme. The moon button switches between light and dark themes. Your browser remembers the theme, background and rendering mode independently.
 
-Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viota shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
+Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viopta shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
 
 ## Build from an empty table
 
@@ -51,7 +51,7 @@ Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 m
 | **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
 
-**Add → Silver mirror** and **Gold mirror** include a micrometer stage option. The same cube splits or recombines beams. Rotate it 90° to switch the reflected direction. When placing a mirror or detector on a beam, viota turns its face toward the incoming light. Press **R** to override automatic alignment.
+**Add → Silver mirror** and **Gold mirror** include a micrometer stage option. The same cube splits or recombines beams. Rotate it 90° to switch the reflected direction. When placing a mirror or detector on a beam, viopta turns its face toward the incoming light. Press **R** to override automatic alignment.
 
 Drag a measurement title to move its panel. Click to collapse it. Select a screen to see its interferogram. One measurement panel and the live plot can be open together. **Measure → Hide measurement** leaves the hardware and readings in place.
 
@@ -59,11 +59,11 @@ To adapt a running example, choose **Measure → Edit as project**. This keeps t
 
 ## Save and open projects
 
-Choose **File → Save project** (Ctrl+S) to download an editable `.viota.json` file. **File → Open project** (Ctrl+O) reads it locally, including offline. On Mac, use Command instead of Ctrl. **File → Save image** downloads a PNG of the current view.
+Choose **File → Save project** (Ctrl+S) to download an editable `.viopta.json` file. **File → Open project** (Ctrl+O) reads it locally, including offline. On Mac, use Command instead of Ctrl. **File → Save image** downloads a PNG of the current view.
 
 The versioned file contains the active table, assemblies, beam height, optical settings and measurement choice. Saving an edited example includes your changes. The table behind **Exit demo**, undo history, camera and display preferences stay out of the file.
 
-viota checks the file before replacing your setup. **Undo** brings the previous setup back. On small screens, find **Undo** and **Redo** under **File**.
+You can still open older `.viota.json` files. Saving downloads a new `.viopta.json` copy. viopta checks the file before replacing your setup. **Undo** brings the previous setup back. On small screens, find **Undo** and **Redo** under **File**.
 
 ## Detector readings
 
@@ -102,7 +102,7 @@ Use **Objective** above the scan to switch lenses without moving the sample. Wit
 | 20× (default) | MY20X-824 | 0.40 | 20 mm | 10× |
 | 50× | MY50X-805 | 0.55 | 13 mm | 25× |
 
-Try **Point targets** to compare resolution. The 50× objective clips the default 6 mm beam at its 4.4 mm entrance pupil. Try a 4 mm beam and compare the reading. The 10× and 50× objectives have a 436–656 nm design range. For 680 nm chlorophyll fluorescence, use the 20× objective. Outside the design range viota flags the result and continues the simulation without modeling coating losses.
+Try **Point targets** to compare resolution. The 50× objective clips the default 6 mm beam at its 4.4 mm entrance pupil. Try a 4 mm beam and compare the reading. The 10× and 50× objectives have a 436–656 nm design range. For 680 nm chlorophyll fluorescence, use the 20× objective. Outside the design range viopta flags the result and continues the simulation without modeling coating losses.
 
 **Source** changes the laser wavelength alone. **Filters** lists the installed filters and lets you match the source, fluorescent label and primary filters in one edit. Choose an excitation → emission pair in nm (405 → 450, 488 → 520, 532 → 580, 561 → 610 or 640 → 665). Select a filter to edit its edges independently. The default 488 nm scan survives removal of either bandpass filter because the ideal source and label each emit one wavelength. A mismatched filter can still block the light.
 
@@ -114,7 +114,7 @@ The confocal example opens with one photodetector and one 520 nm scan. **Reset d
 2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable.
 3. Click the images to enlarge them or select a detector reading to locate its hardware. Under **XYZ stage**, turn chlorophyll off to compare the scans. Try changing the second filter's lower edge to 690 nm. Only its 680 nm signal should disappear.
 
-The default root tip has chlorophyll switched off. The optional greened root adds a synthetic distribution of fluorescent bodies in the inner tissue. When both wavelengths reach one detector, viota sums their intensities and displays a grayscale scan. The model uses one excitation source, ideal filter edges, approximate excitation curves and discrete emission lines. The generic filter sets and chlorophyll signal illustrate optical routing and cannot predict quantitative spectral overlap or background in a real specimen.
+The default root tip has chlorophyll switched off. The optional greened root adds a synthetic distribution of fluorescent bodies in the inner tissue. When both wavelengths reach one detector, viopta sums their intensities and displays a grayscale scan. The model uses one excitation source, ideal filter edges, approximate excitation curves and discrete emission lines. The generic filter sets and chlorophyll signal illustrate optical routing and cannot predict quantitative spectral overlap or background in a real specimen.
 
 ### Focus and alignment
 
@@ -162,7 +162,7 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 ## Model limits
 
-- In Realistic mode, a shadow map follows the main light. Screen-space ambient occlusion shades gaps between visible parts, so fine shadows can change as you orbit. viota captures the first steel post's reflection before displaying it. On larger tables the remaining reflections update in stages. During a drag, viota reuses the reflections until the parts stop moving. Fast mode skips these effects. Both modes use the same optical calculations.
+- In Realistic mode, a shadow map follows the main light. Screen-space ambient occlusion shades gaps between visible parts, so fine shadows can change as you orbit. viopta captures the first steel post's reflection before displaying it. On larger tables the remaining reflections update in stages. During a drag, viopta reuses the reflections until the parts stop moving. Fast mode skips these effects. Both modes use the same optical calculations.
 - Photodetectors report simulated incident optical power. The model omits responsivity, electrical gain, noise and saturation. The Michelson screen estimate integrates the 256 × 256 field before display exposure. Spots smaller than a screen pixel can be undersampled.
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the stage carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
 - Mirror A uses a linear micrometer stage with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse base (Ref. BA1/M) fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.
@@ -173,7 +173,7 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 - A source reports rays that meet different parts or end differently from the center ray. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
 - Realistic mode integrates scattered light through the beam volume. Its width follows the propagated envelope, with a small minimum width for visibility. For clipped and uniform beams the renderer samples the transverse field halfway along each segment. Fast mode uses a single sample and an idealized profile. Both use the same detector calculation.
 - Gaussian diameter is measured at 1/e² intensity at the emitting aperture. The half-angle is the signed geometric slope at that radius. Zero gives a flat wavefront and negative values converge. Clipping counts sample 317 geometric rays within the diameter using Snell's law and wavelength-dependent crown glass dispersion. Small objects can fall between samples.
-- viota calculates spherical singlet profiles from the nominal focal length at 587.6 nm and an assumed thickness. Earlier projects still open, but focus, phase and optical path can change. Check alignment when reopening them.
+- viopta calculates spherical singlet profiles from the nominal focal length at 587.6 nm and an assumed thickness. Earlier projects still open, but focus, phase and optical path can change. Check alignment when reopening them.
 - The Michelson detector combines two complex scalar fields at one output of an ideal 50/50 splitter. Each lens pass includes both surface powers, glass thickness and optical path. Wavefront curvature and Gouy phase follow a Gaussian reference. Uniform profiles and aperture diffraction use scaled Fresnel propagation on a 128 × 128 grid. The detector reduces exposure at tight foci. Fringe contrast fades between four and two display pixels per fringe to prevent moiré. Zooming resamples the fields in the visible area. The 3D screen always shows the full pattern.
 - Bandwidth is the full width at half maximum of a narrow Gaussian spectrum. Zero gives full coherence. An optional ideal analyzer projects a common linear polarization. Detector brightness is relative. The paraxial model loses accuracy at large angles, strong aberrations and sharp aperture edges. It omits vector propagation, coating phase and the other output port.
 
@@ -181,4 +181,4 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 See the [product plan](docs/product-plan.md), [engineering plan](docs/engineering-plan.md), [style guide and glossary](docs/style-guide.md) and [commit conventions](docs/style-guide.md#commits).
 
-Original work is available under the [MIT license](LICENSE). See the [third-party inventory](thirdparty/README.md) for dependencies, data sources and distribution notes. Publish the contents of `dist/` together, or share `dist/viota.html` with its embedded notices intact.
+Original work is available under the [MIT license](LICENSE). See the [third-party inventory](thirdparty/README.md) for dependencies, data sources and distribution notes. Publish the contents of `dist/` together, or share `dist/viopta.html` with its embedded notices intact.

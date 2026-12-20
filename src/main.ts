@@ -1193,7 +1193,7 @@ button("addChannel").onclick = () => {
     );
     return;
   }
-  addMenu(`<p>viota will move the emission filter behind its lens and put a channel splitter in its place.</p>
+  addMenu(`<p>viopta will move the emission filter behind its lens and put a channel splitter in its place.</p>
   <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole. This selects the root sample and turns on simulated chlorophyll.</p>
   <button class="primary" id="confirmChannel">Add ${chlorophyllNm} nm channel</button>`);
   button("confirmChannel").onclick = () => {
@@ -1335,7 +1335,7 @@ function opticControls(a: Assembly) {
       control("focalLengthMm", "Focal length", focalLength(a)) +
       "Ideal thin lens · Negative values diverge.";
   else if (profile)
-    info = `Crown glass · ${info}<br>Calculated viota profile · Ø${profile.diameterMm} mm`;
+    info = `Crown glass · ${info}<br>Calculated viopta profile · Ø${profile.diameterMm} mm`;
   addControls(`<div class="prescription">${info}</div>
     <button class="link" id="aimLens">${lens ? "Align lens to beam" : "Align to beam"}</button>
     ${profile?.plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
@@ -1946,14 +1946,16 @@ function mode(real: boolean) {
     return;
   }
   try {
-    localStorage.setItem("viota.mode", real ? "realistic" : "fast");
+    localStorage.setItem("viopta.mode", real ? "realistic" : "fast");
   } catch {}
 }
 decorate();
 const root = document.documentElement;
 let background = "";
 try {
-  const saved = localStorage.getItem("viota.background");
+  const saved =
+    localStorage.getItem("viopta.background") ??
+    localStorage.getItem("viota.background");
   if (saved && /^#[\da-f]{6}$/i.test(saved)) background = saved;
 } catch {}
 function applyTheme() {
@@ -1969,7 +1971,7 @@ button("theme").onclick = () => {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
   applyTheme();
   try {
-    localStorage.setItem("viota.theme", root.dataset.theme);
+    localStorage.setItem("viopta.theme", root.dataset.theme);
   } catch {}
 };
 function backgroundControls() {
@@ -2001,7 +2003,7 @@ function backgroundControls() {
     markColor();
     applyTheme();
     try {
-      localStorage.setItem("viota.background", color);
+      localStorage.setItem("viopta.background", color);
     } catch {}
   }
   swatches.forEach((b) => (b.onclick = () => chooseColor(b.dataset.color!)));
@@ -2206,7 +2208,7 @@ projectFile.onchange = async () => {
   if (!file) return;
   projectFile.value = "";
   if (file.size > 2 * 1024 * 1024)
-    return notice("File too large. Choose a viota project under 2 MB.");
+    return notice("File too large. Choose a viopta project under 2 MB.");
   let next: Project;
   try {
     next = parseProject(await file.text());
@@ -2214,7 +2216,7 @@ projectFile.onchange = async () => {
     notice(
       error instanceof Error && !(error instanceof SyntaxError)
         ? error.message
-        : "Could not read the file. Choose a viota project (.viota.json).",
+        : "Could not read the file. Choose a viopta project (.viopta.json).",
     );
     return;
   }
@@ -2230,7 +2232,7 @@ button("saveProject").onclick = () => {
     new Blob([serializeProject(project)], { type: "application/json" }),
   );
   link.href = url;
-  link.download = name + ".viota.json";
+  link.download = name + ".viopta.json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -2301,7 +2303,9 @@ document.addEventListener("keydown", (e) => {
 });
 let realistic = true;
 try {
-  realistic = localStorage.getItem("viota.mode") !== "fast";
+  realistic =
+    (localStorage.getItem("viopta.mode") ??
+      localStorage.getItem("viota.mode")) !== "fast";
 } catch {}
 mode(realistic);
 refresh();

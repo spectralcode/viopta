@@ -3,13 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>viota · Virtual Optical Table</title>
+    <title>viopta · Virtual Optical Table</title>
     <script>
       // Apply the saved theme before the first paint.
       {
         let saved;
         try {
-          saved = localStorage.getItem("viota.theme");
+          saved =
+            localStorage.getItem("viopta.theme") ??
+            localStorage.getItem("viota.theme");
         } catch {}
         document.documentElement.dataset.theme =
           saved ||
@@ -18,12 +20,12 @@
             : "light");
       }
     </script>
-    <link rel="icon" href="./viota.svg" />
+    <link rel="icon" href="./viopta.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <header>
-      <div class="brand"><img src="./viota.svg" alt="" />viota</div>
+      <div class="brand"><img src="./viopta.svg" alt="" />viopta</div>
       <span class="divider"></span><span class="name">Optical table</span>
       <div class="history">
         <button
@@ -381,7 +383,7 @@
           ></button>
         </div>
         <div id="unavailable" hidden>
-          viota needs WebGL 2. Enable hardware acceleration or try a browser
+          viopta needs WebGL 2. Enable hardware acceleration or try a browser
           that supports WebGL 2.
         </div>
       </section>
@@ -419,13 +421,13 @@
       </form>
       <h2>Model details</h2>
       <p id="modelNote">
-        Independent viota models. “Ref.” codes compare nominal dimensions or
+        Independent viopta models. “Ref.” codes compare nominal dimensions or
         functions. Verify fit before building.
       </p>
       <p>
-        viota creates its own simulations for planning. No manufacturer supplies
-        or certifies these models. No affiliation or endorsement is implied.
-        Check drawings, threads, tolerances, clearances and optical
+        viopta creates its own simulations for planning. No manufacturer
+        supplies or certifies these models. No affiliation or endorsement is
+        implied. Check drawings, threads, tolerances, clearances and optical
         specifications for the hardware you intend to use.
       </p>
       <p>
@@ -445,7 +447,7 @@
       <p>
         Placement checks base footprints and reserves the full stage travel.
         Realistic mode shows one mirror reflection in perspective view. Beam
-        glow is illustrative. Outside 380–780 nm, colors are symbolic. viota
+        glow is illustrative. Outside 380–780 nm, colors are symbolic. viopta
         calculates its own lens profiles from nominal focal lengths.
       </p>
       <p>

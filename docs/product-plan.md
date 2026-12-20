@@ -1,4 +1,4 @@
-# viota product plan
+# viopta product plan
 
 [Engineering plan](engineering-plan.md) · [Style guide and glossary](style-guide.md)
 

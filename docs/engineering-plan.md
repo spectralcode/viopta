@@ -1,4 +1,4 @@
-# viota engineering plan
+# viopta engineering plan
 
 [Product plan](product-plan.md) · [Style guide and glossary](style-guide.md)
 
@@ -119,7 +119,7 @@ Use environmental reflections first. They approximate the room. A mirror needs a
 
 ## 6. Files and release
 
-- Save versioned `.viota.json` files with table, part revisions, instance IDs, dimensions, joints, connections, locks, optical inputs, annotations and custom definitions. Validate before replacing a project. Flag missing parts or changed dimensions. Autosave locally with [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology) and report failures.
+- Save versioned `.viopta.json` files with table, part revisions, instance IDs, dimensions, joints, connections, locks, optical inputs, annotations and custom definitions. Validate before replacing a project. Flag missing parts or changed dimensions. Autosave locally with [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology) and report failures.
 - Group parts CSV by model and comparison code. Distinguish included hardware, unresolved fittings and virtual items. Annotate the top view with scale, axes, holes and units. Include assumptions and skipped checks in layout reports.
 - Test the optics above, incompatible threads, hole occupancy, slot and insertion limits, locks, allowed contact, collisions and catalog revisions. Test the Michelson workflow, undo/redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
 - Build a static site. Use [relative asset paths](https://vite.dev/guide/static-deploy) for deployment in a subdirectory. Bundle the catalog locally. Use URL fragments for examples. Keep runtime free of backend services, vendor requests and secrets.
