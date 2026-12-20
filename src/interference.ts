@@ -622,7 +622,8 @@ export function fluorescence(
     !slide ||
     beam.stop !== "Fluorescent sample" ||
     !output(beam.light) ||
-    (chlorophyll && (!slide.chlorophyll || slide.pointTargets)) ||
+    (chlorophyll &&
+      (!slide.chlorophyll || (slide.specimen ?? "root") !== "root")) ||
     !beam.transverse.power
   )
     return;
@@ -643,7 +644,7 @@ export function fluorescence(
   // waist and a flat calibration slide to the actual intersection.
   const end = beam.path.at(-1)!;
   const incoming = end.clone().sub(beam.path.at(-2)!).normalize();
-  const focusMm = slide.pointTargets ? 0 : beam.wave.focus;
+  const focusMm = slide.specimen === "points" ? 0 : beam.wave.focus;
   const start = end.clone().addScaledVector(incoming, focusMm);
   const { point, normal } = opticPlane(slide, incoming);
   const offset = point.sub(start).multiplyScalar(1000);

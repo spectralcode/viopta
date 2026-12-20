@@ -12,6 +12,8 @@ import {
   footprintOffset,
   offset,
   screenWidthMm,
+  scanWidthUm,
+  specimens,
   table,
   type Assembly,
   type Direction,
@@ -341,8 +343,7 @@ function simulate() {
         images.lastChild!.remove();
       while (images.childElementCount < sensors.length)
         images.append(document.createElement("canvas"));
-      const span =
-        sample && !sample.pointTargets ? (sample.scanWidthUm ?? 200) : 0;
+      const span = sample ? scanWidthUm(sample) : 0;
       byId("microStatus").textContent = multiple
         ? "Detectors · left to right"
         : results[0].status;
@@ -357,9 +358,11 @@ function simulate() {
             })
             .join("")
         : results[0].detail;
-      byId("scanLabel").textContent = span
-        ? "Simulated Arabidopsis root · " + span + " µm"
-        : "Point targets · 16 × 10 µm";
+      byId("scanLabel").textContent =
+        specimens[sample?.specimen ?? "root"] +
+        " · " +
+        (span || "16 × 10") +
+        " µm";
       const gain = byId("scanGain") as HTMLSelectElement;
       const render = () =>
         images.querySelectorAll("canvas").forEach((canvas, i) => {

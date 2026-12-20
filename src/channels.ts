@@ -86,11 +86,11 @@ export function secondChannel(items: Assembly[]) {
     optic: "Channel",
     bandNm: splitBand(labels[slide.labelNm ?? 488].emissionNm),
   };
-  const existing = items.map((a) =>
+  const existing = items.map<Assembly>((a) =>
     a === filter
       ? primary
       : a === slide
-        ? { ...slide, pointTargets: false, chlorophyll: true }
+        ? { ...slide, specimen: "root", chlorophyll: true }
         : a,
   );
   for (const sign of [1, -1]) {

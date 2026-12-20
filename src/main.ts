@@ -13,6 +13,8 @@ import {
   confocal,
   isMicroscopy,
   labels,
+  specimens,
+  scanWidthUm,
   pinholeUm,
   xyzStage,
   degrees,
@@ -40,6 +42,7 @@ import {
   micrometer,
   type Assembly,
   type Label,
+  type Specimen,
   type Direction,
   type Base,
   type Optic,
@@ -1035,7 +1038,8 @@ button("addChannel").onclick = () => {
 };
 const xyzAxes = ["focusUm", "stageYUm", "stageZUm"] as const;
 function xyzControls(a: Assembly) {
-  const span = a.pointTargets ? 12 : 80;
+  const kind = a.specimen ?? "root";
+  const span = kind === "points" ? 12 : 80;
   const controls = xyzAxes
     .map((key) => {
       const { label, limit } = knobs[key];
@@ -1054,12 +1058,15 @@ function xyzControls(a: Assembly) {
   panel.querySelector(".prescription")!.insertAdjacentHTML(
     "afterend",
     `<div class="control"><label for="specimen">Sample</label>
-      <select id="specimen"><option value="root">Arabidopsis root</option><option value="points">Point targets</option></select></div>
-      ${a.pointTargets ? "" : '<div class="control"><label for="scanWidthUm">Scan width</label><select id="scanWidthUm"><option value="200">200 µm</option><option value="100">100 µm</option><option value="50">50 µm</option></select></div>'}
+      <select id="specimen">${Object.entries(specimens)
+        .map(([id, name]) => `<option value="${id}">${name}</option>`)
+        .join("")}</select></div>
+      ${kind === "points" ? "" : '<div class="control"><label for="scanWidthUm">Scan width</label><select id="scanWidthUm"><option value="200">200 µm</option><option value="100">100 µm</option><option value="50">50 µm</option></select></div>'}
       <div class="control"><label for="labelNm">Fluorescent label</label><select id="labelNm">${labelOptions()
         .map((n) => `<option value="${n}">${labelText(n)}</option>`)
         .join("")}</select></div>
-      ${a.pointTargets ? "" : `<label class="chlorophyll"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Illustrative greened root · 680 nm</small>`}
+      ${kind === "root" ? `<label class="chlorophyll"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Illustrative greened root · 680 nm</small>` : ""}
+      ${kind === "beads" ? "<small>Try X = 12 µm to see a ring shrink to a spot.</small>" : ""}
       <h3>XYZ stage · ` +
       xyzStage.id +
       "</h3>" +
@@ -1069,24 +1076,24 @@ function xyzControls(a: Assembly) {
       '<button class="link" id="centerXYZ">Center stage</button>',
   );
   const sample = byId("specimen") as HTMLSelectElement;
-  sample.value = a.pointTargets ? "points" : "root";
+  sample.value = kind;
   const label = byId("labelNm") as HTMLSelectElement;
   label.value = String(a.labelNm ?? 488);
   label.onchange = () => edit({ ...a, labelNm: Number(label.value) as Label });
-  if (!a.pointTargets)
+  if (kind === "root")
     input("chlorophyll").onchange = () =>
       edit({ ...a, chlorophyll: input("chlorophyll").checked });
   sample.onchange = () =>
     edit({
       ...a,
-      pointTargets: sample.value === "points",
+      specimen: sample.value as Specimen,
       focusUm: 0,
       stageYUm: 0,
       stageZUm: 0,
     });
   const width = byId("scanWidthUm") as HTMLSelectElement | null;
   if (width) {
-    width.value = String(a.scanWidthUm ?? 200);
+    width.value = String(scanWidthUm(a));
     width.onchange = () => edit({ ...a, scanWidthUm: +width.value });
   }
   for (const key of xyzAxes)

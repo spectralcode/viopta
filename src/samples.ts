@@ -1,4 +1,4 @@
-import type { Assembly } from "./catalog.ts";
+import { scanWidthUm, type Assembly } from "./catalog.ts";
 import type { response } from "./pinhole.ts";
 
 // Nested cell files curve around the apex. Each row gives the mature radius,
@@ -26,7 +26,7 @@ export function rootPlane(
   size = scanPixels,
   chlorophyll = false,
 ) {
-  const pitch = (slide.scanWidthUm ?? 200) / size;
+  const pitch = scanWidthUm(slide) / size;
   const pixels = new Float32Array(size * size);
   const variance = 0.26 ** 2 + pitch ** 2 / 12;
   const sigma = sqrt(variance);
@@ -126,6 +126,65 @@ export function rootPlane(
   return pixels;
 }
 
+// Fixed slide coordinates [X, Y, Z, radius] in µm. The first shell crosses
+// the scan center. Pack the rest once so zoom and stage motion preserve them.
+const beads = [
+  [0, 12, 0, 12],
+  [-18, -7, 4, 9],
+];
+let seed = 193;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+for (let i = 0; i < 160; i++) {
+  const x = 60 * random() - 30,
+    y = 200 * random() - 100,
+    z = 200 * random() - 100,
+    radius = 4 + 10 * random();
+  if (
+    beads.every(([a, b, c, r]) => Math.hypot(x - a, y - b, z - c) > radius + r)
+  )
+    beads.push([x, y, z, radius]);
+}
+
+function beadPlane(
+  slide: Assembly,
+  depthUm: number,
+  size: number,
+  thickness: number,
+) {
+  const pitch = scanWidthUm(slide) / size;
+  const pixels = new Float32Array(size * size);
+  for (const [x, y, z, radius] of beads) {
+    const dx = depthUm - (slide.focusUm ?? 0) - x;
+    // Average a fluorescent shell over the voxel along its surface normal.
+    const axial = Math.min(1, (dx / radius) ** 2);
+    const sigma = sqrt(
+      0.5 ** 2 + (axial * thickness ** 2 + (1 - axial) * pitch ** 2) / 12,
+    );
+    const outer = radius + 4 * sigma;
+    if (abs(dx) > outer) continue;
+    const extent = sqrt(outer ** 2 - dx ** 2) / pitch;
+    const u = size / 2 + (y + (slide.stageYUm ?? 0)) / pitch;
+    const v = size / 2 - (z + (slide.stageZUm ?? 0)) / pitch;
+    for (
+      let j = Math.max(0, Math.ceil(v - extent));
+      j < Math.min(size, v + extent);
+      j++
+    ) {
+      const d2 = dx ** 2 + ((j - v) * pitch) ** 2;
+      for (
+        let i = Math.max(0, Math.ceil(u - extent));
+        i < Math.min(size, u + extent);
+        i++
+      ) {
+        const distance = sqrt(d2 + ((i - u) * pitch) ** 2) - radius;
+        if (abs(distance) <= 4 * sigma)
+          pixels[j * size + i] += exp(-0.5 * (distance / sigma) ** 2) / sigma;
+      }
+    }
+  }
+  return pixels;
+}
+
 // Gaussian convolution in two one-dimensional passes. Transpose the first
 // result so both passes have the same memory layout.
 function blur(data: Float32Array, size: number, sigma: number) {
@@ -153,17 +212,23 @@ function blur(data: Float32Array, size: number, sigma: number) {
   return data;
 }
 
-// Reuse the tissue when only the optics change. Coarser samples suffice
+// Reuse the sample when only the optics change. Coarser samples suffice
 // for distant, strongly defocused slices.
 let lastView = "";
 const slices = new Map<number, Float32Array>();
-export function rootScan(
+export function volumeScan(
   slide: Assembly,
   section: (depth: number) => ReturnType<typeof response>,
   chlorophyll = false,
 ) {
-  const span = slide.scanWidthUm ?? 200;
-  const view = [span, slide.focusUm, slide.stageYUm, slide.stageZUm].join();
+  const span = scanWidthUm(slide);
+  const view = [
+    slide.specimen,
+    span,
+    slide.focusUm,
+    slide.stageYUm,
+    slide.stageZUm,
+  ].join();
   if (view !== lastView) {
     slices.clear();
     lastView = view;
@@ -178,13 +243,19 @@ export function rootScan(
     const stride = k < 2 ? 1 : k < 4 ? 2 : k < 7 ? 4 : 8,
       size = scanPixels / stride,
       pitch = span / size;
+    const thickness = k === 0 ? 1.5 : k + 1;
     const key = chlorophyll ? i + 35 : i;
     if (!slices.has(key))
-      slices.set(key, rootPlane(slide, depth, size, chlorophyll));
+      slices.set(
+        key,
+        slide.specimen === "beads"
+          ? beadPlane(slide, depth, size, thickness)
+          : rootPlane(slide, depth, size, chlorophyll),
+      );
     const plane = blur(slices.get(key)!, size, radius / (2 * pitch));
     // Integrated Gaussian excitation is conserved across depth. Weight by
     // the collected fraction and slice thickness, with a 5 µm reference layer.
-    const weight = (fraction * (k === 0 ? 1.5 : k + 1)) / 5;
+    const weight = (fraction * thickness) / 5;
     for (let y = 0; y < scanPixels; y++) {
       const v = Math.max(0, Math.min(size - 1, y / stride + dz / pitch));
       const j = Math.floor(v),

@@ -4,6 +4,7 @@ import {
   isObjective,
   optics,
   pinholeUm,
+  scanWidthUm,
   round,
   type Assembly,
   type Optic,
@@ -11,7 +12,7 @@ import {
 import { fluorescence, type traceFree } from "./interference.ts";
 import { output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
-import { rootScan, scanPixels } from "./root.ts";
+import { volumeScan, scanPixels } from "./samples.ts";
 import { response } from "./pinhole.ts";
 
 type Beam = ReturnType<typeof traceFree>;
@@ -127,7 +128,7 @@ export function microscope(
       ? " · Outside objective design range"
       : "");
   const slide = emission.sample;
-  const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
+  const span = scanWidthUm(slide);
   // The trace supplies collection losses through the other optics, including
   // the finite photodiode. Apply the pinhole once per emitting point.
   const power =
@@ -144,7 +145,7 @@ export function microscope(
   const peak = power * focus.point(0, 0);
   const image = span
     ? power
-      ? rootScan(
+      ? volumeScan(
           slide,
           (z) => (z === 0 ? focus : section(z)),
           emission.chlorophyll,
@@ -171,7 +172,7 @@ export function microscope(
       step ? "XYZ"[i] + " by " + step + "\u00a0µm" : "",
     );
     status =
-      (emission.chlorophyll
+      (emission.chlorophyll || slide.specimen === "beads"
         ? "Outside the fluorescent region."
         : span
           ? "Outside the root."

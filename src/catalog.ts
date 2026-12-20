@@ -102,6 +102,12 @@ export const labels = {
   640: filterSet(665, [630, 648], [648, 655], [655, 675]),
 };
 export type Label = keyof typeof labels;
+export const specimens = {
+  root: "Arabidopsis root",
+  beads: "Fluorescent beads",
+  points: "Point targets",
+};
+export type Specimen = keyof typeof specimens;
 // The 60 mm deck is flush with one corner of the NanoMax base.
 export const xyzStage = {
   id: "MAX311D/M",
@@ -219,7 +225,7 @@ export type Assembly = {
   focusUm?: number;
   stageYUm?: number;
   stageZUm?: number;
-  pointTargets?: boolean;
+  specimen?: Specimen;
   labelNm?: Label;
   chlorophyll?: boolean;
   bandNm?: Band;
@@ -253,6 +259,8 @@ export function focalLength(a: Assembly) {
     : (a.focalLengthMm ?? 100);
 }
 export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
+export const scanWidthUm = (a: Assembly) =>
+  a.specimen === "points" ? 0 : (a.scanWidthUm ?? 200);
 export const isMicroscopy = (a: Assembly) =>
   !!a.optic && optics[a.optic].type === "Microscopy";
 export const isOct = (items: Assembly[]) =>

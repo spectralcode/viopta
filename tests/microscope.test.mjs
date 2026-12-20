@@ -16,7 +16,7 @@ import { dispose, makeAssembly } from "../src/hardware.ts";
 import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
 import { detectorScans, microscope } from "../src/microscope.ts";
 import { band, matchLabel, secondChannel } from "../src/channels.ts";
-import { rootPlane } from "../src/root.ts";
+import { rootPlane } from "../src/samples.ts";
 import { response, transmission } from "../src/pinhole.ts";
 
 function scan(items) {
@@ -289,6 +289,46 @@ test("the root scan responds to aperture, focus and a blocked return", () => {
   assert.equal(scan(items).signal, 0);
 });
 
+test("the bead shell comes into focus at its pole and fills in with open detection", () => {
+  const items = confocal(),
+    slide = items[4];
+  slide.specimen = "beads";
+  const rim = scan(items);
+  // The 12 µm radius bead is centered 12 µm to the right of the readout.
+  slide.stageYUm = -12;
+  const center = scan(items);
+  assert(center.signal > 0 && center.signal < rim.signal / 10);
+  slide.scanWidthUm = 50;
+  const zoom = scan(items);
+  assert.equal(zoom.span, 50);
+  assert(Math.abs(zoom.signal / center.signal - 1) < 0.05);
+  slide.focusUm = 12;
+  assert(scan(items).signal > 5 * zoom.signal);
+  slide.focusUm = 0;
+  items.splice(7, 1);
+  assert(scan(items).signal > 5 * zoom.signal);
+  slide.focusUm = 300;
+  assert.match(scan(items).status, /Outside the fluorescent region/);
+});
+
+test("switching samples replaces cached slices and limits chlorophyll to the root", () => {
+  const items = confocal(),
+    slide = items[4];
+  const root = scan(items);
+  slide.specimen = "beads";
+  slide.chlorophyll = true;
+  assert.notEqual(scan(items).signal, root.signal);
+  assert.equal(
+    fluorescence(traceFree(items[0], items), items, true),
+    undefined,
+  );
+  const dual = secondChannel(items);
+  assert.equal(dual[4].specimen, "root");
+  assert(readings(dual)[1].signal > 0);
+  slide.specimen = "root";
+  assert.deepEqual(scan(items).image, root.image);
+});
+
 test("moving the XYZ stage base scans the same tissue as moving its deck", () => {
   const items = confocal(),
     slide = items[4];
@@ -323,7 +363,7 @@ test("moving the XYZ stage base scans the same tissue as moving its deck", () =>
 test("point targets follow the stage base and can be brought back with the micrometers", () => {
   const items = confocal(),
     slide = items[4];
-  slide.pointTargets = true;
+  slide.specimen = "points";
   const initial = scan(items);
   slide.yMm += 0.003;
   slide.heightMm -= 0.001;
@@ -337,7 +377,7 @@ test("point targets follow the stage base and can be brought back with the micro
 test("sample translation changes the scanned target and focus independently", () => {
   const items = confocal(),
     slide = items[4];
-  slide.pointTargets = true;
+  slide.specimen = "points";
   const initial = scan(items);
   assert(initial.signal > 0.5);
   slide.stageYUm = 3;
@@ -377,7 +417,7 @@ test("the return spot responds to focal length, pinhole alignment and diameter",
   const items = confocal(),
     lens = items[6],
     pinhole = items[7];
-  items[4].pointTargets = true;
+  items[4].specimen = "points";
   const { signal } = scan(items);
   lens.focalLengthMm = 125;
   assert(scan(items).signal < signal / 20);
@@ -393,7 +433,7 @@ test("fine assembly moves shift the confocal lens and pinhole in the traced beam
   const items = confocal(),
     lens = items[6],
     pinhole = items[7];
-  items[4].pointTargets = true;
+  items[4].specimen = "points";
   const { signal } = scan(items);
   items[7] = snap(pinhole, pinhole.xMm, pinhole.yMm + 0.01, "fine");
   const displaced = scan(items).signal;

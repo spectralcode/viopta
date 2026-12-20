@@ -43,14 +43,16 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Working distance | `workingDistanceMm` | Distance from the objective face to the focused sample. |
 | System magnification | `magnification` | Tube lens focal length divided by objective focal length. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
+| Sample | `specimen` | Simulated material on the slide. The default is an Arabidopsis root. |
 | Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
 | Filter band | `bandNm` | Lower and upper edges in nm. A bandpass transmits between them. A dichroic changes between reflection and transmission across them. |
 | Channel splitter | `Channel` | Shortpass dichroic that reflects longer wavelengths into a separate detection path. |
 | Detection channel | `detectorScans` | Signal collected by one physical detector through the optics in its path. |
 | Chlorophyll autofluorescence | `chlorophyll` | Optional intrinsic red fluorescence in the synthetic greened root. |
 | Sample focus | `focusUm` | Sample displacement along the objective axis, in µm. |
-| Scan width | `scanWidthUm` | Width of the square optical section of the root, in µm. |
-| Point targets | `pointTargets` | Use a flat calibration slide in place of the simulated root. |
+| Scan width | `scanWidthUm` | Width of a square optical section, in µm. |
+| Fluorescent beads | `beads` | Spheres with fluorescent shells at different depths for comparing optical sections. |
+| Point targets | `points` | Flat calibration slide for testing alignment and resolution. |
 | Transverse position | `stageYUm`, `stageZUm` | Horizontal and vertical positions across the test slide, in µm. |
 | Pinhole diameter | `pinholeUm` | Diameter of the detection aperture, in µm. |
 | Horizontal offset | `offsetUm` | Horizontal shift of the pinhole from its mount center, in µm. |
