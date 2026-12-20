@@ -475,7 +475,11 @@ function tableHole(a: Assembly, x: number, y: number) {
   return { x: u, y: v };
 }
 
-export function makeAssembly(a: Assembly, real: boolean) {
+export function makeAssembly(
+  a: Assembly,
+  real: boolean,
+  view: "table" | "preview" = "table",
+) {
   const root = new T.Group();
   function part(name: string) {
     const group = new T.Group();
@@ -1087,7 +1091,9 @@ export function makeAssembly(a: Assembly, real: boolean) {
       const gold = a.optic === "PF10-03-M01";
       face(ring(12.67, 0, 6), steel, 0, -9, 0, optic);
       const coating = finish(gold ? 0xffc15b : 0xd0dfed, 0.94, 0.09, real);
-      if (real) {
+      // Only a live reflection needs a translucent coating. In previews the
+      // opaque face reflects the studio and hides the machined substrate.
+      if (real && view === "table") {
         // Only the main perspective camera sees this layer. Reflections stop at one bounce.
         const mirror = new Reflector(new T.CircleGeometry(12.45, 80), {
           color: gold ? 0xf6b858 : 0xb9bdc1,

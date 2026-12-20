@@ -309,7 +309,11 @@ const heading = (label: string, back = false) =>
 const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
 const thumbnail = (a: Assembly, part = "") =>
   preview(
-    part === "optic" && (a.optic === "Photodiode" || isObjective(a.optic))
+    part === "optic" &&
+      a.optic &&
+      (a.optic === "Photodiode" ||
+        isObjective(a.optic) ||
+        optics[a.optic].type === "Mirror")
       ? thumbnails[a.optic]
       : view.thumbnailUrl(a, part),
   );

@@ -13,6 +13,7 @@ import {
   footprint,
   footprintOffset,
   offset,
+  optics,
   screenWidthMm,
   scanWidthUm,
   specimens,
@@ -1555,6 +1556,7 @@ export function renderThumbnail(a: Assembly, part = "") {
   const sample = makeAssembly(
     snap({ ...a, baseRotationRad: 0 }, a.xMm, a.yMm),
     real,
+    "preview",
   );
   const obj = part ? sample.root.getObjectByName(part)! : sample.root;
   const preview = new T.Scene();
@@ -1562,11 +1564,17 @@ export function renderThumbnail(a: Assembly, part = "") {
   const bounds = new T.Box3().setFromObject(obj);
   const center = bounds.getCenter(new T.Vector3());
   const r = bounds.getSize(new T.Vector3()).length() * 0.53;
-  const cam = new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
+  // Parallel viewing rays would reflect a single color across a flat mirror.
+  const mirror =
+    a.optic && optics[a.optic].type === "Mirror" && (!part || part === "optic");
+  const cam = mirror
+    ? new T.PerspectiveCamera(24, 1, 1, 2000)
+    : new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
   cam.up.set(0, 0, 1);
-  cam.position
-    .copy(center)
-    .add(new T.Vector3(100, a.optic === "Photodiode" ? 175 : -175, 112));
+  cam.position.set(100, a.optic === "Photodiode" ? 175 : -175, 112);
+  if (cam instanceof T.PerspectiveCamera)
+    cam.position.setLength(r / Math.sin(T.MathUtils.degToRad(cam.fov / 2)));
+  cam.position.add(center);
   cam.lookAt(center);
   const keyLight = new T.DirectionalLight(0xffffff, 3);
   keyLight.position.set(-50, -100, 130);
