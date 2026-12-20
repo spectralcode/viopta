@@ -24,7 +24,7 @@ Choose the shortest clear solution that preserves correctness. Apply this guide 
 
 ## Glossary
 
-Use these terms in labels, project files and code. Add a term here when introducing a new concept. Use generic component names. Prefix comparison codes with **Ref.** in the interface and keep existing project IDs stable. Omit company names and logos from models, previews and labels. Preserve required license notices and credits.
+Use these terms in labels, project files and code. Add a term here when introducing a new concept. Use generic component names. Prefix comparison codes with **Ref.** in the interface and keep existing project IDs stable. Omit company names, logos and the viopta name from component models, previews and labels. Preserve required license notices and credits.
 
 | Term | Code | Meaning |
 | --- | --- | --- |

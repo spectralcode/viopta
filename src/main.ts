@@ -1351,7 +1351,7 @@ function opticControls(a: Assembly) {
       control("focalLengthMm", "Focal length", focalLength(a)) +
       "Ideal thin lens · Negative values diverge.";
   else if (profile)
-    info = `Crown glass · ${info}<br>Calculated viopta profile · Ø${profile.diameterMm} mm`;
+    info = `Crown glass · ${info}<br>Calculated lens profile · Ø${profile.diameterMm} mm`;
   addControls(`<div class="prescription">${info}</div>
     <button class="link" id="aimLens">${lens ? "Align lens to beam" : "Align to beam"}</button>
     ${profile?.plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
