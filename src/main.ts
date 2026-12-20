@@ -149,8 +149,7 @@ function refresh(moved?: Assembly) {
   close();
   button("undo").disabled = !past.length;
   button("redo").disabled = !future.length;
-  button("beam").innerHTML =
-    icon("height") + `Beam height <strong>${project.beamHeightMm} mm</strong>`;
+  byId("beamHeight").textContent = project.beamHeightMm + " mm";
   if (moved) view.update(moved);
   else view.sync(project.assemblies, selected);
   inspect();
@@ -383,17 +382,17 @@ function assemblies(id: Optic, attach: boolean) {
   );
   popup.insertAdjacentHTML(
     "beforeend",
-    '<button id="changeBeam" class="link">Change beam height</button>',
+    '<button id="changeBeam" class="link">Change default beam height</button>',
   );
   button("changeBeam").onclick = () => beamHeight(id, attach);
 }
 function beamHeight(id?: Optic, attach = false) {
   cancelPlacement();
-  menu("Beam height");
+  menu("Beam height for new optics");
   popup.insertAdjacentHTML(
     "beforeend",
-    `<p>New optics will match this height. Existing assemblies stay in place.</p>
- <form><label class="number"><input aria-label="Beam height" id="target" required type="number" step="0.1" min="1" max="300" value="${project.beamHeightMm}">mm</label><button class="primary">Apply</button></form>`,
+    `<p id="heightHelp">Existing optics keep their height. To adjust one, select it and choose <b>Match beam height</b>.</p>
+ <form><label class="number"><input aria-label="Beam height for new optics" aria-describedby="heightHelp" id="target" required type="number" step="0.1" min="1" max="300" value="${project.beamHeightMm}">mm</label><button class="primary">Set default</button></form>`,
   );
   popup.querySelector("form")!.onsubmit = (e) => {
     e.preventDefault();
@@ -1017,7 +1016,7 @@ function inspect() {
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
  ${offGrid ? '<div class="warn">Off grid <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
- ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
+ ${adjustable ? '<button id="align" class="link">Match beam height (' + project.beamHeightMm + " mm)</button>" : ""}
  <div class="turns"><span>Rotate assembly</span><output id="baseAngle" aria-label="Base rotation">${degrees(a.baseRotationRad ?? 0)}°</output><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
   ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small class="adjustTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts

@@ -259,13 +259,17 @@ button.float {
 }
 #beam {
   height: 42px;
-  padding: 8px 14px;
-  font-weight: 450;
-  gap: 8px;
+  padding: 4px 14px;
+  text-align: left;
+  line-height: 1.15;
+}
+#beam small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
 }
 #beam strong {
-  color: var(--text);
   font-weight: 600;
 }
 #beam .icon {
@@ -1064,6 +1068,13 @@ dialog::backdrop {
     min-height: 34px;
   }
 }
+@media (max-width: 900px) {
+  #paths {
+    font-size: 0;
+    gap: 0;
+    padding: 8px;
+  }
+}
 @media (max-width: 840px) {
   #confocal,
   #demo,
@@ -1084,9 +1095,6 @@ dialog::backdrop {
   }
   #paths {
     height: 36px;
-    font-size: 0;
-    gap: 0;
-    padding: 8px;
   }
   .detector-actions {
     flex-wrap: wrap;
@@ -1191,6 +1199,9 @@ dialog::backdrop {
   }
   .segment button {
     padding: 4px;
+  }
+  .compass {
+    top: 56px;
   }
 }
 @media (max-width: 370px) {

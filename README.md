@@ -5,7 +5,7 @@ Arrange optical assemblies on a metric table in your browser. Try a Michelson in
 ## Try it
 
 1. Drag the mounted mirror to another grid position. Drag the height label or edit **Center height**. Select the post under **Parts** to compare replacements.
-2. Set **Beam height**, then choose **Add** and select a mirror or lens. Pick a support and click on the table. You can also place a base or post assembly first and use **Add optic to this assembly**.
+2. Set **Beam height** for new optics, then choose **Add** and select a mirror or lens. Pick a support and click on the table. Existing optics keep their height. To adjust one, select it and choose **Match beam height** in the sidebar. You can also place a base or post assembly first and use **Add optic to this assembly**.
 3. Click a component in 3D or Top view to show red arrows at the table. Drag them to rotate the assembly. Select the exposed metal post to raise the arrows and turn only the post and mount. Hold **Shift** during a drag for one-tenth speed. The rotation slider supports the same fine adjustment.
 4. Choose **Add → Light source**. Click a wavelength preset or enter one from 350 to 2000 nm. Adjust power, profile, diameter and beam half-angle. Open **Direction and spectrum** for elevation, spectral bandwidth and linear polarization. **Beam path** hides or shows the light in air while keeping the spots.
 5. Open **Michelson**. An LB1471 focuses the beam before the splitter. The unequal arms return waves with different curvatures, creating concentric fringes. Drag a mirror knob in the inspector or on the back of the mount. Hold Shift for finer motion. Set mirror B's Y position to 337.5 mm with zero tilt to compare equal arms.
