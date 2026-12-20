@@ -77,6 +77,51 @@ test("the root scan responds to aperture, focus and a blocked return", () => {
   assert.equal(scan(items).signal, 0);
 });
 
+test("moving the XYZ stage base scans the same tissue as moving its deck", () => {
+  const items = confocal(),
+    slide = items[4];
+  const initial = scan(items);
+  for (const [dx, dy] of [
+    [0, 1],
+    [35, 0],
+    [-25, 50],
+    [0, 100],
+  ]) {
+    items[4] = snap(
+      slide,
+      slide.xMm + dx / 1000,
+      slide.yMm + dy / 1000,
+      "fine",
+    );
+    const moved = scan(items);
+    assert(moved.image?.some((value) => value > 0));
+    assert.notDeepEqual(moved.image, initial.image);
+    if (dy === 100) assert.equal(moved.signal, 0);
+    items[4] = { ...slide, focusUm: dx, stageYUm: dy };
+    const adjusted = scan(items);
+    assert.deepEqual(moved.image, adjusted.image);
+    assert.equal(moved.power, adjusted.power);
+  }
+  items[4] = { ...slide, yMm: slide.yMm + 0.2 };
+  assert.match(scan(items).status, /Outside the root.*Y by -200\sµm/);
+  items[4].stageYUm = -200;
+  assert.deepEqual(scan(items).image, initial.image);
+});
+
+test("point targets follow the stage base and can be brought back with the micrometers", () => {
+  const items = confocal(),
+    slide = items[4];
+  slide.pointTargets = true;
+  const initial = scan(items);
+  slide.yMm += 0.003;
+  slide.heightMm -= 0.001;
+  assert(scan(items).signal > 0.95 * initial.signal);
+  slide.xMm += 0.005;
+  assert(scan(items).signal < 0.1 * initial.signal);
+  Object.assign(slide, { focusUm: -5, stageYUm: -3, stageZUm: 1 });
+  assert.deepEqual(scan(items).image, initial.image);
+});
+
 test("sample translation changes the scanned target and focus independently", () => {
   const items = confocal(),
     slide = items[4];

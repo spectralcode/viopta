@@ -221,10 +221,11 @@ function simulate() {
       const beam = traceFree(source, items);
       showPath(beam, beam.light);
       const emission = fluorescence(beam, items);
-      if (emission) showPath(emission, emission.light);
+      const scan = microscope(beam, emission);
+      if (emission && !scan.outside) showPath(emission, emission.light);
       const score = beam.route.length + (emission?.route.length ?? 0);
       if (score > best) {
-        result = microscope(beam, emission);
+        result = scan;
         best = score;
       }
       if (source === items[selected] && byId("beamStatus"))

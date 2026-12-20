@@ -3,10 +3,11 @@ import {
   objective,
   optics,
   pinholeUm,
+  round,
   type Assembly,
   type Optic,
 } from "./catalog.ts";
-import type { traceFree } from "./interference.ts";
+import type { fluorescence, traceFree } from "./interference.ts";
 import { output } from "./source.ts";
 import { rootScan, scanPixels } from "./root.ts";
 import { response } from "./pinhole.ts";
@@ -26,9 +27,13 @@ const targets = [
   [0, -2.2],
   [0.6, -2.2],
 ];
-export function microscope(excitation?: Beam, emission?: Beam) {
+export function microscope(
+  excitation?: Beam,
+  emission?: ReturnType<typeof fluorescence>,
+) {
   const dark = (status: string) => ({
     status,
+    outside: false,
     signal: 0,
     peak: 0,
     image: undefined,
@@ -91,7 +96,7 @@ export function microscope(excitation?: Beam, emission?: Beam) {
       : stopIndex < 0
         ? "No pinhole in beam"
         : "Pinhole outside image plane");
-  const slide = route.at(-1)!;
+  const slide = emission.sample;
   const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
   // The trace supplies collection losses through the other optics, including
   // the finite photodiode. Apply the pinhole once per emitting point.
@@ -100,7 +105,11 @@ export function microscope(excitation?: Beam, emission?: Beam) {
       ? (output(emission.light) * emission.transverse.power) / 5
       : 0;
   const section = (depth: number) =>
-    response(hole, depth, 1000 * excitation.wave.radiusAt(depth / 1000));
+    response(
+      hole,
+      depth,
+      1000 * excitation.wave.radiusAt(emission.focusMm + depth / 1000),
+    );
   const focus = section(0);
   const peak = power * focus.point(0, 0);
   const image = span
@@ -110,16 +119,29 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     : pointScan(slide, focus.point, excitation.wave.radius * 1000);
   const width = span ? scanPixels : 432;
   const signal = power * image[(image.length + width) / 2];
+  const steps = [slide.focusUm, slide.stageYUm, slide.stageZUm].map((um) =>
+    round(-um),
+  );
+  const outside =
+    power > 0 &&
+    focus.fraction > 0 &&
+    steps.some(Boolean) &&
+    !image.some(Boolean);
   let status = light.wavelengthNm + " → " + emission.light.wavelengthNm + " nm";
   if (!power)
     status = emission.stop
       ? "Return beam blocked. Check the pinhole and detector."
       : "Place a photodetector on the return beam.";
-  else if (!image.some((value) => value > 0) && (!hole || focus.fraction))
-    status = span
-      ? "Outside the root. Center the XYZ stage."
-      : "The targets are outside the scan. Center the XYZ stage.";
-  else if (stopIndex < 0) status = "Open detection · More out-of-focus light";
+  else if (outside) {
+    const moves = steps.map((step, i) =>
+      step ? "XYZ"[i] + " by " + step + "\u00a0µm" : "",
+    );
+    status =
+      (span ? "Outside the root." : "The targets are outside the scan.") +
+      " Move " +
+      moves.filter(Boolean).join(", ") +
+      ".";
+  } else if (stopIndex < 0) status = "Open detection · More out-of-focus light";
   else if (!hole || Math.abs(hole.defocus) > 20)
     status =
       "Check focus. Place the pinhole about " + f + " mm beyond the tube lens.";
@@ -127,6 +149,7 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     status = "Pinhole off center · Reduced in-focus light";
   return {
     signal,
+    outside,
     peak,
     power,
     span,

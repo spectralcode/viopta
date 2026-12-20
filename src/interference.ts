@@ -33,9 +33,6 @@ import {
 function center(a: Assembly) {
   const { x, y } = carriage(a);
   const c = new V(a.xMm + x, a.yMm + y, a.heightMm);
-  // The target slide is a single plane. A volume emits at the selected depth.
-  if (a.pointTargets && a.focusUm)
-    c.addScaledVector(facing(a), a.focusUm / 1000);
   if (a.offsetUm) c.addScaledVector(facing(a).cross(axis), -a.offsetUm / 1000);
   if (a.axialUm) c.addScaledVector(facing(a), a.axialUm / 1000);
   if (a.verticalUm) c.z += a.verticalUm / 1000;
@@ -290,6 +287,14 @@ const intersection = (p: V, d: V, point: V, normal: V) =>
 function opticPlane(a: Assembly) {
   const point = center(a),
     normal = facing(a);
+  if (a.optic === "Slide") {
+    const { x, y } = carriage(
+      a,
+      (a.focusUm ?? 0) / 1000,
+      (a.stageYUm ?? 0) / 1000,
+    );
+    point.add(new V(x, y, (a.stageZUm ?? 0) / 1000));
+  }
   if (a.optic === "MY20X-824")
     point.addScaledVector(
       normal,
@@ -565,20 +570,25 @@ export function fluorescence(
     return;
   const direction = facing(lens).negate();
   const wavelengthNm = 520;
-  const start = center(slide);
-  const offset = beam.path.at(-1)!.distanceTo(start);
+  // The scan follows the illuminated spot. Reference a volume to the beam
+  // waist and a flat calibration slide to the actual intersection.
+  const end = beam.path.at(-1)!;
+  const incoming = end.clone().sub(beam.path.at(-2)!).normalize();
+  const focusMm = slide.pointTargets ? 0 : beam.wave.focus;
+  const start = end.clone().addScaledVector(incoming, focusMm);
+  const { point, normal } = opticPlane(slide);
+  const offset = point.sub(start).multiplyScalar(1000);
   // Relative brightness of a point on the slide, with a 0.5 µm reference waist.
   const powerMw =
     output(beam.light) *
     beam.transverse.power *
-    (0.0005 / beam.wave.radius) ** 2 *
-    Math.exp(-2 * (offset / beam.wave.radius) ** 2);
+    (0.0005 / beam.wave.radiusAt(focusMm)) ** 2;
   if (!powerMw) return;
   const emitter: Assembly = {
     ...slide,
     xMm: start.x,
     yMm: start.y,
-    focusUm: 0,
+    heightMm: start.z,
     rotationRad: Math.atan2(direction.y, direction.x),
     light: {
       ...defaults,
@@ -587,10 +597,19 @@ export function fluorescence(
       diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * objective.na),
     },
   };
-  return traceFree(
-    emitter,
-    items.filter((a) => a !== slide),
-  );
+  return {
+    ...traceFree(
+      emitter,
+      items.filter((a) => a !== slide),
+    ),
+    focusMm,
+    sample: {
+      ...slide,
+      focusUm: offset.dot(normal),
+      stageYUm: offset.dot(axis.clone().cross(normal)),
+      stageZUm: offset.z,
+    },
+  };
 }
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
