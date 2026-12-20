@@ -44,6 +44,7 @@ import {
 } from "./catalog";
 import { band, description, matchLabel, secondChannel } from "./channels";
 import { icon, decorate } from "./icons";
+import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
 import thumbnails from "./thumbnails.json";
 import { lensAlignment } from "./interference";
 import {
@@ -717,6 +718,11 @@ function validFocal(field: HTMLInputElement) {
   field.select();
   return false;
 }
+const knobTip =
+  '<small class="adjustTip">Select a knob and drag its arrows. Hold <kbd>Shift</kbd> for fine adjustment.</small>';
+function knobButton(key: Knob) {
+  return `<button data-knob="${key}" title="Show circular arrows on the knob">${icon("rotate")}${knobs[key].label}</button>`;
+}
 function slider(
   id: string,
   label: string,
@@ -725,7 +731,10 @@ function slider(
   max: number,
   unit: string,
 ) {
-  return `<div class="control"><label for="${id}">${label}</label>${number(id, label, value, unit)}</div><input aria-label="Slide ${label.toLowerCase()}" id="${id}Range" type="range" min="${min}" max="${max}" step="0.1" value="${value}">`;
+  const caption = isKnob(id)
+    ? knobButton(id)
+    : `<label for="${id}">${label}</label>`;
+  return `<div class="control">${caption}${number(id, label, value, unit)}</div><input aria-label="Slide ${label.toLowerCase()}" id="${id}Range" type="range" min="${min}" max="${max}" step="0.1" value="${value}">`;
 }
 function fill(slider: HTMLInputElement) {
   slider.style.setProperty(
@@ -1001,15 +1010,12 @@ button("addChannel").onclick = () => {
     view.frame("3D", true);
   };
 };
-const xyzAxes = [
-  ["focusUm", "X · Focus", xyzStage.limitUm],
-  ["stageYUm", "Y · Horizontal", xyzStage.limitUm],
-  ["stageZUm", "Z · Vertical", xyzStage.limitUm],
-] as const;
+const xyzAxes = ["focusUm", "stageYUm", "stageZUm"] as const;
 function xyzControls(a: Assembly) {
   const span = a.pointTargets ? 12 : 80;
   const controls = xyzAxes
-    .map(([key, label, limit]) => {
+    .map((key) => {
+      const { label, limit } = knobs[key];
       const value = a[key] ?? 0;
       const center = clamp(value, -limit + span, limit - span);
       return slider(
@@ -1035,7 +1041,8 @@ function xyzControls(a: Assembly) {
       xyzStage.id +
       "</h3>" +
       controls +
-      `<small>Drag a micrometer or type up to ±${xyzStage.limitUm} µm. Hold Shift to drag slowly.</small>` +
+      `<small>Enter up to ±${xyzStage.limitUm} µm.</small>` +
+      knobTip +
       '<button class="link" id="centerXYZ">Center stage</button>',
   );
   const sample = byId("specimen") as HTMLSelectElement;
@@ -1059,8 +1066,13 @@ function xyzControls(a: Assembly) {
     width.value = String(a.scanWidthUm ?? 200);
     width.onchange = () => edit({ ...a, scanWidthUm: +width.value });
   }
-  for (const [key, , limit] of xyzAxes)
-    bindSlider(key, (value) => ({ ...a, [key]: value }), "0.1", limit);
+  for (const key of xyzAxes)
+    bindSlider(
+      key,
+      (value) => ({ ...a, [key]: value }),
+      "0.01",
+      xyzStage.limitUm,
+    );
   button("centerXYZ").onclick = () =>
     edit({ ...a, stageYUm: 0, focusUm: 0, stageZUm: 0 });
 }
@@ -1075,13 +1087,14 @@ function stageControls(a: Assembly) {
   const light = lightFor(project.assemblies.find((b) => b.role === "Source")!);
   const quarter = light.wavelengthNm / 4000;
   const limit = micrometer.limitMm * 1000;
-  const division = (micrometer.pitchMm * 1000) / micrometer.divisions;
+  const division = knobs.stageMm.step * 1000;
   panel.querySelector(".heading")!.insertAdjacentHTML(
     "afterend",
     `
     <div class="stage">
-      <div class="control"><label for="travel">${micrometer.id} micrometer</label>${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
+      <div class="control">${knobButton("stageMm")}${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
       <input id="stageRange" aria-label="${foldMirror(a) ? "Move both reference mirrors" : "Move mirror A"}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
+      ${knobTip}
       <div class="increments">
         <button data-step="-${division}">−${division} µm</button>
         <button data-step="${-quarter}" title="Retract ${quarter} µm">−λ/4</button>
@@ -1144,7 +1157,7 @@ function inspect() {
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${a.role ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="Delete" ${a.role ? "hidden" : ""}>${icon("bin")}</button>
  </div>
- ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div><button id="level" class="link">Reset tilt</button></details>` : ""}
+ ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${number("x", "X", a.xMm)}${number("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
@@ -1241,22 +1254,13 @@ function inspect() {
     const controls =
       a.optic === "Pinhole"
         ? slider("pinholeUm", "Pinhole diameter", pinholeUm(a), 1, 100, "µm") +
-          slider(
-            "offsetUm",
-            "Horizontal offset",
-            a.offsetUm ?? 0,
-            -30,
-            30,
-            "µm",
-          ) +
-          slider(
-            "verticalUm",
-            "Vertical offset",
-            a.verticalUm ?? 0,
-            -30,
-            30,
-            "µm",
-          ) +
+          (["offsetUm", "verticalUm"] as const)
+            .map((key) => {
+              const { label, limit } = knobs[key];
+              return slider(key, label, a[key] ?? 0, -limit, limit, "µm");
+            })
+            .join("") +
+          knobTip +
           slider("axialUm", "Axial offset", a.axialUm ?? 0, -1000, 1000, "µm") +
           '<button class="link" id="centerPinhole">Zero offsets</button><small>Move the assembly clear of the beam or delete it to see open detection.</small>'
         : "";
@@ -1276,7 +1280,11 @@ function inspect() {
       button("centerPinhole").onclick = () =>
         edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });
       for (const key of ["pinholeUm", "offsetUm", "verticalUm", "axialUm"])
-        bindSlider(key, (value) => ({ ...a, [key]: value }));
+        bindSlider(
+          key,
+          (value) => ({ ...a, [key]: value }),
+          isKnob(key) ? "0.01" : "0.1",
+        );
     }
   }
   if (a.role === "Sample") sampleControls(a);
@@ -1341,16 +1349,17 @@ function inspect() {
   }
   if (mirror) {
     for (const key of ["pitchRad", "yawRad"] as const) {
-      const label = key === "pitchRad" ? "Pitch" : "Yaw";
+      const { label } = knobs[key];
       byId("knobs").insertAdjacentHTML(
         "beforeend",
-        `<div><button aria-label="Drag ${label.toLowerCase()} knob" class="dial" id="dial-${key}" type="button"></button><label>${label}<br><input type="number" id="${key}" min="-10" max="10" step=".01" value="${((a[key] ?? 0) * 1000).toFixed(3)}"> mrad</label></div>`,
+        `<div><button aria-label="Drag ${label.toLowerCase()} knob" data-knob="${key}" title="Drag or click to show circular arrows" class="dial" id="dial-${key}" type="button"></button><label>${label}<br><input type="number" id="${key}" min="-10" max="10" step=".001" value="${((a[key] ?? 0) * 1000).toFixed(3)}"> mrad</label></div>`,
       );
       const dial = button("dial-" + key);
-      dial.style.transform = "rotate(" + (a[key] ?? 0) * 650 + "rad)";
-      dial.onpointerdown = (e) => knobDrag(e, a, key);
-      dial.onclick = (e) => {
-        if (!e.detail) input(key).focus();
+      dial.style.transform = "rotate(" + -knobAngle(key, a[key] ?? 0) + "rad)";
+      dial.onpointerdown = (e) => {
+        if (e.button !== 0 || cancelDrag) return;
+        view.showKnob(key);
+        knobDrag(e, a, key);
       };
       input(key).onchange = () =>
         edit({ ...a, [key]: clamp(+input(key).value, -10, 10) / 1000 });
@@ -1360,6 +1369,10 @@ function inspect() {
     }
     button("level").onclick = () => edit({ ...a, pitchRad: 0, yawRad: 0 });
   }
+  panel.querySelectorAll<HTMLButtonElement>("[data-knob]").forEach((b) => {
+    b.onclick = () => view.showKnob(b.dataset.knob as Knob);
+  });
+  view.markKnob();
   panel.querySelectorAll<HTMLButtonElement>("[data-part]").forEach((b) => {
     b.onclick = () => replacements(b.dataset.part!);
     b.onmouseenter = () => view.highlight(b.dataset.part!);
@@ -1459,20 +1472,46 @@ function setHeight(n: number) {
   ]);
 }
 
-function knobDrag(e: PointerEvent, a: Assembly, key: "pitchRad" | "yawRad") {
+function knobDrag(
+  e: PointerEvent,
+  a: Assembly,
+  key: Knob,
+  handle?: { direction: number; delta(p: PointerEvent): number },
+) {
   e.preventDefault();
-  drag(e, a, (p) => {
-    const value = clamp(
-      (a[key] ?? 0) +
-        (p.clientX - e.clientX + e.clientY - p.clientY) *
-          (p.shiftKey ? 0.000001 : 0.000005),
-      -0.01,
-      0.01,
-    );
-    input(key).value = (value * 1000).toFixed(3);
-    button("dial-" + key).style.transform = "rotate(" + value * 650 + "rad)";
-    return { ...a, [key]: value };
-  });
+  const adjust = adjustKnob(a, key);
+  let last = e;
+  drag(
+    e,
+    a,
+    (p) => {
+      const next = handle
+        ? adjust(handle.delta(p), "rad", p.shiftKey)
+        : adjust(
+            p.clientX - last.clientX + last.clientY - p.clientY,
+            "px",
+            p.shiftKey,
+          );
+      last = p;
+      const value = next[key]!;
+      if (key === "pitchRad" || key === "yawRad") {
+        input(key).value = (value * 1000).toFixed(3);
+        button("dial-" + key).style.transform =
+          "rotate(" + -knobAngle(key, value) + "rad)";
+      } else {
+        const stage = key === "stageMm";
+        const range = input(stage ? "stageRange" : key + "Range");
+        input(stage ? "travel" : key).value = range.value = stage
+          ? stageReading(value)
+          : String(value);
+        fill(range);
+      }
+      return next;
+    },
+    handle
+      ? () => edit(adjust(handle.direction, "step", e.shiftKey))
+      : undefined,
+  );
 }
 function drag(
   e: PointerEvent,
@@ -1568,48 +1607,11 @@ canvas.addEventListener(
     }
     e.stopImmediatePropagation();
     selected = i;
-    view.select(i, knob === "post" ? "post" : "assembly");
+    view.select(i, knob === "post" || isKnob(knob) ? knob : "assembly");
     inspect();
     canvas.focus();
-    const a = current();
-    const axis = xyzAxes.find(([key]) => key === knob);
-    if (axis) {
-      const [key, , limit] = axis;
-      drag(e, a, (event) => {
-        const distance = event.clientX - e.clientX + e.clientY - event.clientY;
-        const value = round(
-          clamp(
-            (a[key] ?? 0) + distance * 0.1 * sensitivity(event),
-            -limit,
-            limit,
-          ),
-        );
-        input(key).value = input(key + "Range").value = String(value);
-        fill(input(key + "Range"));
-        return { ...a, [key]: value };
-      });
-      return;
-    }
-    if (knob === "stageMm") {
-      drag(e, a, (event) => {
-        const distance = event.clientX - e.clientX + e.clientY - event.clientY;
-        const next = setStage(
-          a,
-          a.stageMm! + distance * (event.shiftKey ? 0.000005 : 0.005),
-        );
-        input("travel").value = input("stageRange").value = stageReading(
-          next.stageMm!,
-        );
-        fill(input("stageRange"));
-        return next;
-      });
-      return;
-    }
-    if (knob === "pitchRad" || knob === "yawRad") {
-      knobDrag(e, a, knob);
-      return;
-    }
-    moveAssembly(e);
+    if (isKnob(knob)) knobDrag(e, current(), knob);
+    else moveAssembly(e);
   },
   true,
 );
@@ -1663,20 +1665,19 @@ canvas.addEventListener("pointermove", (e) => {
       canvas.style.cursor = "pointer";
       return;
     }
-    const axis = xyzAxes.find(([key]) => key === knob);
-    canvas.title = axis
-      ? axis[1] + " · Drag to adjust. Hold Shift for fine adjustment."
+    canvas.title = isKnob(knob)
+      ? knobs[knob].label +
+        " · Click for circular arrows or drag. Hold Shift for fine adjustment."
       : knob === "post"
         ? "Click to rotate the post"
         : index >= 0
           ? title(project.assemblies[index])
           : "";
-    canvas.style.cursor =
-      axis || knob?.endsWith("Rad") || knob === "stageMm"
-        ? "ns-resize"
-        : index >= 0
-          ? "move"
-          : "grab";
+    canvas.style.cursor = isKnob(knob)
+      ? "ns-resize"
+      : index >= 0
+        ? "move"
+        : "grab";
   }
 });
 const arrows = byId("rotate");
@@ -1690,11 +1691,12 @@ window.addEventListener("keydown", fineMode);
 window.addEventListener("keyup", fineMode);
 window.addEventListener("blur", () => document.body.classList.remove("fine"));
 arrows.onpointerdown = (e) => {
-  if (placing || !current() || e.button !== 0) return;
+  if (placing || cancelDrag || !current() || e.button !== 0) return;
   const handle = view.rotationHandle(e);
   if (!handle) return;
   e.preventDefault();
   const a = current();
+  if (handle.knob) return knobDrag(e, a, handle.knob, handle);
   const { postOnly, direction } = handle;
   let angle = 0;
   drag(

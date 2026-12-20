@@ -53,6 +53,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Display gain | `scanGain` | Brightness multiplier for the scan preview. Leaves the relative signal unchanged. |
 | Airy unit | `airy` | Diameter of the first dark ring at the pinhole plane for the emission wavelength. |
 | Mount | `mount` | Holds an optic. A mirror mount may also adjust its tilt. |
+| Adjustment knob | `knob` | Turn with circular arrows to adjust mirror tilt, stage travel or pinhole offset. Hold Shift for fine adjustment. |
 | Post | `post` | Supports a mount and sets its height. |
 | Post holder | `postHolder` | Grips the post at the chosen height and rotation. |
 | Base | `base` | Attaches the assembly to the table. |

@@ -305,6 +305,16 @@ summary {
 .stage .control .number {
   width: 128px;
 }
+.control [data-knob] {
+  color: var(--link);
+  padding: 4px;
+  gap: 4px;
+  font-size: 13px;
+}
+.control [data-knob] .icon {
+  width: 16px;
+  height: 16px;
+}
 .increments {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -364,7 +374,12 @@ summary {
   appearance: textfield;
   padding: 1px;
 }
+button.dial[aria-pressed="true"] {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
 button.dial,
+button.dial[aria-pressed],
 button.dial:hover:enabled {
   position: relative;
   background:
@@ -667,6 +682,9 @@ button[aria-pressed="true"] {
 }
 #rotate:active {
   cursor: grabbing;
+}
+.fine .knob #arcs path {
+  stroke-dasharray: 5 4;
 }
 .adjustTip {
   display: block;

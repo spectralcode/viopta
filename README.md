@@ -21,6 +21,10 @@ Hold **Shift** while placing a new assembly to put it between holes. **Shift+dra
 
 Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. You can also enter a precise angle under **Mount rotation**.
 
+Select a mirror knob, a PT1 or XYZ micrometer, or either pinhole offset knob. Drag the circular arrows to turn that knob, or click the right arrow to increase the setting and the left to decrease it. Hold **Shift** for fine adjustment. The arrows turn dashed while Shift is down. You can still drag the knob directly. If a knob is hard to reach, select its dial or rotation icon in the sidebar.
+
+One full turn moves the PT1 by 635 µm. The simulated XYZ drives use 500 µm per turn, the pinhole uses 50 µm and mirror tilt changes by about 9.67 mrad. These are simulation settings. Fine mode reduces the motion per turn so you can resolve small changes in the detector.
+
 An **Off grid** position lets you simulate alignment between holes. Check how you would fasten the assembly before building it. **Align to grid** restores the nearest grid position and corrects the base angle if needed.
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.

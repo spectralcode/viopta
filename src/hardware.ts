@@ -26,6 +26,7 @@ import {
 } from "./catalog.ts";
 import { lightFor, output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
+import { knobAngle, type Knob } from "./knobs.ts";
 
 const turn = Math.PI * 2;
 
@@ -383,6 +384,24 @@ export function makeAssembly(a: Assembly, real: boolean) {
   const onStage = a.stageMm !== undefined;
   let moveSlide: ((data: Assembly) => void) | undefined;
   const stageOwner = onStage && a.role !== "Reference 2";
+  const knobs: {
+    key: Knob;
+    group: T.Group;
+    endMm: number;
+    radiusMm: number;
+  }[] = [];
+  function addKnob(
+    parent: T.Group,
+    key: Knob,
+    endMm: number,
+    radiusMm: number,
+  ) {
+    const group = new T.Group();
+    group.name = key;
+    parent.add(group);
+    knobs.push({ key, group, endMm, radiusMm });
+    return group;
+  }
 
   function bolt(
     body: T.Group,
@@ -466,8 +485,8 @@ export function makeAssembly(a: Assembly, real: boolean) {
       base.add(label);
     }
   }
-  const slide = new T.Group(),
-    drum = new T.Group();
+  const slide = new T.Group();
+  let drum: T.Group | undefined;
   const drumLength = 51.5;
   if (stageOwner) {
     const stage = part("stage");
@@ -482,7 +501,8 @@ export function makeAssembly(a: Assembly, real: boolean) {
     const body = new T.Group();
     body.position.x = table.pitch / 2;
     stage.add(body);
-    body.add(slide, drum);
+    body.add(slide);
+    drum = addKnob(body, "stageMm", drumLength, 9.15);
 
     // Fixed lower plate and the two recessed cap screws on the M6 grid.
     mesh(body, plate(rounded(-30.5, -26.4, 61, 52.8, 0.8), 2, edge), black);
@@ -585,7 +605,6 @@ export function makeAssembly(a: Assembly, real: boolean) {
     for (const y of [-8, 8]) bolt(body, 56, y, 14, 2.1, 2.4, steel);
     const barrel = mesh(body, ring(6.7, 0, 32), steel, 61.2, 0, z);
     barrel.rotation.y = Math.PI / 2;
-    drum.name = "stageMm";
     drum.rotation.y = Math.PI / 2;
     mesh(drum, ring(8.7, 6.8, 25), steel);
     mesh(drum, ring(9.15, 6.8, 21, real), steel, 0, 0, 25);
@@ -663,7 +682,6 @@ export function makeAssembly(a: Assembly, real: boolean) {
       lip.rotation.x = Math.PI / 2;
     }
   }
-  const knobs: T.Group[] = [];
   const front = new T.Group();
   mount.add(front);
   if (
@@ -885,11 +903,8 @@ export function makeAssembly(a: Assembly, real: boolean) {
         face(ring(3.25, 0, end + 8), steel, x, end, z);
         if (adjustable) {
           face(ring(4.6, 3.2, 5), brass, x, 9, z);
-          const knob = new T.Group();
+          const knob = addKnob(mount, z > 0 ? "pitchRad" : "yawRad", 0, 7);
           knob.position.set(x, 20, z);
-          knob.name = knobs.length ? "yawRad" : "pitchRad";
-          mount.add(knob);
-          knobs.push(knob);
           face(ring(7, 0, 9, real), black, 0, 0, 0, knob);
           face(ring(5.8, 2, 1.2), anodized, 0, 1, 0, knob);
           mesh(knob, new T.BoxGeometry(0.8, 2.4, 1.8), steel, 0, 0, 6);
@@ -1077,12 +1092,10 @@ export function makeAssembly(a: Assembly, real: boolean) {
           ] as const
         ).map(([name, x, y, z, angle]) => {
           const guide = new T.Group(),
-            drum = new T.Group();
+            drum = addKnob(guide, name, 57.2, 10.3);
           guide.position.set(x, y, z);
           guide.rotation.set(0, Math.PI / 2, angle, "ZYX");
-          drum.name = name;
           mount.add(guide);
-          guide.add(drum);
           mesh(guide, ring(11, 0, 7), steel);
           mesh(guide, ring(12, 0, 5, real), steel, 0, 0, 7);
           mesh(guide, ring(8, 0, 31), steel, 0, 0, 12);
@@ -1126,7 +1139,6 @@ export function makeAssembly(a: Assembly, real: boolean) {
           optic.translateY(y / 1000);
           [x, y, z].forEach((value, i) => {
             drives[i].position.z = 14 + value / 1000;
-            drives[i].rotation.z = (turn * value) / 500;
           });
         };
       } else if (a.optic === "Pinhole") {
@@ -1134,11 +1146,11 @@ export function makeAssembly(a: Assembly, real: boolean) {
         face(ring(11, 7, 4), steel, 0, 2, 0);
         face(ring(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
         for (const angle of [0, Math.PI / 2]) {
-          const knob = new T.Group();
-          mount.add(knob);
+          const knob = addKnob(mount, angle ? "offsetUm" : "verticalUm", 29, 5);
           knob.rotation.y = angle;
           mesh(knob, ring(3, 0, 7), brass, 0, 0, 16);
           mesh(knob, ring(5, 0, 7, real), steel, 0, 0, 22);
+          mesh(knob, new T.BoxGeometry(0.6, 3, 0.2), dark, 0, 2.5, 29);
         }
       } else {
         const t = a.optic === "Excitation" ? 5 : 3.5;
@@ -1173,7 +1185,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     }
   }
   const glass = new T.Group();
-  if (knobs.length) {
+  if (a.optic && optics[a.optic].type === "Mirror") {
     glass.add(...optic.children.slice());
     optic.add(glass);
     for (const g of [front, glass]) {
@@ -1198,8 +1210,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
       }
       slide.position.x = data.stageMm;
       const tip = micrometer.totalMm - micrometer.lengthMm / 2 + data.stageMm;
-      drum.position.set(tip - drumLength, 0, micrometer.driveHeightMm);
-      drum.rotation.z = (turn * data.stageMm) / micrometer.pitchMm;
+      drum?.position.set(tip - drumLength, 0, micrometer.driveHeightMm);
     }
     post.position.z = data.heightMm - offset(data);
     post.rotation.z = data.rotationRad;
@@ -1212,9 +1223,10 @@ export function makeAssembly(a: Assembly, real: boolean) {
       );
     const { pitchRad = 0, yawRad = 0 } = data;
     for (const g of [front, glass]) g.rotation.set(pitchRad, 0, yawRad, "ZXY");
-    knobs.forEach(
-      (knob, i) => (knob.rotation.y = (i ? yawRad : pitchRad) * 650),
-    );
+    for (const { key, group } of knobs) {
+      const axis = key === "pitchRad" || key === "yawRad" ? "y" : "z";
+      group.rotation[axis] = knobAngle(key, data[key] ?? 0);
+    }
     for (const group of [mount, optic]) {
       group.rotation.z =
         data.rotationRad + (data.optic === "Photodiode" ? Math.PI : 0);
@@ -1233,7 +1245,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     }
   }
   update(a);
-  return { root, update };
+  return { root, update, knobs };
 }
 
 export function dispose(group: T.Object3D) {

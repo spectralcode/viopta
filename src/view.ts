@@ -1,6 +1,7 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
+import { isKnob, type Knob } from "./knobs";
 import {
   baseHeight,
   carriage,
@@ -677,7 +678,8 @@ export const moveArrows = directions.map((direction) => {
 });
 const arcs = rotationGuide.querySelectorAll("#arcs path");
 const pivot = new T.Vector3();
-let rotationTarget: "assembly" | "post" | "" = "";
+let rotationTarget: "assembly" | "post" | Knob | "" = "";
+let activeKnob: (typeof models)[number]["knobs"][number] | undefined;
 const axes = document.querySelector(".compass svg")!;
 const vector = new T.Vector3();
 const ray = new T.Raycaster();
@@ -793,6 +795,16 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
   buildMeters(previous);
   select(index, rotationTarget);
 }
+export function markKnob() {
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-knob]")
+    .forEach((button) => {
+      const active = button.dataset.knob === activeKnob?.key;
+      button.setAttribute("aria-pressed", String(active));
+      const tilt = button.closest("details");
+      if (active && tilt) tilt.open = true;
+    });
+}
 export function select(
   index: number,
   target: typeof rotationTarget = "assembly",
@@ -806,8 +818,18 @@ export function select(
         String(Number(row.dataset.sensor) === index),
       ),
     );
+  const owner =
+    target === "stageMm" && items[index]?.role === "Reference 2"
+      ? items.findIndex((a) => a.role === "Reference 1")
+      : index;
+  activeKnob = models[owner]?.knobs.find(({ key }) => key === target);
   rotationTarget =
-    target === "post" && !items[index]?.post ? "assembly" : target;
+    (target === "post" && !items[index]?.post) ||
+    (isKnob(target) && !activeKnob)
+      ? "assembly"
+      : target;
+  rotationGuide.classList.toggle("knob", !!activeKnob);
+  markKnob();
   if (items[index]?.optic === "Source") dirty = true;
   outline.visible = index >= 0;
   if (index >= 0) {
@@ -863,17 +885,63 @@ function project(p: T.Vector3) {
   const q = p.clone().project(camera);
   return { x: ((1 + q.x) * width) / 2, y: ((1 - q.y) * height) / 2 };
 }
+function detectorInset() {
+  const panel = byId(
+    byId("microscope").hidden ? "detector" : "microscope",
+  ) as HTMLDetailsElement;
+  return panel.open && !panel.hidden ? panel.offsetLeft + panel.offsetWidth : 0;
+}
+function knobCircle() {
+  const { group, endMm, radiusMm } = activeKnob!;
+  group.localToWorld(pivot.set(0, 0, endMm));
+  const { x, y } = project(pivot);
+  const rim = vector
+    .setFromMatrixColumn(camera.matrixWorld, 0)
+    .multiplyScalar(radiusMm)
+    .add(pivot);
+  return { x, y, r: T.MathUtils.clamp(project(rim).x - x + 14, 34, 96) };
+}
+export function showKnob(key: Knob) {
+  select(selected, key);
+  if (!activeKnob) return;
+  const { x, y, r } = knobCircle();
+  const inset = detectorInset();
+  if (
+    x - r >= inset + 8 &&
+    x + r <= width - 8 &&
+    y - r >= 64 &&
+    y + r <= byId("navigation").offsetTop - 8
+  )
+    return;
+  // Pan a hidden knob into the free space beside the detector, keeping the zoom.
+  const depth = controls.target.clone().project(camera).z;
+  const delta = pivot
+    .clone()
+    .sub(vector.set(inset / width, 0, depth).unproject(camera));
+  overview = false;
+  camera.position.add(delta);
+  controls.target.add(delta);
+  controls.update();
+}
 function assemblyArrows(a: Assembly) {
   rotationGuide.style.display = "none";
-  if (
-    !a ||
-    !rotationTarget ||
-    canvas.classList.contains("placing") ||
-    Math.abs(camera.getWorldDirection(vector).z) < 0.06
-  ) {
-    translationGuide.hidden = true;
+  translationGuide.hidden = true;
+  if (!a || !rotationTarget || canvas.classList.contains("placing")) return;
+  if (activeKnob) {
+    // Keep the dial circular and usable even when the shaft is edge-on.
+    const { x, y, r } = knobCircle();
+    arcs.forEach((arc, side) => {
+      const u = x + ((side ? 1 : -1) * r) / 2;
+      const h = (Math.sqrt(3) * r) / 2;
+      arc.setAttribute(
+        "d",
+        `M${u} ${y + h} A${r} ${r} 0 0 ${1 - side} ${u} ${y - h}`,
+      );
+    });
+    rotationGuide.style.display = "";
     return;
   }
+  if (Math.abs(camera.getWorldDirection(vector).z) < 0.06) return;
   const post = rotationTarget === "post";
   pivot.set(a.xMm, a.yMm, 0);
   if (post) {
@@ -951,17 +1019,27 @@ function assemblyArrows(a: Assembly) {
   rotationGuide.style.display = "";
 }
 export function rotationHandle(e: PointerEvent) {
-  const start = point(e, pivot.z)?.sub(pivot);
+  const box = canvas.getBoundingClientRect();
+  const center = project(pivot);
+  const x = box.left + center.x,
+    y = box.top + center.y;
+  const relative = activeKnob
+    ? (p: PointerEvent) => new T.Vector3(p.clientX - x, y - p.clientY, 0)
+    : (p: PointerEvent) => point(p, pivot.z)?.sub(pivot);
+  const start = relative(e);
   if (!start) return;
   return {
+    knob: activeKnob?.key,
     postOnly: rotationTarget === "post",
-    direction:
-      e.clientX - canvas.getBoundingClientRect().left < project(pivot).x
-        ? -1
-        : 1,
+    direction: e.clientX < x ? -1 : 1,
     delta(p: PointerEvent) {
-      const v = point(p, pivot.z)?.sub(pivot);
-      if (!v || v.lengthSq() < 1) return 0;
+      const v = relative(p);
+      if (!v) return 0;
+      if (activeKnob && (v.lengthSq() < 64 || start.lengthSq() < 64)) {
+        start.copy(v);
+        return 0;
+      }
+      if (v.lengthSq() < 1) return 0;
       const angle = Math.atan2(start.x * v.y - start.y * v.x, start.dot(v));
       start.copy(v);
       return angle;
@@ -973,6 +1051,7 @@ function overlay() {
   assemblyArrows(a);
   const visible =
     a?.post &&
+    !activeKnob &&
     (!a.role || camera.position.distanceTo(controls.target) < 650) &&
     Math.abs(camera.position.z - controls.target.z) <
       camera.position.distanceTo(controls.target) * 0.96;
@@ -1050,14 +1129,9 @@ export function frame(mode = "3D", all = false) {
     full && (!!items[0]?.role || !byId("microscope").hidden) && mode === "3D";
   overview = demo;
   const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");
-  const detector = byId(
-    byId("microscope").hidden ? "detector" : "microscope",
-  ) as HTMLDetailsElement;
   const inset =
-    (((demo || stage) && mode === "3D") || (full && mode === "Top")) &&
-    detector.open &&
-    !detector.hidden
-      ? detector.offsetLeft + detector.offsetWidth
+    ((demo || stage) && mode === "3D") || (full && mode === "Top")
+      ? detectorInset()
       : 0;
   const aspect = (width - inset) / height;
   const span = stage ? 230 : 115;
