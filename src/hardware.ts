@@ -2,6 +2,8 @@ import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import {
   bases,
+  carriage,
+  micrometer,
   baseHeight,
   offset,
   optics,
@@ -329,6 +331,74 @@ export function makeAssembly(a: Assembly, real: boolean) {
       base.add(label);
     }
   }
+  const slide = new T.Group(),
+    drum = new T.Group();
+  if (a.stageMm !== undefined) {
+    const stage = part("stage");
+    stage.position.z = 10;
+    stage.add(slide, drum);
+    mesh(stage, plate(rounded(-17.8, -24.6, 35.6, 49.2, 2), 9, edge), anodized);
+    for (const x of [-14, 14]) {
+      mesh(stage, new T.BoxGeometry(6, 45, 7), black, x, 0, 12.5);
+      const bearing = mesh(stage, ring(1.7, 0, 44), steel, x, -22, 16);
+      bearing.rotation.x = -Math.PI / 2;
+      for (const y of [-18, 18]) bolt(stage, x, y, 15, 2.1, 1.8, steel);
+    }
+    mesh(slide, plate(rounded(-10.5, -19, 21, 38, 1), 9, edge), dark, 0, 0, 9);
+    mesh(
+      slide,
+      plate(rounded(-17.6, -21, 35.2, 42, 1.5), 8, edge),
+      black,
+      0,
+      0,
+      micrometer.heightMm - 8,
+    );
+    for (const x of [-12.5, 12.5])
+      for (const y of [-15, 15]) {
+        mesh(slide, ring(3.1, 2.55, 0.65), anodized, x, y, 24.5);
+        mesh(slide, new T.CircleGeometry(2.6, 24), dark, x, y, 25.1);
+      }
+    mesh(stage, plate(rounded(-1, -30, 18, 8, 1), 18, edge), black, 0, 0, 3);
+    function shaft(
+      group: T.Group,
+      y: number,
+      r: number,
+      len: number,
+      material: T.Material,
+      grip = false,
+    ) {
+      mesh(group, ring(r, 0, len, grip), material, 8, y, 12).rotation.x =
+        Math.PI / 2;
+    }
+    shaft(stage, -29, 5.4, 20, steel);
+    shaft(stage, -29, 6.6, 3, brass);
+    shaft(slide, -17, 2.8, 13, steel);
+    drum.name = "stageMm";
+    drum.rotation.x = Math.PI / 2;
+    mesh(drum, ring(7.6, 5.6, 20), steel);
+    mesh(drum, ring(7.8, 0, 11, real), anodized, 0, 0, 10);
+    mesh(drum, ring(6, 2.5, 1.2), steel, 0, 0, 21);
+    if (real) {
+      for (let i = 0; i < 50; i++) {
+        const theta = (turn * i) / 50,
+          h = i % 5 ? 2.4 : 5;
+        const tick = mesh(
+          drum,
+          new T.BoxGeometry(0.18, 0.14, h),
+          dark,
+          7.59 * Math.sin(theta),
+          7.59 * Math.cos(theta),
+          h / 2 + 0.4,
+        );
+        tick.rotation.z = -theta;
+      }
+      mesh(stage, new T.BoxGeometry(0.26, 16, 0.16), dark, 8, -40, 17.4);
+      const label = marking("13 mm", 12);
+      label.position.set(-8, -24.99, 4.5);
+      label.rotation.x = Math.PI / 2;
+      stage.add(label);
+    }
+  }
   if (a.post) {
     const h = a.postHolder;
     mesh(holder, ring(12.35, 6.45, h), anodized);
@@ -617,6 +687,16 @@ export function makeAssembly(a: Assembly, real: boolean) {
     for (const group of root.children)
       group.rotation.z = data.baseRotationRad ?? 0;
     holder.position.z = baseHeight(data);
+    if (data.stageMm !== undefined) {
+      const { x, y } = carriage(data);
+      for (const group of [holder, post, mount, optic]) {
+        group.position.x = x;
+        group.position.y = y;
+      }
+      slide.position.y = data.stageMm;
+      drum.position.set(8, -43 + data.stageMm, 12);
+      drum.rotation.z = (-turn * data.stageMm) / micrometer.pitchMm;
+    }
     post.position.z = data.heightMm - offset(data);
     post.rotation.z = data.rotationRad;
     if (data.optic === "Source")

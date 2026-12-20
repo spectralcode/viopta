@@ -1,7 +1,14 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
-import { footprint, offset, table, type Assembly } from "./catalog";
+import {
+  carriage,
+  footprint,
+  footprintOffset,
+  offset,
+  table,
+  type Assembly,
+} from "./catalog";
 import { trace, traceFree, pattern, detectorSpan } from "./interference";
 import { output, spectrum, type Light } from "./source";
 
@@ -160,6 +167,8 @@ function simulate() {
   }
   const result = trace(items);
   const { light, screen, horizontal, a, b } = result;
+  const stageMm = items.find((a) => a.role === "B")!.stageMm!;
+  byId("positionB").textContent = Number((stageMm * 1000).toFixed(5)) + " µm";
   const { falseColor } = spectrum(light.wavelengthNm);
   showPath(a, light);
   showPath(b, light, b.splitIndex);
@@ -208,6 +217,11 @@ function simulate() {
     })
     .join("");
   if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
+  else if (!a.centerLoss && !b.centerLoss)
+    byId("losses").insertAdjacentHTML(
+      "beforeend",
+      `<div title="Optical path length of B minus A">Path difference · ${(b.opticalLength - a.opticalLength).toFixed(6)} mm</div>`,
+    );
 }
 function backdrop() {
   const c = document.createElement("canvas");
@@ -458,9 +472,11 @@ function overlay() {
       camera.position.distanceTo(controls.target) * 0.96;
   guide.style.display = grip.style.display = visible ? "" : "none";
   if (a) {
-    outline.position.set(a.xMm, a.yMm, 0.1);
+    const shift = footprintOffset(a);
+    outline.position.set(a.xMm + shift.x, a.yMm + shift.y, 0.1);
     if (visible) {
-      const start = new T.Vector3(a.xMm, a.yMm, 0);
+      const { x, y } = carriage(a);
+      const start = new T.Vector3(a.xMm + x, a.yMm + y, 0);
       const side = start
         .clone()
         .addScaledVector(vector.setFromMatrixColumn(camera.matrixWorld, 0), 60);

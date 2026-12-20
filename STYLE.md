@@ -56,6 +56,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Screen | `screen` | Surface that shows where light lands. |
 | Detector | `detector` | Measures a signal from incident light. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |
+| Micrometer stage | `stageMm` | Signed carriage displacement from mid-travel in millimeters. Show the value in micrometers. |
+| Path difference | `pathDifferenceMm` | Optical path length of arm B minus that of arm A at the detector. |
 | Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |

@@ -11,6 +11,8 @@ import {
   travel,
   turnAssembly,
   footprint,
+  micrometer,
+  carriage,
 } from "../src/catalog.ts";
 import {
   trace,
@@ -113,6 +115,43 @@ test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
   const exit = result.a.path.at(-1).clone().sub(result.a.path.at(-2));
   assert.ok(Math.abs(Math.atan2(-exit.z, -exit.y) - 0.002) < 1e-10);
   assert.notDeepEqual(initial, picture(result));
+});
+test("mirror B travels independently of the bolted base and doubles the path change", () => {
+  const rig = michelson(),
+    b = rig[1];
+  assert.ok(travel(b).fits);
+  const initial = trace(rig);
+  assert.equal(b.stageMm, 0);
+  for (const mm of [-micrometer.limitMm, 0.000133, micrometer.limitMm]) {
+    rig[1] = { ...b, stageMm: mm };
+    const result = trace(rig);
+    assert.equal(result.a.opticalLength, initial.a.opticalLength);
+    assert.ok(
+      Math.abs(result.b.opticalLength - initial.b.opticalLength - 2 * mm) <
+        1e-9,
+    );
+    assert.deepEqual(footprint(rig[1]), footprint(b));
+    assert.equal(carriage(rig[1]).y, mm);
+    assert.equal(rig[1].yMm, b.yMm);
+  }
+  const sideways = turnAssembly(rig[1], 1);
+  assert.equal(carriage(sideways).x, -micrometer.limitMm);
+  assert.equal(overlaps(b, [{ ...rig[5], xMm: b.xMm, yMm: b.yMm - 75 }]), true);
+});
+test("quarter-wave travel switches the equal-arm center from bright to dark", () => {
+  for (const wavelengthNm of [405, 532, 632.8, 1064]) {
+    const rig = michelson();
+    rig[1].yMm = 337.5;
+    rig[2].light = { ...defaults, wavelengthNm };
+    function brightness(mm) {
+      rig[1].stageMm = mm;
+      return Math.max(...picture(trace(rig), 1).slice(0, 3));
+    }
+    const quarter = (wavelengthNm * 1e-6) / 4;
+    assert.ok(brightness(0) > 220);
+    assert.ok(brightness(quarter) <= 11);
+    assert.ok(brightness(quarter * 2) > 220);
+  }
 });
 test("clipping can affect the edge while passing the center", () => {
   const rig = michelson();

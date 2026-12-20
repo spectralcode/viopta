@@ -14,6 +14,7 @@ import {
   turnAssembly,
   washer,
   michelson,
+  micrometer,
   type Assembly,
   type Base,
   type Optic,
@@ -292,6 +293,8 @@ function partList(a: Assembly) {
         key: "postHolder",
       },
     );
+  if (a.stageMm !== undefined)
+    parts.push({ name: "Micrometer stage", id: "13 mm travel", key: "stage" });
   if (a.base !== "direct")
     parts.push(
       { name: "Base", id: a.base, key: "base" },
@@ -302,6 +305,11 @@ function partList(a: Assembly) {
 }
 function replacements(key: string) {
   const a = current();
+  if (key === "stage") {
+    close();
+    input("travel").select();
+    return;
+  }
   if (a.optic === "Source" && key === "optic") {
     close();
     input("wavelengthNm").select();
@@ -310,6 +318,14 @@ function replacements(key: string) {
   const part = partList(a).find((p) => p.key === key)!;
   menu("Replace " + part.name.toLowerCase());
   view.highlight(key);
+  if (a.stageMm !== undefined && (key === "base" || key === "mount")) {
+    popup.querySelector("h2")!.textContent = part.name;
+    popup.insertAdjacentHTML(
+      "beforeend",
+      `<p>${part.id} is the support used with the 13 mm stage. Select the micrometer to move mirror B.</p>`,
+    );
+    return;
+  }
   if (key === "washers" || key === "screws") {
     popup.querySelector("h2")!.textContent = part.name;
     popup.insertAdjacentHTML(
@@ -558,6 +574,63 @@ function sourceControls(a: Assembly) {
     };
   }
 }
+function stageReading(mm: number) {
+  return String(Number((mm * 1000).toFixed(5)));
+}
+function setStage(a: Assembly, mm: number) {
+  return { ...a, stageMm: clamp(mm, -micrometer.limitMm, micrometer.limitMm) };
+}
+function stageControls(a: Assembly) {
+  const mm = a.stageMm!;
+  const light = lightFor(project.assemblies.find((b) => b.role === "Source")!);
+  const quarter = light.wavelengthNm / 4000;
+  const limit = micrometer.limitMm * 1000;
+  panel.querySelector(".heading")!.insertAdjacentHTML(
+    "afterend",
+    `
+    <div class="stage">
+      <div class="control"><label for="travel">Micrometer</label>${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
+      <input id="stageRange" aria-label="Move mirror B" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
+      <div class="increments">
+        <button data-step="-10">−10 µm</button>
+        <button data-step="${-quarter}" title="Retract ${quarter} µm">−λ/4</button>
+        <button data-step="${quarter}" title="Advance ${quarter} µm">+λ/4</button>
+        <button data-step="10">+10 µm</button>
+      </div>
+      <div class="detector-actions"><small>λ/4 = ${quarter} µm</small><button class="link" id="centerStage">Center stage</button></div>
+    </div>`,
+  );
+  const field = input("travel"),
+    range = input("stageRange");
+  field.step = "0.001";
+  field.min = range.min;
+  field.max = range.max;
+  fill(range);
+  range.oninput = () => {
+    fill(range);
+    field.value = range.value;
+    view.update(setStage(a, +range.value / 1000));
+  };
+  range.onchange = () => edit(setStage(a, +range.value / 1000));
+  field.onchange = () => {
+    if (
+      !Number.isFinite(field.valueAsNumber) ||
+      Math.abs(field.valueAsNumber) > limit
+    ) {
+      field.value = stageReading(mm);
+      notice("Travel is limited to ±6500 µm.");
+    } else edit(setStage(a, field.valueAsNumber / 1000));
+  };
+  field.onkeydown = (e) => {
+    if (e.key === "Enter") field.blur();
+  };
+  panel.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) => {
+    const target = mm + Number(b.dataset.step) / 1000;
+    b.disabled = Math.abs(target) > micrometer.limitMm + 1e-10;
+    b.onclick = () => edit(setStage(a, target));
+  });
+  button("centerStage").onclick = () => edit(setStage(a, 0));
+}
 function inspect() {
   const a = current();
   if (!a) {
@@ -583,12 +656,15 @@ function inspect() {
   ${a.optic || a.role ? slider("rotation", "Mount rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
-     const info = ["washers", "screws", "mount"].includes(p.key);
+     const info =
+       ["washers", "screws", "mount", "stage"].includes(p.key) ||
+       (p.key === "base" && a.stageMm !== undefined);
      return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${thumbnail(a, p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
   button("turnBack").onclick = () => rotateAssembly(-1);
+  if (a.stageMm !== undefined) stageControls(a);
   if (a.optic || a.role) {
     const rotation = input("rotation");
     for (const step of [45, -45]) {
@@ -852,6 +928,21 @@ canvas.addEventListener(
     canvas.focus();
     const a = current(),
       p = view.point(e);
+    if (knob === "stageMm") {
+      drag(e, a, (event) => {
+        const distance = event.clientX - e.clientX + e.clientY - event.clientY;
+        const next = setStage(
+          a,
+          a.stageMm! + distance * (event.shiftKey ? 0.000005 : 0.005),
+        );
+        input("travel").value = input("stageRange").value = stageReading(
+          next.stageMm!,
+        );
+        fill(input("stageRange"));
+        return next;
+      });
+      return;
+    }
     if (knob === "pitchRad" || knob === "yawRad") {
       knobDrag(e, a, knob);
       return;
@@ -868,11 +959,12 @@ canvas.addEventListener("pointermove", (e) => {
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob } = view.hit(e);
-    canvas.style.cursor = knob?.endsWith("Rad")
-      ? "ns-resize"
-      : index >= 0
-        ? "move"
-        : "grab";
+    canvas.style.cursor =
+      knob?.endsWith("Rad") || knob === "stageMm"
+        ? "ns-resize"
+        : index >= 0
+          ? "move"
+          : "grab";
   }
 });
 button("grip").onpointerdown = (e) => {
@@ -920,12 +1012,15 @@ button("resetDemo").onclick = () => {
   commit({ beamHeightMm: 105, assemblies: michelson() });
   view.frame("3D", true);
 };
-button("editSource").onclick = () => {
-  selected = project.assemblies.findIndex((a) => a.role === "Source");
-  view.select(selected);
-  inspect();
-  panel.parentElement!.scrollTop = 0;
-};
+for (const id of ["editSource", "editStage"])
+  button(id).onclick = () => {
+    selected = project.assemblies.findIndex(
+      (a) => a.role === (id === "editStage" ? "B" : "Source"),
+    );
+    view.select(selected);
+    inspect();
+    panel.parentElement!.scrollTop = 0;
+  };
 input("beamSize").oninput = () => {
   const slider = input("beamSize");
   fill(slider);

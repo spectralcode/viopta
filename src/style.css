@@ -247,6 +247,41 @@ summary {
   justify-content: space-between;
   margin-top: 12px;
 }
+.stage {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.stage .control .number {
+  width: 128px;
+}
+.increments {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.increments button,
+#editStage {
+  background: var(--tint);
+  color: var(--teal);
+  padding: 4px;
+  font-size: 12px;
+}
+.increments button:enabled:hover,
+#editStage:enabled:hover {
+  background: #caeeeb;
+}
+.stage .detector-actions {
+  align-items: center;
+  color: var(--muted);
+}
+#editStage {
+  width: 100%;
+  margin-bottom: 10px;
+  justify-content: space-between;
+  padding-inline: 8px;
+  white-space: normal;
+}
 #attach,
 .prescription {
   font-size: 13px;

@@ -48,12 +48,14 @@ export type Base = keyof typeof bases;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
+export const micrometer = { limitMm: 6.5, pitchMm: 0.5, heightMm: 25 };
 export type Assembly = {
   xMm: number;
   yMm: number;
   heightMm: number;
   rotationRad: number;
   baseRotationRad?: number;
+  stageMm?: number;
   base: Base;
   post: number;
   postHolder: number;
@@ -71,7 +73,13 @@ export function title(a: Assembly) {
   if (!a.post) return "Base";
   return a.base === "direct" ? "Post with holder" : "Post assembly";
 }
-export const baseHeight = (a: Assembly) => (a.base === "direct" ? 0 : 10);
+export const baseHeight = (a: Assembly) =>
+  (a.base === "direct" ? 0 : 10) +
+  (a.stageMm === undefined ? 0 : micrometer.heightMm);
+export function carriage(a: Assembly, travelMm = a.stageMm ?? 0) {
+  const angle = a.baseRotationRad ?? 0;
+  return { x: -Math.sin(angle) * travelMm, y: Math.cos(angle) * travelMm };
+}
 export const offset = (a: Assembly) =>
   a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0;
 export const round = (n: number) => Math.round(n * 10) / 10;
@@ -128,36 +136,45 @@ export function turnAssembly(a: Assembly, steps: number) {
 }
 export function footprint(a: Assembly) {
   const width = a.base === "direct" ? 25 : 75;
-  const depth = bases[a.base].width;
+  const depth = a.stageMm === undefined ? bases[a.base].width : 110;
   return Math.abs(Math.sin(a.baseRotationRad ?? 0)) > 0.5
     ? { width: depth, depth: width }
     : { width, depth };
 }
+// Reserve the barrel at full extension and the carriage at both travel limits.
+export const footprintOffset = (a: Assembly) =>
+  carriage(a, a.stageMm === undefined ? 0 : -25);
 export function snap(a: Assembly, xMm: number, yMm: number) {
   const { width, depth } = footprint(a);
-  function axis(n: number, length: number, size: number) {
+  const shift = footprintOffset(a);
+  function axis(n: number, length: number, size: number, offset: number) {
     const pitch = table.pitch,
       first = (Math.ceil(size / (pitch * 2) - 0.5) + 0.5) * pitch;
     return clamp(
       Math.round((n - pitch / 2) / pitch) * pitch + pitch / 2,
-      first,
-      length - first,
+      first - Math.round(offset),
+      length - first - Math.round(offset),
     );
   }
   return {
     ...a,
-    xMm: axis(xMm, table.width, width),
-    yMm: axis(yMm, table.depth, depth),
+    xMm: axis(xMm, table.width, width, shift.x),
+    yMm: axis(yMm, table.depth, depth, shift.y),
   };
 }
 
 export function overlaps(a: Assembly, others: Assembly[]) {
   const { width, depth } = footprint(a);
-  return others.some(
-    (b) =>
-      Math.abs(a.xMm - b.xMm) * 2 < width + footprint(b).width &&
-      Math.abs(a.yMm - b.yMm) * 2 < depth + footprint(b).depth,
-  );
+  const shift = footprintOffset(a);
+  return others.some((b) => {
+    const other = footprintOffset(b);
+    return (
+      Math.abs(a.xMm + shift.x - b.xMm - other.x) * 2 <
+        width + footprint(b).width - 1e-8 &&
+      Math.abs(a.yMm + shift.y - b.yMm - other.y) * 2 <
+        depth + footprint(b).depth - 1e-8
+    );
+  });
 }
 export function michelson(): Assembly[] {
   const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
@@ -170,7 +187,16 @@ export function michelson(): Assembly[] {
       yMm: 187.5,
       rotationRad: -Math.PI / 2,
     },
-    { ...support, role: "B", xMm: 287.5, yMm: 387.5 },
+    {
+      ...support,
+      role: "B",
+      base: "BA2/M",
+      post: 30,
+      postHolder: 30,
+      stageMm: 0,
+      xMm: 287.5,
+      yMm: 387.5,
+    },
     { ...support, optic: "Source", role: "Source", xMm: 112.5, yMm: 187.5 },
     { ...station, role: "Beam splitter", xMm: 287.5, yMm: 187.5 },
     { ...station, role: "Screen", xMm: 287.5, yMm: 62.5 },

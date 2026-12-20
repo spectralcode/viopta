@@ -1,6 +1,6 @@
 import { Line3, Quaternion, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
-import { table, type Assembly } from "./catalog.ts";
+import { table, carriage, type Assembly } from "./catalog.ts";
 import {
   axis,
   launch,
@@ -13,7 +13,10 @@ import {
 } from "./source.ts";
 import lenses from "./lenses.json" with { type: "json" };
 
-const center = (a: Assembly) => new V(a.xMm, a.yMm, a.heightMm);
+function center(a: Assembly) {
+  const { x, y } = carriage(a);
+  return new V(a.xMm + x, a.yMm + y, a.heightMm);
+}
 const facing = (a: Assembly) =>
   new V(0, -1, 0).applyAxisAngle(axis, a.rotationRad);
 const lensData = (a: Assembly) => lenses[a.optic as keyof typeof lenses];
