@@ -35,6 +35,7 @@ import {
   labels,
   specimens,
   scanWidthUm,
+  sampleRadiusUm,
   pinholeUm,
   xyzStage,
   degrees,
@@ -92,11 +93,17 @@ import {
   type Instrument,
 } from "./builder";
 import { icon, decorate } from "./icons";
-import { alternatives, baseList, opticList, partList } from "./parts";
+import {
+  alternatives,
+  baseList,
+  focusingChoices,
+  opticList,
+  partList,
+} from "./parts";
 import { parseProject, serializeProject, type Project } from "./project";
 import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
 import thumbnails from "./thumbnails.json";
-import { lensAlignment } from "./interference";
+import { focusingOptic, lensAlignment, refocus } from "./interference";
 import {
   defaults,
   sweptSource,
@@ -151,12 +158,6 @@ panel.onkeydown = (e) => {
     field.blur();
 };
 const current = () => project.assemblies[selected];
-const objectiveSelect = select("objective");
-for (const [id, lens] of Object.entries(objectives)) {
-  const option = new Option(`${lens.magnification}× · NA ${lens.na}`, id);
-  option.title = `Ref. ${id} · ${lens.workingDistanceMm} mm working distance · 200 mm tube lens`;
-  objectiveSelect.add(option);
-}
 const first = standardAssembly("BA1/M", defaultMirror, defaultHeightMm);
 let project: Project = {
   table: defaultTable,
@@ -239,7 +240,6 @@ function refresh(moved?: Assembly) {
     if (diffuser) addPlacement(diffuser);
   };
   byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
-  const lenses = items.filter((a) => isObjective(a.optic));
   byId("microscope").hidden = active !== "Confocal image";
   byId("trap").hidden = active !== "Trap camera";
   byId("resetTrap").hidden = project.example !== "Optical tweezers";
@@ -247,17 +247,6 @@ function refresh(moved?: Assembly) {
     !items.some((a) => a.kit === "laser") ||
     !items.some((a) => a.kit === "driver");
   showStep();
-  objectiveSelect.parentElement!.hidden = lenses.length !== 1;
-  if (lenses.length === 1) {
-    const lens = lenses[0];
-    objectiveSelect.value = lens.optic!;
-    objectiveSelect.title = objectiveSelect.selectedOptions[0].title;
-    objectiveSelect.onchange = () => {
-      const optic = objectiveSelect.value;
-      cancelPlacement();
-      if (isObjective(optic)) updatePart(lens, { ...lens, optic });
-    };
-  }
   button("addChannel").hidden =
     !items.some((a) => a.optic === "Slide") ||
     items.some((a) => a.optic === "Channel") ||
@@ -352,8 +341,37 @@ function commit(next: Project, moved?: Assembly) {
 function updatePart(part: Assembly, next: Assembly, moved = false) {
   const index = project.assemblies.indexOf(part);
   const assemblies = replaceAssembly(project.assemblies, index, next);
+  const beam = view.sampleBeam;
+  if (
+    beam &&
+    part.optic !== next.optic &&
+    (isLens(part) || isLens(next)) &&
+    part === focusingOptic(beam.route)
+  ) {
+    commit({ ...project, assemblies: refocus(beam, assemblies) });
+    return;
+  }
   commit({ ...project, assemblies }, moved ? next : undefined);
 }
+select("objective").onchange = () => {
+  const lens = view.sampleBeam && focusingOptic(view.sampleBeam.route);
+  if (!lens) return;
+  const next = focusingChoices(lens).find(
+    (a) => a.optic === select("objective").value,
+  );
+  cancelPlacement();
+  if (next && project.assemblies.includes(lens)) updatePart(lens, next);
+};
+button("refocus").onclick = () => {
+  const beam = view.sampleBeam;
+  if (!beam) return;
+  const assemblies = refocus(beam, project.assemblies);
+  if (assemblies === project.assemblies)
+    return notice(
+      "Focus is beyond the stage travel. Move the lens or the stage base.",
+    );
+  commit({ ...project, assemblies });
+};
 function edit(a: Assembly) {
   const problem = placementProblem(a);
   if (problem) {
@@ -839,7 +857,11 @@ function replacements(key: string) {
     addMenu(
       `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
     );
-  for (const b of alternatives(a, key)) {
+  const focusing =
+    key === "optic" &&
+    view.sampleBeam &&
+    focusingOptic(view.sampleBeam.route) === a;
+  for (const b of alternatives(a, key, focusing)) {
     const info = partList(b).find((p) => p.key === key)!;
     const range = travel(b);
     const same = mount
@@ -850,7 +872,9 @@ function replacements(key: string) {
       key === "optic"
         ? band(b)
           ? title(b)
-          : optics[b.optic!].description
+          : focusing && isLens(b)
+            ? optics[b.optic!].name + " · " + focalLength(b) + " mm"
+            : optics[b.optic!].description
         : key === "base"
           ? bases[b.base].name
           : mount
@@ -1245,7 +1269,7 @@ button("addChannel").onclick = () => {
 const xyzAxes = ["focusUm", "stageYUm", "stageZUm"] as const;
 function xyzControls(a: Assembly) {
   const kind = a.specimen ?? "root";
-  const span = kind === "points" ? 12 : 80;
+  const span = kind === "points" ? 12 : sampleRadiusUm;
   const controls = knobSliders(a, xyzAxes, span);
   afterPrescription(
     `<div class="control"><label for="specimen">Sample</label>
@@ -1264,7 +1288,7 @@ function xyzControls(a: Assembly) {
   );
   const centered = { ...a, focusUm: 0, stageYUm: 0, stageZUm: 0 };
   bindSelect("specimen", kind, (value) =>
-    edit({ ...centered, specimen: value as Specimen }),
+    edit({ ...centered, focusUm: a.focusUm, specimen: value as Specimen }),
   );
   bindSelect("labelNm", a.labelNm ?? defaultLabel, (value) =>
     edit({ ...a, labelNm: +value as Label }),

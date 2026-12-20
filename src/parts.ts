@@ -9,11 +9,13 @@ import {
   holders,
   isDetector,
   isObjective,
+  postToFocusMm,
   micrometer,
   optics,
   posts,
   screenWidthMm,
   standardAssembly,
+  travel,
   title,
   washer,
   type Assembly,
@@ -161,16 +163,46 @@ export function partList(a: Assembly) {
   return parts;
 }
 
-export function alternatives(a: Assembly, key: string): Assembly[] {
+// Swap the mount with the optic. Offer singlets near the common focus,
+// and keep a custom lens selectable after it has been placed manually.
+const focusOptions = opticList.filter((id) => {
+  const o = optics[id];
+  return (
+    isObjective(id) ||
+    id === "Generic" ||
+    (o.type === "Lens" && o.focalLengthMm === postToFocusMm)
+  );
+});
+export function focusingChoices(a: Assembly) {
+  const f = a.optic === "Generic" ? focalLength(a) : postToFocusMm;
+  return opticList
+    .filter((id) => id === a.optic || focusOptions.includes(id))
+    .map((optic) => ({
+      ...a,
+      optic,
+      focalLengthMm: optic === "Generic" ? f : undefined,
+    }))
+    .filter((b) => travel(b).fits);
+}
+
+export function alternatives(
+  a: Assembly,
+  key: string,
+  focusing = false,
+): Assembly[] {
   switch (key) {
-    case "optic":
-      return opticList
+    case "optic": {
+      const choices = focusing ? focusingChoices(a) : [];
+      const compatible = opticList
         .filter((id) => optics[id].mount === optics[a.optic!].mount)
+        .filter((id) => !choices.some((b) => b.optic === id))
         .map((optic) => ({
           ...a,
           optic,
           bandNm: optic === a.optic ? a.bandNm : undefined,
         }));
+      return [...choices, ...compatible];
+    }
     case "post":
     case "postHolder":
       return [...(key === "post" ? posts : holders)]

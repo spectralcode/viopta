@@ -53,10 +53,11 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Fine translation | `fineStepMm`, `fineScale` | Move an assembly between grid positions in 1 µm steps or drag at one-tenth speed. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
+| Focusing optic | `focusingOptic` | Objective or positive lens that focuses excitation on the sample and collects fluorescence. |
 | Objective | `objectives` | Microscope lens that focuses excitation and collects fluorescence. Its nominal magnification assumes the design tube lens. |
-| Numerical aperture | `na` | Light acceptance of the objective. Display as NA. |
+| Numerical aperture | `na` | Light acceptance of the focusing optic. Display as NA. |
 | Working distance | `workingDistanceMm` | Distance from the objective face to the focused sample. |
-| System magnification | `magnification` | Tube lens focal length divided by objective focal length. |
+| System magnification | `magnification` | Transverse scale from sample to image. For a collimated relay, divide the tube lens focal length by the focusing optic's focal length. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
 | Sample | `specimen` | Simulated material on the slide. The default is an Arabidopsis root. |
 | Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
@@ -64,7 +65,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Channel splitter | `Channel` | Shortpass dichroic that reflects longer wavelengths into a separate detection path. |
 | Detection channel | `detectorScans` | Signal collected by one physical detector through the optics in its path. |
 | Chlorophyll autofluorescence | `chlorophyll` | Optional intrinsic red fluorescence in the synthetic greened root. |
-| Sample focus | `focusUm` | Sample displacement along the objective axis, in µm. |
+| Sample focus | `focusUm` | Sample displacement along the stage X axis, in µm. |
 | Scan width | `scanWidthUm` | Width of a square optical section, in µm. |
 | Fluorescent beads | `beads` | Spheres with fluorescent shells at different depths for comparing optical sections. |
 | Point targets | `points` | Flat calibration slide for testing alignment and resolution. |

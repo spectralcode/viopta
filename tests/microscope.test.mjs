@@ -11,9 +11,15 @@ import {
   rotate,
   xyzStage,
 } from "../src/catalog.ts";
-import { confocal } from "../src/builder.ts";
+import { confocal, nextPart } from "../src/builder.ts";
+import { focusingChoices } from "../src/parts.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
-import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
+import {
+  fluorescence,
+  lensAlignment,
+  refocus,
+  traceFree,
+} from "../src/interference.ts";
 import { detectorScans, microscope } from "../src/microscope.ts";
 import { band, matchLabel, secondChannel } from "../src/channels.ts";
 import { rootPlane } from "../src/samples.ts";
@@ -215,6 +221,90 @@ test("swapping objectives keeps focus and changes the working distance, spot and
     sizes.push(scan.radiusUm);
   }
   assert(sizes[0] > sizes[1] && sizes[1] > sizes[2]);
+});
+
+test("a positive lens focuses and collects in either orientation at its actual working distance", () => {
+  const items = confocal();
+  const [source, , , lens, slide] = items;
+  slide.specimen = "points";
+  const objective = scan(items);
+  for (const f of [50, 75, 100]) {
+    Object.assign(lens, { optic: "Generic", focalLengthMm: f });
+    slide.xMm = lens.xMm + f;
+    lens.rotationRad *= -1;
+    const beam = traceFree(source, items);
+    const emission = fluorescence(beam, items);
+    const result = microscope(beam, emission);
+    assert.equal(emission.route[0], lens);
+    assert.equal(emission.stop, "Photodetector");
+    // A collimated 6 mm beam, an 11.45 mm clear radius and a 100 mm tube lens.
+    assert(Math.abs(beam.wave.radius - (0.000488 * f) / (Math.PI * 3)) < 1e-8);
+    assert(Math.abs(emission.na - Math.sin(Math.atan(11.45 / f))) < 1e-8);
+    assert(Math.abs(emission.magnification - 100 / f) < 1e-6);
+    assert(result.signal > 0 && result.peak < objective.peak);
+    assert(result.radiusUm > objective.radiusUm);
+    if (f === 50) assert.match(result.detail, /2× system.*2\.64 Airy/);
+  }
+  lens.focalLengthMm = -50;
+  assert.equal(scan(items).signal, 0);
+});
+
+test("the collection lens cannot stand in for the tube lens and the pinhole still sections the sample", () => {
+  const items = confocal();
+  items[3] = focusingChoices(items[3]).find((a) => a.optic === "Generic");
+  assert.equal(nextPart("Confocal image", items, 105), undefined);
+  const shifted = items.slice();
+  shifted[3] = { ...items[3], focalLengthMm: 75, xMm: items[3].xMm - 25 };
+  assert.equal(nextPart("Confocal image", shifted, 105), undefined);
+  const result = scan(items);
+  assert(result.signal > 0);
+  assert(readings(secondChannel(items)).every((s) => s.signal > 0));
+  items[7].pinholeUm = 2;
+  assert(scan(items).signal < result.signal);
+  items.splice(7, 1);
+  assert(scan(items).signal > result.signal);
+  items.splice(6, 1);
+  assert.match(scan(items).status, /tube lens/);
+  assert.equal(scan(items).signal, 0);
+});
+
+test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm", () => {
+  for (const [id, focus] of [
+    ["LB1471", 346.51],
+    ["LA1131", -1352.73],
+  ]) {
+    const items = confocal();
+    items[3] = focusingChoices(items[3]).find((a) => a.optic === id);
+    const initial = scan(items);
+    const aligned = refocus(traceFree(items[0], items), items);
+    assert.equal(items[4].focusUm, undefined);
+    assert(Math.abs(aligned[4].focusUm - focus) < 0.02);
+    assert(Math.abs(aligned[7].axialUm - 782) < 2);
+    const beam = traceFree(aligned[0], aligned);
+    const emission = fluorescence(beam, aligned);
+    assert(Math.abs(beam.wave.focus) < 0.00001);
+    assert(Math.abs(emission.pinhole.defocus) < 0.02);
+    const sharp = microscope(beam, emission);
+    assert(initial.signal > 0 && initial.signal < sharp.signal / 10);
+    aligned[7].axialUm = 0;
+    assert(scan(aligned).signal < sharp.signal / 10);
+    assert.match(scan(aligned).status, /Refocus/);
+  }
+});
+
+test("refocusing respects the stage and pinhole travel limits", () => {
+  const items = confocal();
+  items[3].optic = "LB1676";
+  assert.equal(refocus(traceFree(items[0], items), items), items);
+  items[3].optic = "LB1471";
+  items[6].focalLengthMm = 125;
+  const moved = refocus(traceFree(items[0], items), items);
+  assert(moved[4].focusUm > 0);
+  assert.equal(moved[7], items[7]);
+  assert.match(
+    scan(moved).status,
+    /Move the pinhole mount .*away from the 125 mm tube lens/,
+  );
 });
 
 test("the 50× pupil limits the excitation cone and a narrower beam clears it", () => {

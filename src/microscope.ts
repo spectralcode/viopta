@@ -3,14 +3,21 @@ import {
   focalLength,
   objectives,
   isObjective,
-  isLens,
+  lensMount,
   pinholeUm,
   scanWidthUm,
+  sampleRadiusUm,
   round,
   type Assembly,
   type Optic,
 } from "./catalog.ts";
-import { emissions, type fluorescence, type Beam } from "./interference.ts";
+import {
+  emissions,
+  focusingOptic,
+  tubeLens,
+  type fluorescence,
+  type Beam,
+} from "./interference.ts";
 import { output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
 import { volumeScan, scanPixels } from "./samples.ts";
@@ -67,14 +74,14 @@ export function microscope(
     return dark(
       `The dichroic transmits ${light.wavelengthNm} nm. Choose a matching filter set.`,
     );
-  const lens = route.findIndex((a) => isObjective(a.optic));
-  if (lens < splitter)
+  const lens = focusingOptic(route);
+  if (!lens)
     return dark(
-      "Place the objective on the reflected beam. Try 75 mm from the dichroic mirror.",
+      "Focus the reflected beam with an objective or a positive lens.",
     );
   if (stop !== "Fluorescent sample")
     return dark(
-      "Center the fluorescent sample 50 mm beyond the objective post.",
+      "Center the fluorescent sample at the focus of the reflected beam.",
     );
   if (!emission)
     return dark("Sample not excited. Check the wavelength and label.");
@@ -92,38 +99,37 @@ export function microscope(
       "Excitation filter blocks fluorescence. Move it before the dichroic mirror.",
     );
   const dichroic = path.indexOf(route[splitter]);
-  const id = path[0]?.optic;
-  if (!isObjective(id) || path[0] !== route[lens] || dichroic < 0)
+  if (dichroic < 0 || !path.slice(0, dichroic).includes(lens))
     return dark(
-      "Align the objective and slide to return light through the dichroic mirror.",
+      "Align the focusing optic and slide to return light through the dichroic mirror.",
     );
-  const tube = path.findIndex(isLens);
-  if (tube <= dichroic || focalLength(path[tube]) <= 0)
+  const tube = tubeLens(path);
+  if (!tube || focalLength(tube) <= 0)
     return dark(
       "Add a positive tube lens on the return beam after the dichroic mirror. Try a 100 mm generic lens.",
     );
-  const objective = objectives[id];
-  const [low, high] = objective.designNm;
-  const f = focalLength(path[tube]),
-    magnification = f / objective.focalLengthMm;
-  const hole = emission.pinhole;
+  const objective = isObjective(lens.optic)
+    ? objectives[lens.optic]
+    : undefined;
+  const { na, magnification, pinhole: hole } = emission;
   const stopIndex = index(path, "Pinhole");
-  const diameter = hole ? pinholeUm(path[stopIndex]) : 0;
-  const airy =
-    (((1.22 * emission.light.wavelengthNm) / 1000) * magnification) /
-    objective.na;
+  const diameter = hole ? pinholeUm(hole.part) : 0;
+  const airy = (1.22 * wavelengthNm * magnification) / (1000 * na);
   const detail =
-    magnification +
+    Number(magnification.toFixed(2)) +
     "× system · " +
+    (objective ? "" : `NA ${na.toFixed(3)} · `) +
     (hole
       ? diameter + " µm · " + (diameter / airy).toFixed(2) + " Airy units"
       : stopIndex < 0
         ? "No pinhole in beam"
         : "Pinhole outside image plane") +
     (emission.overfilled
-      ? ` · Beam overfills the Ø${round(objective.pupilMm)} mm pupil`
+      ? ` · Beam overfills the Ø${round(objective?.pupilMm ?? 2 * lensMount.clearRadiusMm)} mm pupil`
       : "") +
-    (light.wavelengthNm < low || wavelengthNm > high
+    (objective &&
+    (light.wavelengthNm < objective.designNm[0] ||
+      wavelengthNm > objective.designNm[1])
       ? " · Outside objective design range"
       : "");
   const slide = emission.sample;
@@ -153,8 +159,8 @@ export function microscope(
     : pointScan(slide, focus.point, emission.excitationRadius(0) * 1000);
   const width = span ? scanPixels : 432;
   const signal = power * image[(image.length + width) / 2];
-  const steps = [slide.focusUm, slide.stageYUm, slide.stageZUm].map((um) =>
-    round(-um),
+  const steps = [-emission.focusShiftUm, slide.stageYUm, slide.stageZUm].map(
+    (um) => round(-um),
   );
   const outside =
     power > 0 &&
@@ -166,7 +172,10 @@ export function microscope(
     status = emission.stop
       ? "Return beam blocked. Check the pinhole and detector."
       : "Place a photodetector on the return beam.";
-  else if (outside) {
+  else if (
+    outside ||
+    (span && Math.abs(emission.focusShiftUm) > sampleRadiusUm)
+  ) {
     const moves = steps.map((step, i) =>
       step ? "XYZ"[i] + " by " + step + "\u00a0µm" : "",
     );
@@ -180,10 +189,17 @@ export function microscope(
       moves.filter(Boolean).join(", ") +
       ".";
   } else if (stopIndex < 0) status = "Open detection · More out-of-focus light";
-  else if (!hole || Math.abs(hole.defocus) > 20)
+  else if (!hole) status = "Place the pinhole after the tube lens.";
+  else if (Math.abs(hole.defocus) > 20) {
+    const distance = (
+      (Math.abs(hole.defocus) * magnification ** 2) /
+      1000
+    ).toFixed(3);
     status =
-      "Check focus. Place the pinhole about " + f + " mm beyond the tube lens.";
-  else if (Math.hypot(hole.y, hole.z) > hole.radius)
+      hole.axialUm !== undefined
+        ? `Set the pinhole axial offset to ${hole.axialUm} µm or choose Refocus.`
+        : `Move the pinhole mount ${distance} mm ${hole.defocus > 0 ? "toward" : "away from"} the ${focalLength(tube)} mm tube lens.`;
+  } else if (Math.hypot(hole.y, hole.z) > hole.radius)
     status = "Pinhole off center · Reduced in-focus light";
   return {
     wavelengthNm,

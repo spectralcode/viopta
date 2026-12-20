@@ -555,6 +555,9 @@ details canvas {
   gap: 4px;
   margin-bottom: 4px;
 }
+.objective select {
+  max-width: 100%;
+}
 #microDetail,
 #slideScan small {
   color: var(--muted);

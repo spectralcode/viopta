@@ -332,8 +332,11 @@
           </summary>
           <div class="buildStep" hidden></div>
           <label class="gain objective" hidden
-            >Objective
-            <select id="objective"></select
+            >Focusing optic
+            <select
+              id="objective"
+              title="Swap the optic and mount. Switching to or from a standard lens refocuses the stage and pinhole within their travel."
+            ></select
           ></label>
           <div id="microStatus" role="status"></div>
           <div id="slideScan" hidden>
@@ -370,6 +373,13 @@
             <button class="link" id="filters">Filters</button>
             <button class="link" data-optic="Slide">XYZ stage</button>
             <button class="link" data-optic="Pinhole">Pinhole</button>
+            <button
+              class="link"
+              id="refocus"
+              title="Move the XYZ stage and pinhole axially to their calculated foci"
+            >
+              Refocus
+            </button>
           </div>
           <button class="link" id="addChannel">Add second channel</button>
           <button class="link" id="resetMicroscope">Reset demo</button>
@@ -546,9 +556,11 @@
         or a flat slide of point targets. Select XYZ stage to change the sample,
         focus and scan width. Click the scan to enlarge it. Slide the pinhole
         clear of the beam or delete it to collect more out-of-focus light.
-        Display gain changes only the preview. The signal is relative to a 5 mW
-        beam focused to a 0.5 µm radius. The model uses a paraxial objective,
-        ideal filter bands and a circular detection aperture.
+        Choose a standard lens or an objective under Focusing optic. Refocus
+        adjusts the stage and pinhole along the beam within their travel.
+        Display gain changes only the preview. The relative signal uses a
+        paraxial model with ideal filter bands and a circular detection
+        aperture.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

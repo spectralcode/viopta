@@ -28,6 +28,7 @@ export const settingLimits = {
   analyzerDeg: [-180, 180],
 } as const;
 export const scanWidths = [200, 100, 50];
+export const sampleRadiusUm = 80;
 export const defaultMirror = "PF10-03-P01";
 export const defaultTable = { width: 600, depth: 450, pitch: 25 } as const;
 export type Table = Readonly<{
@@ -117,6 +118,7 @@ const microscopy = (
 ) => ({ name, type: "Microscopy", mount, offset, description }) as const;
 export type Band = [number, number];
 // The common shoulder is 95 mm from the focus and 45 mm behind the post.
+export const postToFocusMm = 50;
 function objective(
   magnification: number,
   na: number,
@@ -138,7 +140,7 @@ function objective(
     pupilMm: 2 * na * focalLengthMm,
     designNm,
     lengthMm: 95 - workingDistanceMm,
-    frontMm: 50 - workingDistanceMm,
+    frontMm: postToFocusMm - workingDistanceMm,
     stripe,
   };
 }

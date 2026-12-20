@@ -15,6 +15,7 @@ import {
   micrometer,
   ndThicknessMm,
   opticType,
+  postToFocusMm,
   standardAssembly,
   title,
   type Assembly,
@@ -22,6 +23,7 @@ import {
   type Optic,
 } from "./catalog.ts";
 import { broadband, defaults, glassIndex, sweptSource } from "./source.ts";
+import { focusingOptic, traceFree } from "./interference.ts";
 import {
   gratingAngle,
   spectralDefaults,
@@ -158,6 +160,7 @@ function layout(heightMm: number) {
 
 export function confocal(heightMm = defaultHeightMm): Assembly[] {
   const place = layout(heightMm);
+  const objectiveX = 387.5;
   const column = (id: Optic, y: number, rotationRad = 0) => ({
     ...place(id, 312.5, y),
     rotationRad,
@@ -175,8 +178,8 @@ export function confocal(heightMm = defaultHeightMm): Assembly[] {
     },
     column("Excitation", 287.5),
     column("Dichroic", 212.5, -Math.PI / 4),
-    row(defaultObjective, 387.5, Math.PI / 2),
-    row("Slide", 437.5, Math.PI / 2),
+    row(defaultObjective, objectiveX, Math.PI / 2),
+    row("Slide", objectiveX + postToFocusMm, Math.PI / 2),
     row("Emission", 262.5),
     row("Generic", 212.5),
     row("Pinhole", 112.5),
@@ -438,7 +441,14 @@ export function nextPart(
     a.optic === "Source" ? 0 : a.role === "Beam splitter" ? 1 : 2;
   for (const part of freeLayout(plan.sort((a, b) => order(a) - order(b)))) {
     if (part.role === "Reference 2") continue;
-    const index = remaining.findIndex((a) => kind(a) === kind(part));
+    let index = remaining.findIndex((a) => kind(a) === kind(part));
+    if (index < 0 && isObjective(part.optic) && remaining.some(isLens)) {
+      const source = items.find((a) => a.optic === "Source")!;
+      const lens = focusingOptic(
+        traceFree(source, items, "", undefined, true).route,
+      );
+      if (lens) index = remaining.indexOf(lens);
+    }
     if (index < 0) return part;
     remaining.splice(index, 1);
   }

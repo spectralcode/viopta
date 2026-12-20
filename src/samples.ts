@@ -1,4 +1,4 @@
-import { scanWidthUm, type Assembly } from "./catalog.ts";
+import { sampleRadiusUm, scanWidthUm, type Assembly } from "./catalog.ts";
 import type { response } from "./pinhole.ts";
 
 // Nested cell files curve around the apex. Each row gives the mature radius,
@@ -47,12 +47,12 @@ export function rootPlane(
     }
     const bend = 0.08 * (h - 90) + 1.4 * sin(h / 31);
     const d = depthUm - (slide.focusUm ?? 0) + 1.8 * cos(h / 47);
-    if (abs(d) > 80) continue;
+    if (abs(d) > sampleRadiusUm) continue;
     const cap = Math.max(0, 1 - h / 60) ** 2 * 490;
     const tilt = exp(-Math.max(0, h - 40) / 24);
     for (let i = 0; i < size; i++) {
       const x = (i - size / 2) * pitch - (slide.stageYUm ?? 0) - bend;
-      if (abs(x) > 80) continue;
+      if (abs(x) > sampleRadiusUm) continue;
       const warp =
         0.55 * sin(h * 0.16 + x * 0.28) +
         0.18 * cos(h * 0.62 - x * 0.34) +
@@ -237,7 +237,7 @@ export function volumeScan(
   for (let i = -17; i <= 17; i++) {
     const k = abs(i),
       depth = (i * (k + 2)) / 2;
-    if (abs(depth - (slide.focusUm ?? 0)) > 80) continue;
+    if (abs(depth - (slide.focusUm ?? 0)) > sampleRadiusUm) continue;
     const { fraction, dy, dz, radius } = section(depth);
     if (!fraction) continue;
     const stride = k < 2 ? 1 : k < 4 ? 2 : k < 7 ? 4 : 8,

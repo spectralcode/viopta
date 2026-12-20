@@ -16,6 +16,10 @@ import {
   directions,
   defaultTable,
   isOct,
+  objectives,
+  isObjective,
+  optics,
+  focalLength,
   replaceAssembly,
   snap,
   fixedStations,
@@ -35,11 +39,13 @@ import {
   trace,
   traceBranches,
   traceFree,
+  focusingOptic,
   incident,
   type Fields,
   type Beam,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
+import { focusingChoices } from "./parts";
 import {
   collectedPower,
   createDetector,
@@ -333,6 +339,29 @@ function reading(
   if (fraction === undefined) row.style.removeProperty("--level");
   else row.style.setProperty("--level", Math.min(100, 100 * fraction) + "%");
 }
+export let sampleBeam: Beam | undefined;
+function showFocusingOptic() {
+  const lens = sampleBeam && focusingOptic(sampleBeam.route);
+  const field = selectField("objective");
+  field.parentElement!.hidden = !lens;
+  button("refocus").hidden = !lens || sampleBeam?.stop !== "Fluorescent sample";
+  if (!lens) return;
+  field.replaceChildren();
+  for (const a of focusingChoices(lens)) {
+    const id = a.optic;
+    const label = isObjective(id)
+      ? `${objectives[id].magnification}× · NA ${objectives[id].na}`
+      : `${optics[id].name.replace(" lens", "")} · ${focalLength(a)} mm`;
+    const option = new Option(label, id);
+    option.title =
+      id === "Generic"
+        ? "Ideal thin lens"
+        : `Ref. ${id} · ${optics[id].description}`;
+    field.add(option);
+  }
+  field.value = lens.optic!;
+}
+
 function simulate() {
   dirty = false;
   dispose(beams);
@@ -352,6 +381,7 @@ function simulate() {
     byId("stagePosition").textContent =
       Number((stageMm * 1000).toFixed(5)) + " µm";
   if (!fixedStations(items)) {
+    sampleBeam = undefined;
     let results = [microscope()];
     let best = -1;
     const sample = items.find((a) => a.optic === "Slide");
@@ -420,6 +450,7 @@ function simulate() {
         Math.max(0, ...emissions.map((p) => p.route.length));
       if (score > best) {
         results = scans;
+        sampleBeam = beam;
         best = score;
       }
     }
@@ -460,6 +491,7 @@ function simulate() {
       }
     });
     if (!byId("microscope").hidden) {
+      showFocusingOptic();
       byId("slideScan").hidden = !sample || !sensors.length;
       const multiple = sensors.length > 1;
       const images = byId("enlargeScan");

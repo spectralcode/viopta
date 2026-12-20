@@ -13,6 +13,7 @@ import { transmission, type Aperture } from "./pinhole.ts";
 import {
   table,
   clamp,
+  round,
   carriage,
   receiverFor,
   centeredMirror,
@@ -37,6 +38,9 @@ import {
   isObjective,
   type Objective,
   pinholeUm,
+  xyzStage,
+  sampleRadiusUm,
+  settingLimits,
   mirrorOffsetMm,
   isOct,
   fixedStations,
@@ -183,7 +187,9 @@ export function beamPath(start: V, source: Assembly) {
     port: undefined as DetectorPort | undefined,
     splitterLength: 0,
     leaf: false,
-    pinhole: undefined as Aperture | undefined,
+    pinhole: undefined as
+      | (Aperture & { part: Assembly; axialUm?: number; magnification: number })
+      | undefined,
     right,
     up,
     aperture,
@@ -813,14 +819,22 @@ function flight(
         beam &&
         source.collectionNa &&
         hit.optic === "Pinhole" &&
-        beam.lensCount &&
+        route &&
+        tubeLens(route) &&
         !beam.pinhole
       ) {
         // Keep tracing the collection path to the detector. Each emitting
         // point sees a different portion of this stop, including off-axis light.
-        const m = source.collectionNa / Math.sqrt(beam.wave.slopeSquared);
+        const m = imageScale(source.collectionNa, beam);
         const shift = point.sub(p).multiplyScalar(1000 / m);
+        const axialUm = round(
+          (hit.axialUm ?? 0) + 1000 * beam.wave.focus * normal.dot(d),
+        );
+        const [min, max] = settingLimits.axialUm;
         const hole = (beam.pinhole = {
+          part: hit,
+          magnification: m,
+          axialUm: axialUm >= min && axialUm <= max ? axialUm : undefined,
           na: source.collectionNa,
           radius: ((radius * 1000) / m) * Math.sqrt(Math.abs(normal.dot(d))),
           y: shift.dot(axis.clone().cross(d)),
@@ -991,17 +1005,61 @@ export function traceBranches(source: Assembly, items: Assembly[]) {
   return beams;
 }
 
-// Represent the collected fluorescence by a Gaussian with the objective's acceptance angle.
+// In air, the ratio of object and image cone slopes gives the transverse scale.
+const imageScale = (na: number, beam: Path) =>
+  na / Math.sqrt(beam.wave.slopeSquared);
+
+// The sample lens appears again on the return path, before the dichroic.
+export function tubeLens(route: Assembly[]) {
+  const splitter = route.findIndex((a) => a.optic === "Dichroic");
+  if (splitter >= 0) return route.find((a, i) => i > splitter && isLens(a));
+}
+
+// The last lens on the sample arm also collects the fluorescence.
+export function focusingOptic(route: Assembly[]) {
+  const splitter = route.findIndex((a) => a.optic === "Dichroic");
+  if (splitter < 0) return;
+  for (let i = route.length - 1; i > splitter; i--) {
+    const a = route[i];
+    if (isObjective(a.optic)) return a;
+    if (isLens(a)) return focalLength(a) > 0 ? a : undefined;
+  }
+}
+
+// NA in air is sin of the marginal ray angle. For glass, both surfaces
+// must clear the mount, so trace the limiting ray at the emission wavelength.
+function collectionNa(lens: Assembly, start: V, nm: number) {
+  if (isObjective(lens.optic)) return objectives[lens.optic].na;
+  const towardLens = center(lens).sub(start);
+  const distance = towardLens.length();
+  const radius = lensMount.clearRadiusMm;
+  if (!lensData(lens)) return radius / Math.hypot(radius, distance);
+  const index = glassIndex(nm);
+  let low = 0,
+    high = Math.PI / 2;
+  const side = axis.clone().cross(towardLens).normalize();
+  towardLens.normalize();
+  for (let i = 0; i < 18; i++) {
+    const angle = (low + high) / 2;
+    const ray = towardLens
+      .clone()
+      .addScaledVector(side, Math.tan(angle))
+      .normalize();
+    if (throughLens(start.clone(), ray, lens, index)) low = angle;
+    else high = angle;
+  }
+  return Math.sin(low);
+}
+
 export function fluorescence(
   beam: Beam,
   items: Assembly[],
   chlorophyll = false,
 ) {
-  const lens = beam.route.find((a) => isObjective(a.optic));
+  const lens = focusingOptic(beam.route);
   const slide = beam.route.at(-1);
   if (
     !lens ||
-    !isObjective(lens.optic) ||
     !slide ||
     beam.stop !== "Fluorescent sample" ||
     !output(beam.light) ||
@@ -1010,8 +1068,6 @@ export function fluorescence(
     !beam.transverse.power
   )
     return;
-  const { na } = objectives[lens.optic];
-  const direction = facing(lens).negate();
   const labelNm = slide.labelNm ?? defaultLabel;
   const wavelengthNm = chlorophyll ? chlorophyllNm : labels[labelNm].emissionNm;
   const nm = beam.light.wavelengthNm;
@@ -1023,29 +1079,36 @@ export function fluorescence(
     ? peak(450, 45) + 0.8 * peak(660, 25)
     : peak(labelNm, 14);
   if (efficiency < 0.001) return;
-  // The scan follows the illuminated spot. Reference a volume to the beam
-  // waist and a flat calibration slide to the actual intersection.
+  // Keep the integration window and return beam inside the sample, even
+  // when the waist is in air. The calibration slide emits in one plane.
   const end = beam.path.at(-1)!;
-  const incoming = end.clone().sub(beam.path.at(-2)!).normalize();
-  const focusMm = slide.specimen === "points" ? 0 : beam.wave.focus;
+  const incoming = beam.exit;
+  const direction = incoming.clone().negate();
+  const extent = slide.specimen === "points" ? 0 : sampleRadiusUm / 1000;
+  const focusMm = clamp(beam.wave.focus, -extent, extent);
   const start = end.clone().addScaledVector(incoming, focusMm);
+  const na = collectionNa(lens, start, wavelengthNm);
+  if (!na) return;
   const { point, normal } = opticPlane(slide, incoming);
   const offset = point.sub(start).multiplyScalar(1000);
   // The field already accounts for power lost at the pupil. Limit the
-  // Gaussian scan model to the cone the objective can actually deliver.
+  // Gaussian scan model to the cone the focusing optic can deliver.
   const overfilled = beam.wave.slopeSquared > na ** 2;
   const excitationRadius = overfilled
     ? (z: number) =>
         Math.hypot((nm * 1e-6) / (Math.PI * na), na * (z - beam.wave.focus))
     : beam.wave.radiusAt;
-  // Paraxial collection scales with solid angle, relative to the 20× setup.
+  // Isotropic emission into the accepted solid angle, relative to the 20× setup.
+  // The target responds to peak irradiance. A volume slice integrates over
+  // the illuminated area, canceling the inverse square of the spot radius.
+  const cone = (na: number) => 1 - Math.sqrt(1 - na * na);
   const powerMw =
     output(beam.light) *
     beam.weight *
     efficiency *
     beam.transverse.power *
-    (na / objectives[defaultObjective].na) ** 2 *
-    (0.0005 / excitationRadius(focusMm)) ** 2;
+    (cone(na) / cone(objectives[defaultObjective].na)) *
+    (slide.specimen === "points" ? (0.0005 / excitationRadius(0)) ** 2 : 1);
   if (!powerMw) return;
   const emitter: Emitter = {
     ...slide,
@@ -1058,15 +1121,20 @@ export function fluorescence(
       ...defaults,
       powerMw,
       wavelengthNm,
+      elevationDeg: (Math.asin(direction.z) * 180) / Math.PI,
       diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * na),
     },
   };
+  const emission = traceFree(
+    emitter,
+    items.filter((a) => a !== slide),
+  );
   return {
-    ...traceFree(
-      emitter,
-      items.filter((a) => a !== slide),
-    ),
+    ...emission,
+    na,
+    magnification: emission.pinhole?.magnification ?? imageScale(na, emission),
     focusMm,
+    focusShiftUm: focusShift(beam, slide),
     excitationRadius,
     overfilled,
     chlorophyll,
@@ -1083,6 +1151,37 @@ export function emissions(beam: Beam, items: Assembly[]) {
   return [fluorescence(beam, items), fluorescence(beam, items, true)].filter(
     (emission) => emission !== undefined,
   );
+}
+
+function focusShift(beam: Beam, slide: Assembly) {
+  return 1000 * beam.wave.focus * beam.exit.dot(facing(slide));
+}
+
+// Move only the two axial controls, and only within their actual travel.
+export function refocus({ source, branch }: Beam, items: Assembly[]) {
+  const trace = (parts: Assembly[]) =>
+    traceFree(source, parts, branch, undefined, true);
+  const beam = trace(items);
+  const slide = beam.route.at(-1);
+  if (
+    !slide ||
+    beam.stop !== "Fluorescent sample" ||
+    !focusingOptic(beam.route)
+  )
+    return items;
+  const focusUm = Number(
+    ((slide.focusUm ?? 0) + focusShift(beam, slide)).toFixed(2),
+  );
+  if (Math.abs(focusUm) > xyzStage.limitUm) return items;
+  const next = items.map((a) => (a === slide ? { ...a, focusUm } : a));
+  // The target slide emits at the slide itself, so retrace after moving it.
+  for (const path of emissions(trace(next), next)) {
+    if (path.pinhole?.axialUm === undefined) continue;
+    const { part, axialUm } = path.pinhole;
+    const index = next.indexOf(part);
+    if (index >= 0) next[index] = { ...part, axialUm };
+  }
+  return next;
 }
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.

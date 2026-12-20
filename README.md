@@ -48,7 +48,7 @@ Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 m
 | **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add a 50 mm biconvex lens before the cube and use unequal arm lengths. |
 | **OCT signal** | Use two 50/50 cubes, a swept source, a sample and the reference mirror pair. Choose **Detector +** and **Detector −** for separate heads or steer both outputs onto one **Balanced detector**. |
 | **Line-field OCT** | Follow the 20 suggested placements to build a line illuminator, interferometer and imaging spectrometer. Search **Add** for “spectral” to find the individual optics. |
-| **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, objective and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
+| **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, focusing optic and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
 | **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
 
@@ -95,7 +95,11 @@ Open **Confocal microscope** in the header or under **Examples** on a phone. **R
 
 The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a 20× objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode.
 
-Use **Objective** above the scan to switch lenses without moving the sample. With multiple objectives on the table, select one and choose **Replace objective**. The objective models assume a 200 mm tube lens. The example uses a 100 mm tube lens, so the system magnification is half the rating. **Scan width** sets the field of view independently.
+Use **Focusing optic** above the scan to switch between microscope objectives and standard lenses. The three objectives share a focus and assume a 200 mm tube lens. The example uses a 100 mm tube lens, so the system magnification is half the rating. **Scan width** sets the field of view independently.
+
+Try **Generic · 50 mm** for a 2× system. Its wider excitation spot blurs fine detail. Choose **XYZ stage → Point targets** and increase **Display gain** to compare the spots. You can also place a positive lens from **Add** and move the sample to its focus.
+
+Switching to or from a standard lens changes the mount and refocuses the stage and pinhole within their travel. **Undo** restores all three together. A glass lens can focus the 488 nm illumination and 520 nm fluorescence at different distances. After changing wavelength or moving a lens, choose **Refocus** to adjust the axial positions again. Manual adjustments stay in place until you refocus or swap lenses. If the focus lies beyond the adjustment range, move the assembly closer to the required position first.
 
 | Objective | Compatibility reference | Numerical aperture | Working distance | System magnification |
 | --- | --- | --- | --- | --- |
@@ -131,7 +135,9 @@ The default root tip has chlorophyll switched off. The optional greened root add
 
 Each emitting point contributes its Gaussian excitation intensity times the fraction of fluorescence that passes the aperture. The model integrates scalar diffraction from a uniform circular pupil and approximates the return by a geometric cone far from focus. With the pinhole out of the beam, excitation still defines the scanned spot. The other optics and finite photodiode still limit collection. The model traces those losses separately and neglects diffraction downstream of the pinhole.
 
-The target slide uses a single plane of points. For the synthetic root and beads, the scan combines up to 35 depths per wavelength, approximating each layer's response by a Gaussian with the calculated weight, position and width. Signal is relative to a 5 mW beam with a 0.5 µm reference radius and a 5 µm reference thickness for both volumes. The paraxial model limits the excitation cone to the objective's numerical aperture and scales collection with its square. The cones meet the physical objective face. Internal lens elements, aberrations, fluorescence yield, stray light, detector noise and scan dynamics are omitted. Brightness and texture are illustrative.
+The point targets respond to peak excitation irradiance. For the synthetic root and beads, the scan integrates the illuminated area across up to 35 depths per wavelength. Each layer uses a Gaussian approximation with the calculated weight, position and width. Signal is relative to a 5 mW beam, a 0.5 µm reference radius for points and a 5 µm reference thickness for volumes.
+
+Collection scales with the accepted solid angle in air. The model uses the rated NA of an objective or estimates a standard lens's acceptance from its clear aperture. It traces the return at the emission wavelength and uses the object and image cone angles to calculate the paraxial magnification and pinhole scale. Glass singlets include thickness, surface curvature and dispersion. The scan omits aberrations, polarization effects, internal objective elements, fluorescence yield, stray light, detector noise and scan dynamics. Brightness and texture are illustrative.
 
 The XYZ stage (Ref. MAX311D/M) has a custom upright slide adapter for this horizontal layout. Its shape, screw motion and hardware clearances are approximate. Placement reserves the stage and adjuster envelope. The position refers to the moving deck center at mid-travel.
 
