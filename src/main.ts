@@ -21,6 +21,7 @@ import {
   defaultFocalLengthMm,
   opticType,
   isMicroscopy,
+  isLens,
   labels,
   specimens,
   scanWidthUm,
@@ -995,15 +996,12 @@ function filterControls(a: Assembly) {
       : a.optic === "Channel"
         ? ["Transmit up to", "Reflect from"]
         : ["Lower edge", "Upper edge"];
-  panel
-    .querySelector(".prescription")!
-    .insertAdjacentHTML(
-      "afterend",
-      fields
-        .map((name, i) => control("edge" + i, name, limits[i], "nm"))
-        .join("") +
-        '<button class="link" id="filterSet">Source and filters</button>',
-    );
+  afterPrescription(
+    fields
+      .map((name, i) => control("edge" + i, name, limits[i], "nm"))
+      .join("") +
+      '<button class="link" id="filterSet">Source and filters</button>',
+  );
   button("filterSet").onclick = filterMenu;
   input("edge0").onchange = input("edge1").onchange = () => {
     const bandNm = [input("edge0").valueAsNumber, input("edge1").valueAsNumber];
@@ -1042,23 +1040,8 @@ const xyzAxes = ["focusUm", "stageYUm", "stageZUm"] as const;
 function xyzControls(a: Assembly) {
   const kind = a.specimen ?? "root";
   const span = kind === "points" ? 12 : 80;
-  const controls = xyzAxes
-    .map((key) => {
-      const { label, limit } = knobs[key];
-      const value = a[key] ?? 0;
-      const center = clamp(value, -limit + span, limit - span);
-      return slider(
-        key,
-        label,
-        value,
-        round(center - span),
-        round(center + span),
-        "µm",
-      );
-    })
-    .join("");
-  panel.querySelector(".prescription")!.insertAdjacentHTML(
-    "afterend",
+  const controls = knobSliders(a, xyzAxes, span);
+  afterPrescription(
     `<div class="control"><label for="specimen">Sample</label>
       <select id="specimen">${Object.entries(specimens)
         .map(([id, name]) => `<option value="${id}">${name}</option>`)
@@ -1130,6 +1113,161 @@ function stageControls(a: Assembly) {
   });
   button("centerStage").onclick = () => edit(setStage(a, 0));
 }
+function knobSliders(a: Assembly, keys: readonly Knob[], spanUm?: number) {
+  return keys
+    .map((key) => {
+      const { label, limit } = knobs[key];
+      const value = a[key] ?? 0;
+      const span = spanUm ?? limit;
+      const center = clamp(value, -limit + span, limit - span);
+      return slider(
+        key,
+        label,
+        value,
+        round(center - span),
+        round(center + span),
+        "µm",
+      );
+    })
+    .join("");
+}
+function afterPrescription(html: string) {
+  panel.querySelector(".prescription")!.insertAdjacentHTML("afterend", html);
+}
+function pinholeControls(a: Assembly) {
+  const axes = ["offsetUm", "verticalUm"] as const;
+  afterPrescription(`
+    ${slider("pinholeUm", "Pinhole diameter", pinholeUm(a), ...settingLimits.pinholeUm, "µm")}
+    ${knobSliders(a, axes)}${knobTip}
+    ${slider("axialUm", "Axial offset", a.axialUm ?? 0, ...settingLimits.axialUm, "µm")}
+    <button class="link" id="centerPinhole">Zero offsets</button><small>Move the assembly clear of the beam or delete it to see open detection.</small>`);
+  for (const key of ["pinholeUm", ...axes, "axialUm"])
+    bindSlider(
+      key,
+      (value) => ({ ...a, [key]: value }),
+      isKnob(key) ? "0.01" : "0.1",
+    );
+  button("centerPinhole").onclick = () =>
+    edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });
+}
+function opticControls(a: Assembly) {
+  const generic = a.optic === "Generic";
+  const plano = lensData(a)?.plano;
+  const lens = isLens(a);
+  let info = description(a);
+  if (generic)
+    info =
+      control("focalLengthMm", "Focal length", focalLength(a)) +
+      "Ideal thin lens · Negative values diverge.";
+  else if (lens)
+    info = `N-BK7 · ${info}<br>${plano ? "Thorlabs catalog dimensions" : "Profile from Thorlabs Zemax data"}`;
+  addControls(`<div class="prescription">${info}</div>
+    <button class="link" id="aimLens">${lens ? "Align lens to beam" : "Align to beam"}</button>
+    ${plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
+  if (a.optic === "Slide") xyzControls(a);
+  if (a.optic === "Pinhole") pinholeControls(a);
+  if (band(a)) filterControls(a);
+  if (isObjective(a.optic)) {
+    const { focalLengthMm, pupilMm, designNm } = objectives[a.optic];
+    panel
+      .querySelector(".prescription")!
+      .insertAdjacentHTML(
+        "beforeend",
+        `<p>${focalLengthMm} mm focal length · Ø${round(pupilMm)} mm pupil<br>Design range ${designNm.join("–")} nm</p><button class="link" id="replaceObjective">Replace objective · ${a.optic}</button>`,
+      );
+    button("replaceObjective").onclick = () => replacements("optic");
+  }
+
+  if (generic) {
+    const field = input("focalLengthMm");
+    field.onchange = () => {
+      if (validFocal(field)) edit({ ...a, focalLengthMm: field.valueAsNumber });
+      else field.value = String(focalLength(a));
+    };
+  }
+  if (plano) button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
+
+  button("aimLens").onclick = () => {
+    const next = lensAlignment(others())(a);
+    if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)
+      notice("No change. Place the optic center on a beam to align it.");
+    else edit(next);
+  };
+}
+function screenControls(a: Assembly) {
+  const active = a.analyzerDeg !== undefined;
+  addControls(
+    `<div class="control"><label><input id="analyzer" type="checkbox" ${active ? "checked" : ""}> Linear analyzer</label>${numberField("analyzerDeg", "Analyzer angle", a.analyzerDeg ?? 0, "°")}</div>`,
+  );
+  const field = input("analyzerDeg");
+  field.disabled = !active;
+  input("analyzer").onchange = () =>
+    edit({ ...a, analyzerDeg: active ? undefined : 0 });
+  field.onchange = () =>
+    edit({
+      ...a,
+      analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
+    });
+}
+function mirrorControls(a: Assembly) {
+  for (const key of ["pitchRad", "yawRad"] as const) {
+    const { label, limit } = knobs[key];
+    const mrad = limit * 1000;
+    byId("knobs").insertAdjacentHTML(
+      "beforeend",
+      `<div><button aria-label="Drag ${label.toLowerCase()} knob" data-knob="${key}" title="Drag or click to show circular arrows" class="dial" id="dial-${key}" type="button"></button><label>${label}<br><input type="number" id="${key}" min="-${mrad}" max="${mrad}" step=".001" value="${((a[key] ?? 0) * 1000).toFixed(3)}"> mrad</label></div>`,
+    );
+    const dial = button("dial-" + key);
+    dial.style.transform = "rotate(" + -knobAngle(key, a[key] ?? 0) + "rad)";
+    dial.onpointerdown = (e) => {
+      if (e.button !== 0 || cancelDrag) return;
+      view.showKnob(key);
+      knobDrag(e, a, key);
+    };
+    input(key).onchange = () =>
+      edit({ ...a, [key]: clamp(+input(key).value, -mrad, mrad) / 1000 });
+  }
+  button("level").onclick = () => edit({ ...a, pitchRad: 0, yawRad: 0 });
+}
+function postControls(a: Assembly) {
+  const rotation = input("rotation"),
+    range = input("rotationRange");
+  const turn = (angle: number) => ({
+    ...a,
+    rotationRad: (clamp(Number(angle.toFixed(2)), -180, 180) * Math.PI) / 180,
+  });
+  bindSlider("height", (heightMm) => ({ ...a, heightMm }));
+  bindSlider("rotation", turn, "0.01");
+
+  range.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    const box = range.getBoundingClientRect();
+    const scale = 360 / (box.width - 16);
+    let x = e.clientX,
+      angle = +rotation.value;
+    const thumb = box.left + 8 + (angle + 180) / scale;
+    if (!e.shiftKey && Math.abs(x - thumb) > 8) return;
+    e.preventDefault();
+    drag(e, a, (p) => {
+      angle = clamp(
+        angle + (p.clientX - x) * scale * sensitivity(p),
+        -180,
+        180,
+      );
+      x = p.clientX;
+      return turn(angle);
+    });
+  };
+  for (const step of [45, -45]) {
+    const b = document.createElement("button");
+    b.className = "mount-turn";
+    b.title =
+      step > 0 ? "Turn mount 45° counterclockwise" : "Turn mount 45° clockwise";
+    b.innerHTML = icon("rotate") + "45°";
+    b.onclick = () => edit(rotate(a, (step * Math.PI) / 180, true));
+    rotation.parentElement!.before(b);
+  }
+}
 function inspect() {
   const a = current();
   if (!a) {
@@ -1175,47 +1313,7 @@ function inspect() {
   button("turnBack").onclick = () => rotateAssembly(-1);
   if (offGrid) button("gridTurn").onclick = () => edit(aligned);
   if (a.stageMm !== undefined) stageControls(a);
-  if (a.post) {
-    const rotation = input("rotation"),
-      range = input("rotationRange");
-    const turn = (angle: number) => ({
-      ...a,
-      rotationRad: (clamp(Number(angle.toFixed(2)), -180, 180) * Math.PI) / 180,
-    });
-    bindSlider("height", (heightMm) => ({ ...a, heightMm }));
-    bindSlider("rotation", turn, "0.01");
-
-    range.onpointerdown = (e) => {
-      if (e.button !== 0) return;
-      const box = range.getBoundingClientRect();
-      const scale = 360 / (box.width - 16);
-      let x = e.clientX,
-        angle = +rotation.value;
-      const thumb = box.left + 8 + (angle + 180) / scale;
-      if (!e.shiftKey && Math.abs(x - thumb) > 8) return;
-      e.preventDefault();
-      drag(e, a, (p) => {
-        angle = clamp(
-          angle + (p.clientX - x) * scale * sensitivity(p),
-          -180,
-          180,
-        );
-        x = p.clientX;
-        return turn(angle);
-      });
-    };
-    for (const step of [45, -45]) {
-      const b = document.createElement("button");
-      b.className = "mount-turn";
-      b.title =
-        step > 0
-          ? "Turn mount 45° counterclockwise"
-          : "Turn mount 45° clockwise";
-      b.innerHTML = icon("rotate") + "45°";
-      b.onclick = () => edit(rotate(a, (step * Math.PI) / 180, true));
-      rotation.parentElement!.before(b);
-    }
-  }
+  if (a.post) postControls(a);
   button("list").onclick = () => {
     menu("On the table");
     for (const [i, b] of project.assemblies.entries())
@@ -1239,133 +1337,10 @@ function inspect() {
     button("attach").onclick = () => catalog(true);
   }
   if (a.optic === "Source") sourceControls(a);
-  if (isMicroscopy(a)) {
-    const controls =
-      a.optic === "Pinhole"
-        ? slider(
-            "pinholeUm",
-            "Pinhole diameter",
-            pinholeUm(a),
-            ...settingLimits.pinholeUm,
-            "µm",
-          ) +
-          (["offsetUm", "verticalUm"] as const)
-            .map((key) => {
-              const { label, limit } = knobs[key];
-              return slider(key, label, a[key] ?? 0, -limit, limit, "µm");
-            })
-            .join("") +
-          knobTip +
-          slider(
-            "axialUm",
-            "Axial offset",
-            a.axialUm ?? 0,
-            ...settingLimits.axialUm,
-            "µm",
-          ) +
-          '<button class="link" id="centerPinhole">Zero offsets</button><small>Move the assembly clear of the beam or delete it to see open detection.</small>'
-        : "";
-    addControls(
-      '<div class="prescription">' +
-        description(a) +
-        "</div>" +
-        controls +
-        '<button class="link" id="aimLens">Align to beam</button>',
-    );
-    if (a.optic === "Slide") xyzControls(a);
-    if (isObjective(a.optic)) {
-      const { focalLengthMm, pupilMm, designNm } = objectives[a.optic];
-      panel
-        .querySelector(".prescription")!
-        .insertAdjacentHTML(
-          "beforeend",
-          `<p>${focalLengthMm} mm focal length · Ø${round(pupilMm)} mm pupil<br>Design range ${designNm.join("–")} nm</p><button class="link" id="replaceObjective">Replace objective · ${a.optic}</button>`,
-        );
-      button("replaceObjective").onclick = () => replacements("optic");
-    }
-    if (band(a)) filterControls(a);
-    if (a.optic === "Pinhole") {
-      button("centerPinhole").onclick = () =>
-        edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });
-      for (const key of ["pinholeUm", "offsetUm", "verticalUm", "axialUm"])
-        bindSlider(
-          key,
-          (value) => ({ ...a, [key]: value }),
-          isKnob(key) ? "0.01" : "0.1",
-        );
-    }
-  }
-  if (a.role === "Sample") sampleControls(a);
-  if (a.role === "Screen") {
-    addControls(
-      `<div class="control"><label><input id="analyzer" type="checkbox" ${a.analyzerDeg !== undefined ? "checked" : ""}> Linear analyzer</label>${numberField("analyzerDeg", "Analyzer angle", a.analyzerDeg ?? 0, "°")}</div>`,
-    );
-    input("analyzerDeg").disabled = a.analyzerDeg === undefined;
-    input("analyzer").onchange = () =>
-      edit({ ...a, analyzerDeg: input("analyzer").checked ? 0 : undefined });
-    input("analyzerDeg").onchange = () =>
-      edit({
-        ...a,
-        analyzerDeg: clamp(
-          +input("analyzerDeg").value,
-          ...settingLimits.analyzerDeg,
-        ),
-      });
-  }
-  if (a.optic && optics[a.optic].type === "Lens") {
-    const generic = a.optic === "Generic";
-    const plano = lensData(a)?.plano;
-    const info = generic
-      ? control("focalLengthMm", "Focal length", focalLength(a)) +
-        "Ideal thin lens · Negative values diverge."
-      : "N-BK7 · " +
-        optics[a.optic].description +
-        "<br>" +
-        (plano
-          ? "Thorlabs catalog dimensions"
-          : "Profile from Thorlabs Zemax data");
-    addControls(
-      `<div class="prescription">${info}</div><button class="link" id="aimLens">Align lens to beam</button>${plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`,
-    );
-    if (generic) {
-      const field = input("focalLengthMm");
-      field.onchange = () => {
-        if (validFocal(field))
-          edit({ ...a, focalLengthMm: field.valueAsNumber });
-        else field.value = String(focalLength(a));
-      };
-    }
-    if (plano)
-      button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
-  }
-  if (button("aimLens")) {
-    button("aimLens").onclick = () => {
-      const next = lensAlignment(others())(a);
-      if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)
-        notice("No change. Place the optic center on a beam to align it.");
-      else edit(next);
-    };
-  }
-  if (mirror) {
-    for (const key of ["pitchRad", "yawRad"] as const) {
-      const { label, limit } = knobs[key];
-      const mrad = limit * 1000;
-      byId("knobs").insertAdjacentHTML(
-        "beforeend",
-        `<div><button aria-label="Drag ${label.toLowerCase()} knob" data-knob="${key}" title="Drag or click to show circular arrows" class="dial" id="dial-${key}" type="button"></button><label>${label}<br><input type="number" id="${key}" min="-${mrad}" max="${mrad}" step=".001" value="${((a[key] ?? 0) * 1000).toFixed(3)}"> mrad</label></div>`,
-      );
-      const dial = button("dial-" + key);
-      dial.style.transform = "rotate(" + -knobAngle(key, a[key] ?? 0) + "rad)";
-      dial.onpointerdown = (e) => {
-        if (e.button !== 0 || cancelDrag) return;
-        view.showKnob(key);
-        knobDrag(e, a, key);
-      };
-      input(key).onchange = () =>
-        edit({ ...a, [key]: clamp(+input(key).value, -mrad, mrad) / 1000 });
-    }
-    button("level").onclick = () => edit({ ...a, pitchRad: 0, yawRad: 0 });
-  }
+  else if (isMicroscopy(a) || isLens(a)) opticControls(a);
+  else if (mirror) mirrorControls(a);
+  else if (a.role === "Sample") sampleControls(a);
+  else if (a.role === "Screen") screenControls(a);
   panel.querySelectorAll<HTMLButtonElement>("[data-knob]").forEach((b) => {
     b.onclick = () => view.showKnob(b.dataset.knob as Knob);
   });
