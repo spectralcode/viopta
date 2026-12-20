@@ -5,6 +5,7 @@ import {
   oct,
   overlaps,
   replaceAssembly,
+  rotate,
   snap,
   travel,
   turnAssembly,
@@ -72,6 +73,9 @@ test("one PT1 drives both mirror posts and changes the reference length twice as
   }
   const turned = replaceAssembly(rig, 3, turnAssembly(rig[3], 1));
   near(turned[4].rotationRad, -Math.PI / 4);
+  const post = replaceAssembly(turned, 4, rotate(turned[4], 0.1, true));
+  near(post[4].rotationRad, -Math.PI / 4 + 0.1);
+  assert.deepEqual(post[3], turned[3]);
   for (const { root } of models) dispose(root);
 });
 

@@ -8,6 +8,8 @@ import {
   michelson,
   optics,
   overlaps,
+  rotate,
+  gridCorrection,
   snap,
   standardAssembly,
   travel,
@@ -113,6 +115,29 @@ test("turning the base carries the mount, bolt spacing and collision footprint",
   assert.equal(overlaps(a, [neighbor]), false);
   assert.equal(overlaps(b, [neighbor]), true);
   assert.equal(turnAssembly(b, -1).rotationRad, a.rotationRad);
+});
+test("turning a post leaves the holder, base and mounting hardware fixed", () => {
+  const a = turnAssembly(standardAssembly("BA1/M", "PF10-03-P01", 105), 1);
+  const b = rotate(a, Math.PI / 6, true);
+  const { root, update } = makeAssembly(a, false);
+  update(b);
+  for (const name of ["post", "mount", "optic"])
+    assert.equal(root.getObjectByName(name).rotation.z, b.rotationRad);
+  for (const name of ["postHolder", "base", "screws", "washers"])
+    assert.equal(root.getObjectByName(name).rotation.z, a.baseRotationRad);
+  assert.ok(Math.abs(b.rotationRad - (2 * Math.PI) / 3) < 1e-10);
+  dispose(root);
+});
+test("angled bases check their own edges and can realign both screws", () => {
+  const a = rotate(standardAssembly("BA1/M"), Math.PI / 4);
+  const b = { ...a, xMm: a.xMm + 50 };
+  assert.ok(footprint(a).width > 50);
+  assert.equal(overlaps(a, [b]), false);
+  assert.equal(overlaps(a, [{ ...b, yMm: a.yMm + 25 }]), true);
+  assert.equal(snap(a, 0, 0).yMm, 37.5);
+  assert.equal(gridCorrection(a), Math.PI / 4);
+  assert.equal(gridCorrection(rotate(a, gridCorrection(a))), 0);
+  assert.equal(gridCorrection({ ...a, base: "direct" }), 0);
 });
 function picture(result, size = 128, span) {
   const image = new Uint8ClampedArray(size * size * 4);

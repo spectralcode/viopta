@@ -2,7 +2,9 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
 import {
+  baseHeight,
   carriage,
+  degrees,
   isOct,
   replaceAssembly,
   footprint,
@@ -515,6 +517,10 @@ let width = 1,
 let pending = 0;
 const guide = byId("guide"),
   grip = byId("grip");
+const rotationGuide = byId("rotationGuide");
+const arcs = rotationGuide.querySelectorAll("#arcs path");
+const pivot = new T.Vector3();
+let rotationTarget: "assembly" | "post" | "" = "";
 const axes = document.querySelector(".compass svg")!;
 const vector = new T.Vector3();
 const ray = new T.Raycaster();
@@ -605,6 +611,8 @@ new ResizeObserver(resize).observe(canvas);
 
 export function sync(list: Assembly[], index: number) {
   dirty = true;
+  if (index !== selected || list[index]?.role !== items[selected]?.role)
+    rotationTarget = "";
   items = [...list];
   for (const { root } of models) {
     scene.remove(root);
@@ -612,14 +620,22 @@ export function sync(list: Assembly[], index: number) {
   }
   models = list.map((a) => makeAssembly(a, real));
   for (const { root } of models) scene.add(root);
-  select(index);
+  select(index, rotationTarget);
 }
-export function select(index: number) {
+export function select(
+  index: number,
+  target: typeof rotationTarget = "assembly",
+) {
   selected = index;
+  rotationTarget =
+    target === "post" && !items[index]?.post ? "assembly" : target;
   if (items[index]?.optic === "Source") dirty = true;
   outline.visible = index >= 0;
   if (index >= 0) {
-    const { width: w, depth: d } = footprint(items[index]);
+    const { width: w, depth: d } = footprint(
+      items[index],
+      items[index].baseRotationRad,
+    );
     const s = new T.Shape();
     const x = w / 2,
       y = d / 2;
@@ -666,8 +682,67 @@ function project(p: T.Vector3) {
   const q = p.clone().project(camera);
   return { x: ((1 + q.x) * width) / 2, y: ((1 - q.y) * height) / 2 };
 }
+function rotationArrows(a: Assembly) {
+  rotationGuide.style.display = "none";
+  if (!a || !rotationTarget || canvas.classList.contains("placing")) return;
+  const post = rotationTarget === "post";
+  pivot.set(a.xMm, a.yMm, 0);
+  if (post) {
+    const { x, y } = carriage(a);
+    pivot.x += x;
+    pivot.y += y;
+    pivot.z = (baseHeight(a) + a.postHolder + a.heightMm - offset(a)) / 2;
+  }
+  // Keep the gaps in front of and behind the post as the camera orbits.
+  const right = vector.setFromMatrixColumn(camera.matrixWorld, 0);
+  const azimuth = Math.atan2(right.y, right.x);
+  const center = project(pivot);
+  const scale = project(right.add(pivot)).x - center.x;
+  if (scale <= 0 || Math.abs(camera.getWorldDirection(vector).z) < 0.06) return;
+  const radius = Math.max(
+    34 / scale,
+    post ? 24 : a.stageMm !== undefined ? 82 : a.base === "direct" ? 29 : 47,
+  );
+  arcs.forEach((arc, side) => {
+    let path = "";
+    for (let i = -16; i <= 16; i++) {
+      const angle = azimuth + (side ? i / 21 : Math.PI - i / 21);
+      const p = project(
+        vector
+          .set(Math.cos(angle), Math.sin(angle), 0)
+          .multiplyScalar(radius)
+          .add(pivot),
+      );
+      path += (path ? "L" : "M") + p.x + " " + p.y;
+    }
+    arc.setAttribute("d", path);
+  });
+  const angle = post ? a.rotationRad : (a.baseRotationRad ?? 0);
+  byId("rotationValue").textContent =
+    (post ? "Post " : "Assembly ") + degrees(angle) + "°";
+  rotationGuide.style.display = "";
+}
+export function rotationHandle(e: PointerEvent) {
+  const start = point(e, pivot.z)?.sub(pivot);
+  if (!start) return;
+  return {
+    postOnly: rotationTarget === "post",
+    direction:
+      e.clientX - canvas.getBoundingClientRect().left < project(pivot).x
+        ? -1
+        : 1,
+    delta(p: PointerEvent) {
+      const v = point(p, pivot.z)?.sub(pivot);
+      if (!v || v.lengthSq() < 1) return 0;
+      const angle = Math.atan2(start.x * v.y - start.y * v.x, start.dot(v));
+      start.copy(v);
+      return angle;
+    },
+  };
+}
 function overlay() {
   const a = items[selected];
+  rotationArrows(a);
   const visible =
     a?.post &&
     (!a.role || camera.position.distanceTo(controls.target) < 650) &&
@@ -677,6 +752,7 @@ function overlay() {
   if (a) {
     const shift = footprintOffset(a);
     outline.position.set(a.xMm + shift.x, a.yMm + shift.y, 0.1);
+    outline.rotation.z = a.baseRotationRad ?? 0;
     if (visible) {
       const { x, y } = carriage(a);
       const start = new T.Vector3(a.xMm + x, a.yMm + y, 0);

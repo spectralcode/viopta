@@ -6,12 +6,14 @@ Arrange optical assemblies on a metric table in your browser and explore a Miche
 
 1. Drag the mounted mirror to another grid position. Drag the height label or edit **Center height**. Select the post under **Parts** to compare replacements.
 2. Set **Beam height**, then choose **Add** and select a mirror or lens. Pick a support and click on the table. You can also place a base or post assembly first and use **Add optic to this assembly**.
-3. Use **Mount rotation** to turn the head in 45° steps, drag the slider or enter an angle. Press **R** or **Shift+R** for a quarter turn of the whole assembly, including during placement. The base stays on the 25 mm grid.
+3. Click a component in 3D or Top view to show red arrows at the table. Drag them to rotate the assembly. Select the exposed metal post to raise the arrows and turn only the post and mount. Hold **Shift** during a drag for one-tenth speed. The rotation slider supports the same fine adjustment.
 4. Choose **Add → Light source**. Click a wavelength preset or enter one from 350 to 2000 nm. Adjust power, profile, diameter and beam half-angle. Open **Direction and spectrum** for elevation, spectral bandwidth and linear polarization. **Beam path** hides or shows the light in air while keeping the spots.
 5. Open **Michelson**. An LB1471 focuses the beam before the splitter. The unequal arms return waves with different curvatures, creating concentric fringes. Drag a mirror knob in the inspector or on the back of the mount. Hold Shift for finer motion. Set mirror B's Y position to 337.5 mm with zero tilt to compare equal arms.
 6. Increase **Beam diameter** beside the detector to see where clipping starts. Try **Edit source** to change color and fringe spacing. Select the screen to add a linear analyzer. **Reset demo** restores the example. **Exit demo** returns to the previous table.
 7. Drop a lens on the beam to align its axis automatically. For a lens already on the table, select **Align lens to beam**. **Fit beam** magnifies small spots and fine fringes in the detector. Turn it off to see the entire 25.4 mm screen.
 8. Select **Mirror A · PT1** in the detector. The micrometer faces the right table edge, away from the beam splitter. Drag the drum, use the slider or enter a displacement in µm. Hold Shift while dragging for fine motion. **Center stage** returns to mid-travel. Positive travel lengthens arm A, reducing the displayed B − A path difference.
+
+Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. If the screws miss the table holes, **Align to grid** rotates the assembly to the nearest quarter turn about its anchor. You can also enter a precise angle under **Mount rotation**.
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 

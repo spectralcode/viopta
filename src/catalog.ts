@@ -192,31 +192,46 @@ export const starter = (base: Base, post: boolean): Assembly => ({
   ...(!post ? { post: 0, postHolder: 0, heightMm: 10 } : {}),
 });
 export function turnAssembly(a: Assembly, steps: number) {
+  return rotate(a, (steps * Math.PI) / 2);
+}
+const directMount = (a: Assembly) =>
+  a.base === "direct" && a.stageMm === undefined;
+export function gridCorrection(a: Assembly) {
+  if (directMount(a)) return 0;
+  const angle = a.baseRotationRad ?? 0;
+  const quarter = Math.PI / 2;
+  const delta = Math.round(angle / quarter) * quarter - angle;
+  return Math.abs(delta) < 1e-10 ? 0 : delta;
+}
+export const degrees = (angleRad: number) =>
+  Number(((angleRad * 180) / Math.PI).toFixed(2));
+export function rotate(a: Assembly, deltaRad: number, postOnly = false) {
+  if (!deltaRad) return a;
   const turn = (angle = 0) => {
-    const r = angle + (steps * Math.PI) / 2;
+    const r = angle + deltaRad;
     return Math.atan2(Math.sin(r), Math.cos(r));
   };
   return {
     ...a,
     rotationRad: turn(a.rotationRad),
-    baseRotationRad: turn(a.baseRotationRad),
+    baseRotationRad: postOnly ? a.baseRotationRad : turn(a.baseRotationRad),
   };
 }
-export function footprint(a: Assembly) {
+export function footprint(a: Assembly, axesRad = 0) {
+  if (directMount(a)) return { width: 25, depth: 25 };
   const width =
-    a.stageMm !== undefined
-      ? micrometer.totalMm + 2 * micrometer.limitMm
-      : a.base === "direct"
-        ? 25
-        : 75;
+    a.stageMm !== undefined ? micrometer.totalMm + 2 * micrometer.limitMm : 75;
   const depth = foldMirror(a)
     ? adapter.depth
     : a.stageMm === undefined
       ? bases[a.base].width
       : micrometer.widthMm;
-  return Math.abs(Math.sin(a.baseRotationRad ?? 0)) > 0.5
-    ? { width: depth, depth: width }
-    : { width, depth };
+  const angle = (a.baseRotationRad ?? 0) - axesRad;
+  const c = Math.abs(Math.cos(angle)),
+    s = Math.abs(Math.sin(angle));
+  if (s < 1e-10) return { width, depth };
+  if (c < 1e-10) return { width: depth, depth: width };
+  return { width: c * width + s * depth, depth: s * width + c * depth };
 }
 // Reserve the barrel at full extension and the carriage at both travel limits.
 export const footprintOffset = (a: Assembly) =>
@@ -248,17 +263,24 @@ export function snap(a: Assembly, xMm: number, yMm: number) {
 }
 
 export function overlaps(a: Assembly, others: Assembly[]) {
-  const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
   return others.some((b) => {
     if (foldMirror(a) && foldMirror(b) && a.role !== b.role) return false;
     const other = footprintOffset(b);
-    return (
-      Math.abs(a.xMm + shift.x - b.xMm - other.x) * 2 <
-        width + footprint(b).width - 1e-8 &&
-      Math.abs(a.yMm + shift.y - b.yMm - other.y) * 2 <
-        depth + footprint(b).depth - 1e-8
-    );
+    const x = a.xMm + shift.x - b.xMm - other.x;
+    const y = a.yMm + shift.y - b.yMm - other.y;
+    // A separating edge can belong to either rotated base.
+    return [a, b].every((part) => {
+      const angle = directMount(part) ? 0 : (part.baseRotationRad ?? 0);
+      const c = Math.cos(angle),
+        s = Math.sin(angle);
+      const u = footprint(a, angle),
+        v = footprint(b, angle);
+      return (
+        2 * Math.abs(c * x + s * y) < u.width + v.width - 1e-8 &&
+        2 * Math.abs(c * y - s * x) < u.depth + v.depth - 1e-8
+      );
+    });
   });
 }
 export function michelson(): Assembly[] {

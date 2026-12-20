@@ -4,6 +4,9 @@ import {
   optics,
   posts,
   overlaps,
+  rotate,
+  gridCorrection,
+  degrees,
   round,
   clamp,
   snap,
@@ -113,8 +116,9 @@ function commit(next: Project) {
   refresh();
 }
 function edit(a: Assembly) {
-  if (overlaps(a, others())) {
-    notice("Bases overlap. Choose another position.");
+  const problem = placementProblem(a);
+  if (problem) {
+    notice(problem);
     refresh();
     return;
   }
@@ -129,15 +133,20 @@ function edit(a: Assembly) {
 function others() {
   return project.assemblies.filter((_, i) => i !== selected);
 }
+function placementProblem(a: Assembly) {
+  if (a.baseRotationRad !== current().baseRotationRad) {
+    const next = snap(a, a.xMm, a.yMm);
+    if (next.xMm !== a.xMm || next.yMm !== a.yMm)
+      return "Move the base away from the table edge before turning it.";
+  }
+  if (overlaps(a, others())) return "Bases overlap. Choose an open position.";
+}
 function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
-  const next = snap(a, a.xMm, a.yMm);
   if (placing) {
     alignLens = undefined;
-    placing = next;
-    view.update(next);
-  } else if (a.xMm !== next.xMm || a.yMm !== next.yMm) {
-    notice("Move the base away from the table edge before turning it.");
+    placing = snap(a, a.xMm, a.yMm);
+    view.update(placing);
   } else edit(a);
 }
 function history(from: Project[], to: Project[]) {
@@ -813,7 +822,8 @@ function inspect() {
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
  <div class="turns"><span>Rotate assembly</span><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
-  ${a.optic || a.role ? slider("rotation", "Mount rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
+  ${gridCorrection(a) ? '<div class="warn">Screws off grid. <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
+  ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small id="rotationTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
      const info =
@@ -828,9 +838,35 @@ function inspect() {
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
   button("turnBack").onclick = () => rotateAssembly(-1);
+  if (button("gridTurn"))
+    button("gridTurn").onclick = () => edit(rotate(a, gridCorrection(a)));
   if (a.stageMm !== undefined) stageControls(a);
-  if (a.optic || a.role) {
-    const rotation = input("rotation");
+  if (a.post) {
+    const rotation = input("rotation"),
+      range = input("rotationRange");
+    rotation.step = range.step = "0.01";
+    range.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const box = range.getBoundingClientRect();
+      const scale = 360 / (box.width - 16);
+      let x = e.clientX,
+        angle = +rotation.value;
+      const thumb = box.left + 8 + (angle + 180) / scale;
+      if (!e.shiftKey && Math.abs(x - thumb) > 8) return;
+      e.preventDefault();
+      drag(e, a, (p) => {
+        angle = clamp(
+          angle + (p.clientX - x) * scale * sensitivity(p),
+          -180,
+          180,
+        );
+        x = p.clientX;
+        return {
+          ...a,
+          rotationRad: (Number(angle.toFixed(2)) * Math.PI) / 180,
+        };
+      });
+    };
     for (const step of [45, -45]) {
       const b = document.createElement("button");
       b.className = "mount-turn";
@@ -839,12 +875,7 @@ function inspect() {
           ? "Turn mount 45° counterclockwise"
           : "Turn mount 45° clockwise";
       b.innerHTML = icon("rotate") + "45°";
-      b.onclick = () =>
-        edit({
-          ...a,
-          rotationRad:
-            ((((+rotation.value + step + 540) % 360) - 180) * Math.PI) / 180,
-        });
+      b.onclick = () => edit(rotate(a, (step * Math.PI) / 180, true));
       rotation.parentElement!.before(b);
     }
   }
@@ -964,7 +995,11 @@ function inspect() {
     };
     field.onchange = () => {
       if (Number.isFinite(field.valueAsNumber))
-        change(round(field.valueAsNumber));
+        change(
+          id === "rotation"
+            ? Number(field.valueAsNumber.toFixed(2))
+            : round(field.valueAsNumber),
+        );
       else inspect();
     };
     field.onkeydown = (e) => {
@@ -1040,6 +1075,7 @@ function drag(
   e: PointerEvent,
   start: Assembly,
   preview: (e: PointerEvent) => Assembly,
+  click?: () => void,
 ) {
   const el = e.currentTarget as HTMLElement;
   el.setPointerCapture(e.pointerId);
@@ -1052,12 +1088,13 @@ function drag(
     inspect();
   };
   el.onpointermove = (p) => {
-    next = preview(p);
-    if (overlaps(next, others())) {
-      notice("Bases overlap. Choose an open position.");
+    if (click && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4)
       return;
-    }
-    notice();
+    click = undefined;
+    next = preview(p);
+    const problem = placementProblem(next);
+    notice(problem);
+    if (problem) return;
     view.update(next);
     input("x").value = String(next.xMm);
     input("y").value = String(next.yMm);
@@ -1067,10 +1104,17 @@ function drag(
       );
       fill(input("heightRange"));
     }
+    if (input("rotation")) {
+      input("rotation").value = input("rotationRange").value = String(
+        degrees(next.rotationRad),
+      );
+      fill(input("rotationRange"));
+    }
   };
   el.onpointerup = () => {
     cancelDrag?.();
-    edit(next);
+    if (click) click();
+    else edit(next);
   };
   el.onpointercancel = cancelDrag;
 }
@@ -1085,10 +1129,13 @@ canvas.addEventListener(
       return;
     }
     const { index: i, knob } = view.hit(e);
-    if (i === -1) return;
+    if (i === -1) {
+      view.select(selected, "");
+      return;
+    }
     e.stopImmediatePropagation();
     selected = i;
-    view.select(i);
+    view.select(i, knob === "post" ? "post" : "assembly");
     inspect();
     canvas.focus();
     const a = current(),
@@ -1124,7 +1171,12 @@ canvas.addEventListener("pointermove", (e) => {
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob } = view.hit(e);
-    canvas.title = index >= 0 ? title(project.assemblies[index]) : "";
+    canvas.title =
+      knob === "post"
+        ? "Click to rotate the post"
+        : index >= 0
+          ? title(project.assemblies[index])
+          : "";
     canvas.style.cursor =
       knob?.endsWith("Rad") || knob === "stageMm"
         ? "ns-resize"
@@ -1133,6 +1185,41 @@ canvas.addEventListener("pointermove", (e) => {
           : "grab";
   }
 });
+const arrows = byId("rotate");
+const hint = byId("rotationHint");
+const sensitivity = (e: PointerEvent) => (e.shiftKey ? 0.1 : 1);
+arrows.addEventListener("pointermove", (e) => {
+  hint.style.left = clamp(e.clientX, 92, innerWidth - 92) + "px";
+  hint.style.top = (e.clientY < 150 ? e.clientY + 92 : e.clientY - 24) + "px";
+});
+function fineMode(e: KeyboardEvent) {
+  document.body.classList.toggle("fine", e.shiftKey);
+}
+window.addEventListener("keydown", fineMode);
+window.addEventListener("keyup", fineMode);
+window.addEventListener("blur", () => document.body.classList.remove("fine"));
+arrows.onpointerdown = (e) => {
+  if (placing || !current() || e.button !== 0) return;
+  const handle = view.rotationHandle(e);
+  if (!handle) return;
+  e.preventDefault();
+  const a = current();
+  const { postOnly, direction } = handle;
+  let angle = 0;
+  drag(
+    e,
+    a,
+    (p) => {
+      // Scale each increment so toggling Shift never rescales the preceding drag.
+      angle += handle.delta(p) * sensitivity(p);
+      return rotate(a, (degrees(angle) * Math.PI) / 180, postOnly);
+    },
+    () => {
+      const step = e.shiftKey ? 0.1 : postOnly ? 45 : 90;
+      edit(rotate(a, (direction * step * Math.PI) / 180, postOnly));
+    },
+  );
+};
 button("grip").onpointerdown = (e) => {
   if (placing || !current()) return;
   const a = current(),

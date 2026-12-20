@@ -52,9 +52,35 @@
       <section id="view" aria-label="Virtual optical table">
         <canvas
           tabindex="0"
-          aria-label="Drag a part to move its assembly. Drag the table to orbit, right drag to pan, scroll to zoom."
+          aria-label="Drag a part to move its assembly. Click a part for rotation arrows or the post for mount rotation. Drag the table to orbit, right drag to pan, scroll to zoom."
         ></canvas>
         <svg id="guide" aria-hidden="true"><path /></svg>
+        <svg id="rotationGuide" aria-hidden="true">
+          <defs>
+            <marker
+              id="arrowHead"
+              viewBox="0 0 12 12"
+              refX="10"
+              refY="6"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto"
+            >
+              <path d="M1 1 11 6 1 11 3 6Z" fill="currentColor" />
+            </marker>
+          </defs>
+          <g id="rotate">
+            <g id="arcs">
+              <path />
+              <path />
+            </g>
+            <use href="#arcs" stroke="transparent" stroke-width="24" />
+          </g>
+        </svg>
+        <div id="rotationHint" class="float">
+          <strong id="rotationValue"></strong>
+          <span><kbd>Shift</kbd> Fine adjustment</span>
+        </div>
         <button
           id="grip"
           data-icon="height"
@@ -193,8 +219,10 @@
       <p>
         The table uses a 25 mm grid. Positions refer to the base center. On the
         PT1 this is the inner table screw, midway between the two OCT posts at
-        mid-travel. Mount rotation turns the head about the post. R and Shift+R
-        turn the whole assembly 90° in either direction.
+        mid-travel. Click a component to show the red rotation arrows. Click the
+        post to rotate only the post and mount. Hold Shift while dragging for
+        fine adjustment. R and Shift+R turn the whole assembly 90° in either
+        direction.
       </p>
       <p>
         Height estimates allow 15 mm of post engagement and reserve 10 mm at the
