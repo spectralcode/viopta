@@ -14,6 +14,7 @@ import {
   opticalDensity,
   carriage,
   directions,
+  defaultTable,
   isOct,
   replaceAssembly,
   snap,
@@ -787,13 +788,13 @@ backdrop.height = 512;
 const background = new T.CanvasTexture(backdrop);
 background.colorSpace = T.SRGBColorSpace;
 scene.background = background;
-export function setTheme(dark: boolean) {
+export function setTheme(dark: boolean, color: string) {
   const ctx = backdrop.getContext("2d")!;
   const gradient = ctx.createLinearGradient(0, 0, 0, 512);
   gradient.addColorStop(0, dark ? "#0e151f" : "#414851");
   gradient.addColorStop(0.65, dark ? "#354455" : "#9da6ac");
   gradient.addColorStop(1, dark ? "#192430" : "#707981");
-  ctx.fillStyle = gradient;
+  ctx.fillStyle = color || gradient;
   ctx.fillRect(0, 0, 2, 512);
   background.needsUpdate = true;
   outline.material.color.set(dark ? 0x86caff : 0x0e639c);
@@ -824,7 +825,7 @@ const walls = new T.Mesh(
   new T.CylinderGeometry(1100, 1100, 660, 48, 1, true),
   new T.MeshBasicMaterial({ map: reflection, side: T.BackSide }),
 );
-walls.position.set(300, 225, -355);
+walls.position.z = -355;
 walls.rotation.x = Math.PI / 2;
 walls.layers.set(2);
 const room = walls.clone();
@@ -846,32 +847,21 @@ orthographic.up.copy(camera.up);
 const controls = new OrbitControls(camera, canvas);
 controls.zoomToCursor = true;
 controls.minDistance = 40;
-controls.maxDistance = 2300;
-controls.minZoom = 0.12;
+controls.minZoom = 0.01;
 controls.maxZoom = 8;
 controls.maxPolarAngle = Math.PI / 2;
 controls.addEventListener("change", draw);
-let overview = false;
+let overview = "";
 controls.addEventListener("start", () => {
-  overview = false;
+  overview = "";
   markView("");
 });
 const light = new T.DirectionalLight(0xfff5e9, 2.2);
 const ambient = new T.HemisphereLight(0xeaf4ff, 0xdbe0ee);
 ambient.position.set(0, 0, 1);
 light.shadow.mapSize.set(2048, 2048);
-Object.assign(light.shadow.camera, {
-  left: -400,
-  right: 400,
-  top: 360,
-  bottom: -360,
-  near: 50,
-  far: 1800,
-});
 light.shadow.normalBias = 0.22;
 light.shadow.bias = -0.00015;
-light.target.position.set(300, 225, 0);
-light.position.set(-80, -150, 760);
 renderer.shadowMap.type = T.VSMShadowMap;
 renderer.shadowMap.autoUpdate = false;
 light.shadow.radius = 6;
@@ -943,7 +933,7 @@ function reflectPost(i: number) {
   beams.visible = outline.visible = post.visible = holder.visible = false;
   room.visible = true;
   try {
-    const target = pmrem.fromScene(scene, 0, 0.1, 2000, {
+    const target = pmrem.fromScene(scene, 0, 0.1, perspective.far, {
       size: 128,
       position,
     });
@@ -1034,6 +1024,37 @@ export function setMode(realistic: boolean) {
     light.shadow.map = null;
     light.shadow.mapPass = null;
   }
+  buildTable();
+  resize();
+  sync(items, selected, true);
+}
+
+function buildTable() {
+  const { width, depth } = table;
+  const scale = Math.max(
+    1,
+    Math.hypot(width, depth) /
+      Math.hypot(defaultTable.width, defaultTable.depth),
+  );
+  for (const mesh of [walls, room]) {
+    mesh.position.set(width / 2, depth / 2, mesh.position.z);
+    mesh.scale.x = mesh.scale.z = scale;
+  }
+  light.target.position.set(width / 2, depth / 2, 0);
+  light.position
+    .set(-380, -375, 760)
+    .multiplyScalar(scale)
+    .add(light.target.position);
+  const shadow = light.shadow.camera;
+  shadow.left = shadow.bottom = -400 * scale;
+  shadow.right = shadow.top = 400 * scale;
+  shadow.far = 1800 * scale;
+  shadow.updateProjectionMatrix();
+  controls.maxDistance = 4000 * scale;
+  for (const cam of [perspective, orthographic]) {
+    cam.far = controls.maxDistance * 1.5;
+    cam.updateProjectionMatrix();
+  }
   const lost = surface?.screw.visible ?? true;
   if (surface) {
     scene.remove(surface.root);
@@ -1043,8 +1064,7 @@ export function setMode(realistic: boolean) {
   if (real) shadeTable(surface.root, light);
   surface.screw.visible = lost;
   scene.add(surface.root);
-  resize();
-  sync(items, selected, true);
+  updateLighting();
 }
 
 function resize() {
@@ -1069,12 +1089,13 @@ function resize() {
   if (changed && overview) {
     if (width < 640)
       for (const id of ["detector", "microscope"]) details(id).open = false;
-    frame("3D", true);
+    frame(overview, true);
   } else draw();
 }
 new ResizeObserver(resize).observe(canvas);
 
 export function sync(list: Assembly[], index: number, rebuild = false) {
+  if (surface.table !== table) buildTable();
   dirty = true;
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
@@ -1226,7 +1247,7 @@ export function showKnob(key: Knob) {
   const delta = pivot
     .clone()
     .sub(vector.set(inset / width, 0, depth).unproject(camera));
-  overview = false;
+  overview = "";
   camera.position.add(delta);
   controls.target.add(delta);
   controls.update();
@@ -1437,6 +1458,26 @@ function markView(mode: string) {
       b.setAttribute("aria-pressed", String(b.dataset.view === mode)),
     );
 }
+// Find the nearest camera position that keeps each table corner and optic
+// inside the perspective view, with a margin for the controls.
+function tableDistance(direction: T.Vector3, aspect: number) {
+  const right = new T.Vector3(-direction.y, direction.x, 0).normalize();
+  const up = direction.clone().cross(right);
+  const slope = Math.tan(T.MathUtils.degToRad(perspective.fov / 2));
+  let distance = 0;
+  function include(x: number, y: number, z: number) {
+    const p = vector.set(x, y, z).sub(controls.target);
+    const half = Math.max(Math.abs(p.dot(right)) / aspect, Math.abs(p.dot(up)));
+    distance = Math.max(distance, p.dot(direction) + (1.2 * half) / slope);
+  }
+  for (const x of [0, table.width])
+    for (const y of [0, table.depth]) include(x, y, -14);
+  for (const a of items) {
+    const shift = footprintOffset(a);
+    include(a.xMm + shift.x, a.yMm + shift.y, a.heightMm + offset(a));
+  }
+  return distance;
+}
 export function frame(mode = "3D", all = false) {
   const a = items[selected];
   const full = all || !a;
@@ -1445,7 +1486,7 @@ export function frame(mode = "3D", all = false) {
     full &&
     (!byId("detector").hidden || !byId("microscope").hidden) &&
     mode === "3D";
-  overview = demo;
+  overview = full ? mode : "";
   const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");
   const inset =
     ((demo || stage) && mode === "3D") || (full && mode === "Top")
@@ -1454,48 +1495,42 @@ export function frame(mode = "3D", all = false) {
   const aspect = (width - inset) / height;
   const span = stage ? 230 : 115;
   if (full)
-    controls.target.set(table.width / 2, table.depth / 2, demo ? 55 : 0);
+    controls.target.set(
+      table.width / 2,
+      table.depth / 2,
+      items.length && mode !== "Top" ? 55 : 0,
+    );
   else {
     const shift = footprintOffset(a);
     controls.target.set(a.xMm + shift.x, a.yMm + shift.y, z);
   }
   const extent = full
-    ? Math.max(540, 700 / aspect)
+    ? Math.max(mode === "Side" ? 240 : table.depth, table.width / aspect)
     : Math.max(2 * z + 8, span * 0.8, (stage ? 185 : 115) / aspect);
   camera = mode === "3D" ? perspective : orthographic;
   controls.object = camera;
-  const direction =
-    mode === "Top"
-      ? [0, -0.00001, 1]
-      : mode === "Side"
-        ? [0, -1, 0.00001]
-        : demo
-          ? [0.52, -1, 0.98]
-          : [0.5, -1, 0.47];
-  // The folded outputs extend across the full diagonal of the bench.
-  const fullWidth = items.some((item) => item.role === "Balanced detector");
-  const dist = demo
-    ? fullWidth
-      ? Math.max(1250, 1500 / aspect)
-      : Math.max(1090, 1150 / aspect)
-    : full
-      ? extent * 2.35
-      : extent * 2.65;
+  const direction = new T.Vector3();
+  if (mode === "Top") direction.set(0, -0.00001, 1);
+  else if (mode === "Side") direction.set(0, -1, 0.00001);
+  else if (demo) direction.set(0.52, -1, 0.98);
+  else direction.set(0.5, -1, 0.47);
+  direction.normalize();
+  const dist = !full
+    ? extent * 2.65
+    : mode === "3D"
+      ? tableDistance(direction, aspect)
+      : Math.max(extent * 2, table.depth, 400);
   // Center the setup in the space beside the detector.
   if (inset && mode === "Top")
     controls.target.x -= (inset * extent * 1.35) / (2 * height);
   else if (inset) {
-    const left = vector.set(direction[1], -direction[0], 0).normalize();
+    const left = vector.set(direction.y, -direction.x, 0).normalize();
     controls.target.addScaledVector(
       left,
       (dist * Math.tan((perspective.fov * Math.PI) / 360) * inset) / height,
     );
   }
-  camera.position
-    .set(direction[0], direction[1], direction[2])
-    .normalize()
-    .multiplyScalar(dist)
-    .add(controls.target);
+  camera.position.copy(controls.target).addScaledVector(direction, dist);
   orthographic.zoom =
     200 /
     (mode === "Top" && !full
@@ -1507,7 +1542,7 @@ export function frame(mode = "3D", all = false) {
   draw();
 }
 export function zoom(factor: number) {
-  overview = false;
+  overview = "";
   if (camera === perspective) {
     const delta = camera.position.sub(controls.target);
     delta
@@ -1577,8 +1612,9 @@ export function point(e: PointerEvent, z = 0, axis?: Direction["axis"]) {
     const { xMm, yMm } = items[selected];
     const start = new T.Vector3(xMm, yMm, 0),
       end = start.clone();
-    start[axis] = -table.width;
-    end[axis] = table.width * 2;
+    const length = axis === "x" ? table.width : table.depth;
+    start[axis] = -length;
+    end[axis] = length * 2;
     const position = new T.Vector3();
     ray.ray.distanceSqToSegment(start, end, undefined, position);
     return position;

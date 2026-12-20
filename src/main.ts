@@ -10,6 +10,12 @@ import {
   cubeWidthMm,
   validFocalLength,
   defaultHeightMm,
+  defaultTable,
+  table,
+  tableLimits,
+  useTable,
+  validDimension,
+  fitLayout,
   defaultLabel,
   defaultMirror,
   fixedStations,
@@ -138,7 +144,11 @@ for (const [id, lens] of Object.entries(objectives)) {
   objectiveSelect.add(option);
 }
 const first = standardAssembly("BA1/M", defaultMirror, defaultHeightMm);
-let project: Project = { beamHeightMm: first.heightMm, assemblies: [first] };
+let project: Project = {
+  table: defaultTable,
+  beamHeightMm: first.heightMm,
+  assemblies: [first],
+};
 const isDemo = () => !!project.example;
 const interferometer = () => fixedStations(project.assemblies);
 const defaultMeasurement = () =>
@@ -169,6 +179,7 @@ function notice(text = "") {
 }
 function close() {
   popup.hidden = true;
+  popup.removeAttribute("style");
   popup.replaceChildren();
   view.highlight("");
 }
@@ -180,6 +191,9 @@ function inspectPart(index: number) {
   panel.parentElement!.scrollTop = 0;
 }
 function refresh(moved?: Assembly) {
+  useTable(project.table);
+  byId("dimensions").textContent = `${table.width} × ${table.depth} mm`;
+  byId("gridPitch").textContent = `M6 · ${table.pitch} mm grid`;
   const items = project.assemblies;
   const active = measurement();
   const swept = active === "OCT signal";
@@ -317,9 +331,9 @@ function edit(a: Assembly) {
 function others() {
   return project.assemblies.filter((_, i) => i !== selected);
 }
-function placementProblem(a: Assembly) {
-  if (!fitsTable(a)) return "Move the base away from the table edge.";
-  if (overlaps(a, others())) return "Bases overlap. Choose an open position.";
+function placementProblem(a: Assembly, neighbors = others()) {
+  if (!fitsTable(a)) return "Move or rotate the base to fit the table.";
+  if (overlaps(a, neighbors)) return "Bases overlap. Choose an open position.";
 }
 function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
@@ -334,10 +348,14 @@ function history(from: Project[], to: Project[]) {
   if (!from.length) return;
   notice();
   to.push(project);
+  const previous = project.table;
   project = from.pop()!;
   selected = Math.min(Math.max(0, selected), project.assemblies.length - 1);
   refresh();
-  view.frame("3D", isDemo() || measurement() !== "Off");
+  view.frame(
+    "3D",
+    previous !== project.table || isDemo() || measurement() !== "Off",
+  );
 }
 function remove() {
   if (current().role && interferometer()) {
@@ -399,6 +417,7 @@ function measurementPanel(active: Measurement) {
 }
 function unlock(active: Measurement) {
   showProject({
+    table,
     assemblies: freeLayout(project.assemblies),
     beamHeightMm: project.beamHeightMm,
     measurement: active,
@@ -481,7 +500,7 @@ function showStep() {
   if (!next) return;
   step.hidden = false;
   const { fits, min, max } = travel(next);
-  const blocked = overlaps(next, project.assemblies);
+  const blocked = placementProblem(next, project.assemblies);
   step.innerHTML = `<button class="dismiss" aria-label="Hide suggestions" title="Hide suggestions">${icon("close")}</button><small>Suggested next part</small><button class="placeStep">+ ${stepName(next)}</button><small>${!fits ? "Needs " + min + "–" + max + " mm beam height" : blocked ? "Choose an open position" : coordinates(next)}</small>`;
   step.querySelector<HTMLButtonElement>(".dismiss")!.onclick = () => {
     suggestions = false;
@@ -765,6 +784,11 @@ function replacements(key: string) {
 
 function place(a: Assembly) {
   close();
+  a = snap(a, a.xMm, a.yMm, "fine");
+  if (!fitsTable(a)) {
+    a = snap(turnAssembly(a, 1), a.xMm, a.yMm, "fine");
+    if (!fitsTable(a)) return notice("This assembly needs a larger table.");
+  }
   notice();
   placementPointer = undefined;
   alignLens = alignToBeam(a) ? lensAlignment(project.assemblies) : undefined;
@@ -797,16 +821,13 @@ function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
   const mode = fine ? "fine" : "grid";
   placing = snap(placing, point.x, point.y, mode);
   if (alignLens) placing = snap(alignLens(placing), point.x, point.y, mode);
-  const blocked = overlaps(placing, project.assemblies);
+  const problem = placementProblem(placing, project.assemblies);
   byId("coordinates").textContent =
-    coordinates(placing) + (blocked ? " · Bases overlap" : "");
+    coordinates(placing) + (problem ? " · " + problem : "");
   view.update(placing);
-  canvas.style.cursor = blocked ? "not-allowed" : "crosshair";
+  canvas.style.cursor = problem ? "not-allowed" : "crosshair";
   if (!confirm) return;
-  if (blocked) {
-    notice("Bases overlap. Choose an open position.");
-    return;
-  }
+  if (problem) return notice(problem);
   const next = placing;
   placing = undefined;
   canvas.classList.remove("placing");
@@ -1603,11 +1624,11 @@ for (const { button, direction } of view.moveArrows) {
     if (!e.detail) edit(nudge(current(), direction, e.shiftKey));
   };
 }
-let screwPress: PointerEvent | undefined;
+let canvasPress: PointerEvent | undefined;
 canvas.addEventListener(
   "pointerdown",
   (e) => {
-    screwPress = undefined;
+    canvasPress = e.button === 2 ? e : undefined;
     close();
     if (e.button !== 0) return;
     if (placing) {
@@ -1617,7 +1638,7 @@ canvas.addEventListener(
     }
     const { index: i, knob, screw } = view.hit(e);
     if (i === -1) {
-      if (screw && e.isPrimary) screwPress = e;
+      if (screw && e.isPrimary) canvasPress = e;
       else view.select(selected, "");
       return;
     }
@@ -1632,9 +1653,15 @@ canvas.addEventListener(
   true,
 );
 canvas.addEventListener("pointerup", (e) => {
-  const start = screwPress;
-  screwPress = undefined;
-  if (start?.pointerId !== e.pointerId || !view.hit(e).screw) return;
+  const start = canvasPress;
+  canvasPress = undefined;
+  if (start?.pointerId !== e.pointerId) return;
+  const hit = view.hit(e);
+  if (start.button === 2) {
+    if (!placing && hit.index < 0 && !hit.screw) tableMenu(e);
+    return;
+  }
+  if (!hit.screw) return;
   view.recoverScrew();
   notice("Finally got the screw out of there!");
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1668,11 +1695,13 @@ canvas.addEventListener("pointerup", (e) => {
 });
 canvas.addEventListener("pointermove", (e) => {
   if (
-    screwPress &&
-    Math.hypot(e.clientX - screwPress.clientX, e.clientY - screwPress.clientY) >
-      5
+    canvasPress &&
+    Math.hypot(
+      e.clientX - canvasPress.clientX,
+      e.clientY - canvasPress.clientY,
+    ) > 5
   )
-    screwPress = undefined;
+    canvasPress = undefined;
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob, screw } = view.hit(e);
@@ -1761,13 +1790,18 @@ function mode(real: boolean) {
 }
 decorate();
 const root = document.documentElement;
+let background = "";
+try {
+  const saved = localStorage.getItem("viota.background");
+  if (saved && /^#[\da-f]{6}$/i.test(saved)) background = saved;
+} catch {}
 function applyTheme() {
   const dark = root.dataset.theme === "dark";
   button("theme").setAttribute("aria-pressed", String(dark));
   button("theme").title = dark
     ? "Switch to light theme"
     : "Switch to dark theme";
-  view.setTheme(dark);
+  view.setTheme(dark, background);
 }
 applyTheme();
 button("theme").onclick = () => {
@@ -1777,10 +1811,128 @@ button("theme").onclick = () => {
     localStorage.setItem("viota.theme", root.dataset.theme);
   } catch {}
 };
+function backgroundControls() {
+  const colors = [
+    ["White", "#ffffff"],
+    ["Gray", "#858b92"],
+    ["Slate", "#263748"],
+    ["Black", "#000000"],
+  ];
+  addMenu(`<div id="backgrounds" role="group" aria-label="3D background">
+    <button data-color="" title="Use the theme gradient">Auto</button>
+    ${colors.map(([name, color]) => `<button data-color="${color}" title="${name}" aria-label="${name}" style="background:${color}"></button>`).join("")}
+    <label title="Choose a custom background color"><input id="customColor" type="color" aria-label="Custom background color">Custom</label>
+  </div>`);
+  const custom = input("customColor");
+  const swatches = popup.querySelectorAll<HTMLButtonElement>("[data-color]");
+  function markColor() {
+    custom.value = background || "#707981";
+    swatches.forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.color === background)),
+    );
+    custom.parentElement!.classList.toggle(
+      "active",
+      !!background && !colors.some(([, color]) => color === background),
+    );
+  }
+  function chooseColor(color: string) {
+    background = color;
+    markColor();
+    applyTheme();
+    try {
+      localStorage.setItem("viota.background", color);
+    } catch {}
+  }
+  swatches.forEach((b) => (b.onclick = () => chooseColor(b.dataset.color!)));
+  custom.oninput = () => chooseColor(custom.value);
+  markColor();
+}
+
+function tableMenu(event?: PointerEvent) {
+  cancelPlacement();
+  menu("Table and background");
+  backgroundControls();
+  const { pitch } = table;
+  const [min, max] = tableLimits;
+  const presets = [
+    [300, 300],
+    [450, 300],
+    [600, 300],
+    [defaultTable.width, defaultTable.depth],
+    [600, 600],
+    [900, 600],
+    [1200, 600],
+    [1200, 900],
+    [1500, 1000],
+    [1800, 1200],
+    [2400, 1200],
+  ];
+  addMenu(`<form id="tableForm">
+    <label for="preset">Table size</label>
+    <select id="preset">${presets.map(([w, d]) => `<option value="${w},${d}">${w} × ${d} mm</option>`).join("")}<option value="">Custom</option></select>
+    <div class="pair">${control("tableWidth", "Width", table.width)}${control("tableDepth", "Depth", table.depth)}</div>
+    <small id="tableHint" role="status"></small>
+    <button class="primary">Apply size</button>
+  </form>`);
+  const width = input("tableWidth"),
+    depth = input("tableDepth");
+  for (const field of [width, depth]) {
+    field.min = String(min);
+    field.max = String(max);
+    field.step = String(pitch);
+    field.required = true;
+  }
+  const preset = select("preset");
+  const form = popup.querySelector("form")!;
+  const hint = byId("tableHint");
+  const apply = form.querySelector("button")!;
+  function previewSize() {
+    const w = width.valueAsNumber,
+      d = depth.valueAsNumber;
+    const key = `${w},${d}`;
+    preset.value = presets.some((p) => p.join() === key) ? key : "";
+    const size = { width: w, depth: d, pitch };
+    const valid = validDimension(w) && validDimension(d);
+    const fit = valid && fitLayout(project.assemblies, size);
+    hint.className = fit ? "" : "warn";
+    hint.textContent = !valid
+      ? `Use ${min}–${max} mm in ${pitch} mm steps.`
+      : !fit
+        ? "The assemblies won’t fit. Choose a larger table."
+        : fit.dx || fit.dy
+          ? `Shift all assemblies by ${[fit.dx && "−" + fit.dx + " mm in X", fit.dy && "−" + fit.dy + " mm in Y"].filter(Boolean).join(" and ")} to fit.`
+          : `M6 · ${pitch} mm grid · ${w / pitch} × ${d / pitch} holes`;
+    apply.disabled = !fit || (w === table.width && d === table.depth);
+    if (fit) return { ...project, table: size, assemblies: fit.assemblies };
+  }
+  width.oninput = depth.oninput = previewSize;
+  preset.onchange = () => {
+    if (!preset.value) return width.select();
+    [width.value, depth.value] = preset.value.split(",");
+    previewSize();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const next = previewSize();
+    if (!next || apply.disabled) return;
+    commit(next);
+    view.frame("3D", true);
+  };
+  previewSize();
+  popup.style.maxHeight = "calc(100% - 16px)";
+  const box = canvas.getBoundingClientRect();
+  const x = event ? event.clientX - box.left : 12;
+  const y = event ? event.clientY - box.top : box.height;
+  popup.style.left = clamp(x, 8, box.width - popup.offsetWidth - 8) + "px";
+  popup.style.top = clamp(y, 8, box.height - popup.offsetHeight - 8) + "px";
+}
+button("tableSize").onclick = button("tableSettings").onclick = () =>
+  tableMenu();
 function example(name?: Example) {
   showProject(
     name
       ? {
+          table: defaultTable,
           beamHeightMm: defaultHeightMm,
           assemblies: exampleLayout(name),
           example: name,
@@ -1807,7 +1959,10 @@ function showProject(next: Project) {
   panel.parentElement!.scrollTop = 0;
   if (measurement() !== "Off")
     measurementPanel(measurement()).open = canvas.clientWidth >= 640;
-  view.frame("3D", isDemo() || next.assemblies.length > 1);
+  view.frame(
+    "3D",
+    isDemo() || next.assemblies.length > 1 || table !== defaultTable,
+  );
 }
 button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
@@ -1857,7 +2012,11 @@ button("redo").onclick = button("fileRedo").onclick = () =>
 const fileMenu = byId("fileMenu");
 fileMenu.onclick = () => fileMenu.hidePopover();
 button("newProject").onclick = () => {
-  showProject({ beamHeightMm: defaultHeightMm, assemblies: [] });
+  showProject({
+    table: defaultTable,
+    beamHeightMm: defaultHeightMm,
+    assemblies: [],
+  });
 };
 button("measure").onclick = measureMenu;
 const projectFile = input("projectFile");

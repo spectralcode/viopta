@@ -12,7 +12,27 @@ export const settingLimits = {
 } as const;
 export const scanWidths = [200, 100, 50];
 export const defaultMirror = "PF10-03-P01";
-export const table = { width: 600, depth: 450, pitch: 25 };
+export const defaultTable = { width: 600, depth: 450, pitch: 25 } as const;
+export type Table = Readonly<{
+  width: number;
+  depth: number;
+  pitch: typeof defaultTable.pitch;
+}>;
+export const tableLimits = [150, 2400] as const;
+export function validDimension(mm: unknown): mm is number {
+  const [min, max] = tableLimits;
+  return (
+    typeof mm === "number" &&
+    mm >= min &&
+    mm <= max &&
+    mm % defaultTable.pitch === 0
+  );
+}
+// Placement, rendering and tracing share the active project's immutable table.
+export let table: Table = defaultTable;
+export function useTable(size: Table) {
+  table = size;
+}
 export const cageScrew = { diameterMm: 4, pitchMm: 0.7, lengthMm: 5, hexMm: 2 };
 export const fineStepMm = 0.001;
 export const fineScale = 0.1;
@@ -530,6 +550,7 @@ export function snap(
   xMm: number,
   yMm: number,
   mode: "grid" | "step" | "fine" = "grid",
+  size = table,
 ) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
@@ -551,14 +572,42 @@ export function snap(
   }
   return {
     ...a,
-    xMm: axis(xMm, table.width, width, shift.x, a.xMm),
-    yMm: axis(yMm, table.depth, depth, shift.y, a.yMm),
+    xMm: axis(xMm, size.width, width, shift.x, a.xMm),
+    yMm: axis(yMm, size.depth, depth, shift.y, a.yMm),
   };
 }
 
-export function fitsTable(a: Assembly) {
-  const p = snap(a, a.xMm, a.yMm, "fine");
+export function fitsTable(a: Assembly, size = table) {
+  const { width, depth } = footprint(a);
+  if (width > size.width || depth > size.depth) return false;
+  const p = snap(a, a.xMm, a.yMm, "fine", size);
   return p.xMm === a.xMm && p.yMm === a.yMm;
+}
+
+// Keep absolute coordinates when possible. Otherwise translate the entire
+// layout by whole grid steps so fine offsets and beam alignment survive.
+export function fitLayout(items: Assembly[], size: Table) {
+  const { width, depth, pitch } = size;
+  let dx = 0,
+    dy = 0;
+  for (const a of items) {
+    const base = footprint(a);
+    const offset = footprintOffset(a);
+    dx = Math.max(dx, a.xMm + offset.x + base.width / 2 - width);
+    dy = Math.max(dy, a.yMm + offset.y + base.depth / 2 - depth);
+  }
+  const steps = (mm: number) =>
+    Math.max(0, Math.ceil((mm - 1e-8) / pitch)) * pitch;
+  dx = steps(dx);
+  dy = steps(dy);
+  if (!dx && !dy) return { assemblies: items, dx, dy };
+  const assemblies = items.map((a) => ({
+    ...a,
+    xMm: Number((a.xMm - dx).toFixed(3)),
+    yMm: Number((a.yMm - dy).toFixed(3)),
+  }));
+  if (assemblies.every((a) => fitsTable(a, size)))
+    return { assemblies, dx, dy };
 }
 
 export function nudge(a: Assembly, { axis, sign }: Direction, fine: boolean) {

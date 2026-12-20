@@ -1,13 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standardAssembly, starters, table } from "../src/catalog.ts";
+import {
+  fitLayout,
+  standardAssembly,
+  starters,
+  table,
+} from "../src/catalog.ts";
 import { confocal, michelson, oct } from "../src/builder.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 
 function roundTrip(assemblies, example) {
-  const project = { beamHeightMm: 101.2, example, assemblies };
+  const project = { table, beamHeightMm: 101.2, example, assemblies };
   const file = serializeProject(project);
   const loaded = parseProject(file);
   assert.deepEqual(
@@ -30,6 +35,41 @@ test("project files keep fine positions, signed focal lengths and bare supports"
       focalLengthMm: -42.125,
     },
   ]);
+});
+
+test("a project validates its own table without resizing the open project", () => {
+  const size = { ...table, width: 2400, depth: 725 };
+  const source = { ...standardAssembly("BA1/M", "Source", 105), xMm: 1925.125 };
+  const project = { table: size, beamHeightMm: 105, assemblies: [source] };
+  assert.deepEqual(parseProject(serializeProject(project)).table, size);
+  for (const width of [125, 600, 2401, 2425, 2100.5, "2250"]) {
+    const file = serializeProject({ ...project, table: { ...size, width } });
+    assert.throws(() => parseProject(file));
+  }
+  assert.equal(table.width, 600);
+});
+
+test("shrinking shifts all bases by the fewest grid steps and preserves fine offsets", () => {
+  const items = [212.501, 387.501].map((xMm) => ({
+    ...standardAssembly("BA1/M", "Generic", 105),
+    xMm,
+    yMm: 287.502,
+  }));
+  assert.equal(fitLayout(items, table).assemblies, items);
+  const size = { ...table, width: 300, depth: 225 };
+  const { assemblies, dx, dy } = fitLayout(items, size);
+  assert.equal(dx, 150);
+  assert.equal(dy, 100);
+  assert.deepEqual(
+    assemblies.map((a) => [a.xMm, a.yMm]),
+    [
+      [62.501, 187.502],
+      [237.501, 187.502],
+    ],
+  );
+  assert.equal(fitLayout(items, { ...size, width: 225 }), undefined);
+  assert.equal(fitLayout(oct(), size), undefined);
+  assert.equal(items[0].xMm, 212.501);
 });
 
 test("sharing an edited Michelson leaves the other table and display preferences private", () => {

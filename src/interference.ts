@@ -564,7 +564,7 @@ function flight(
     const boundary = Math.min(
       edge(p.x, d.x, table.width),
       edge(p.y, d.y, table.depth),
-      1500,
+      Math.max(1500, table.width + table.depth),
     );
     const missed = !(limit > 0.001 && limit <= boundary);
     const { hit, kind, distance, normal, port } = nearest(

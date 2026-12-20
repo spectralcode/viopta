@@ -15,7 +15,9 @@ import {
   overlaps,
   posts,
   specimens,
-  table,
+  defaultTable,
+  validDimension,
+  type Table,
   travel,
   type Assembly,
 } from "./catalog.ts";
@@ -33,6 +35,7 @@ import {
 import { defaults, lightLimits, sweepSamples } from "./source.ts";
 
 export type Project = {
+  table: Table;
   beamHeightMm: number;
   assemblies: Assembly[];
   measurement?: Measurement;
@@ -44,7 +47,13 @@ const version = 1;
 
 // A demo's workspace is the user's other table. Keep it out of shared files.
 export function serializeProject(project: Project) {
-  const { beamHeightMm, example, measurement, assemblies } = project;
+  const {
+    table = defaultTable,
+    beamHeightMm,
+    example,
+    measurement,
+    assemblies,
+  } = project;
   const file = {
     format: "viota",
     version,
@@ -198,11 +207,16 @@ export function parseProject(text: string): Project {
   const { table: size, example, beamHeightMm, assemblies, measurement } = file;
   if (
     !record(size) ||
-    size.width !== table.width ||
-    size.depth !== table.depth ||
-    size.pitch !== table.pitch
+    !validDimension(size.width) ||
+    !validDimension(size.depth) ||
+    size.pitch !== defaultTable.pitch
   )
     throw new Error("This project needs a different optical table.");
+  const table: Table = {
+    width: size.width,
+    depth: size.depth,
+    pitch: size.pitch,
+  };
   if (
     !between(beamHeightMm, beamHeightLimits) ||
     !Array.isArray(assemblies) ||
@@ -223,7 +237,7 @@ export function parseProject(text: string): Project {
     if (
       !validAssembly(a, !!stations.length, stations[items.length]) ||
       (a.role && instrumentUsed(items, a.role)) ||
-      !fitsTable(a) ||
+      !fitsTable(a, table) ||
       overlaps(a, items) ||
       ((a.post || a.optic === "Slide") && !travel(a).fits)
     )
@@ -242,5 +256,5 @@ export function parseProject(text: string): Project {
       (first.baseRotationRad ?? 0) !== (second.baseRotationRad ?? 0))
   )
     throw new Error("Both OCT reference mirrors must share one stage.");
-  return { beamHeightMm, example, measurement, assemblies: items };
+  return { table, beamHeightMm, example, measurement, assemblies: items };
 }

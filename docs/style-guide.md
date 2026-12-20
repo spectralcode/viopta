@@ -35,6 +35,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Confocal image | `Confocal image` | Optical section measured through each fluorescence detection path. |
 | Layout | `layout` | Positions, orientations and connections of parts on the table. |
 | Table | `table` | Mounting surface. A breadboard is one type of table. |
+| Table size | `table.width`, `table.depth` | Width along X and depth along Y in millimeters, saved with the project. |
+| Background | `background` | Local 3D view preference. **Auto** follows the theme gradient. |
 | Catalog | `catalog` | Available parts and assemblies. |
 | Part | `part` | One item, such as a mirror, post or screw. |
 | Assembly | `assembly` | Connected parts that move together and can be edited individually. |

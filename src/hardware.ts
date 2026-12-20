@@ -247,7 +247,7 @@ export function makeTable(real: boolean) {
   const screw = grubScrew(real);
   screw.position.set(width - 5 * r + 0.62, 5 * r - 0.46, -1.77);
   group.add(screw);
-  return { root: group, screw };
+  return { root: group, screw, table };
 }
 
 // The tip rests on the bore floor with the socket leaning toward the rim.

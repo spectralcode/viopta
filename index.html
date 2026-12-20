@@ -84,6 +84,9 @@
           Save project <kbd aria-hidden="true">Ctrl+S</kbd>
         </button>
         <button id="save" data-icon="camera">Save image</button>
+        <button id="tableSettings" data-icon="grid">
+          Table and background
+        </button>
         <div id="fileHistory">
           <button id="fileUndo" data-icon="undo">Undo</button>
           <button id="fileRedo" data-icon="redo">Redo</button>
@@ -100,7 +103,7 @@
       <section id="view" aria-label="Virtual optical table">
         <canvas
           tabindex="0"
-          aria-label="Drag a part to move its assembly. Select a part for blue arrows along the table rows and red arrows for rotation. Hold Shift for fine adjustment. Drag the table to orbit, right drag to pan, scroll to zoom around the pointer."
+          aria-label="Drag a part to move its assembly. Select a part for blue arrows along the table rows and red arrows for rotation. Hold Shift for fine adjustment. Drag the table to orbit, right drag to pan, scroll to zoom around the pointer. Right-click empty space for table size and background."
         ></canvas>
         <svg id="guide" aria-hidden="true"><path /></svg>
         <div id="translate" hidden></div>
@@ -335,8 +338,14 @@
         </div>
       </aside>
       <footer>
-        <span data-icon="grid">600 × 450 mm</span><span class="divider"></span
-        ><span>M6 · 25 mm grid</span>
+        <button
+          id="tableSize"
+          data-icon="grid"
+          title="Change table size and background"
+        >
+          <span id="dimensions"></span><span data-icon="down"></span>
+        </button>
+        <span class="divider"></span><span id="gridPitch"></span>
         <div class="hints">
           <span data-icon="orbit">Drag to orbit</span
           ><span data-icon="pan">Right drag to pan</span
