@@ -4,7 +4,6 @@ import { dispose, makeAssembly, makeTable } from "./hardware";
 import {
   baseHeight,
   carriage,
-  degrees,
   directions,
   isOct,
   replaceAssembly,
@@ -546,7 +545,10 @@ export const moveArrows = directions.map((direction) => {
   const sign = direction.sign > 0 ? "+" : "−";
   button.dataset.icon = "move";
   button.setAttribute("aria-keyshortcuts", direction.key);
-  button.title = `Drag along ${axis}. Click for ${sign}${table.pitch} mm. Shift-click for ${sign}1 µm.`;
+  button.setAttribute(
+    "aria-description",
+    `Drag along ${axis}. Click for ${sign}${table.pitch} mm. Shift-click for ${sign}1 µm.`,
+  );
   button.setAttribute("aria-label", `Move along ${sign}${axis}`);
   translationGuide.append(button);
   return { button, direction };
@@ -804,9 +806,6 @@ function assemblyArrows(a: Assembly) {
     }
     arc.setAttribute("d", path);
   });
-  const angle = post ? a.rotationRad : (a.baseRotationRad ?? 0);
-  byId("rotationValue").textContent =
-    (post ? "Post " : "Assembly ") + degrees(angle) + "°";
   rotationGuide.style.display = "";
 }
 export function rotationHandle(e: PointerEvent) {

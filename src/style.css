@@ -630,26 +630,9 @@ button[aria-pressed="true"] {
 #rotate:active {
   cursor: grabbing;
 }
-.dragHint {
-  display: grid;
-  gap: 4px;
-  position: fixed;
-  pointer-events: none;
-  transform: translate(-50%, -100%);
-  padding: 6px 12px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-#rotationGuide:not(:has(#rotate:hover, #rotate:active)) + #rotationHint {
-  display: none;
-}
 .adjustTip {
   display: block;
   margin-top: 6px;
-}
-.dragHint span,
-.adjustTip {
   color: var(--muted);
   font-size: 12px;
 }

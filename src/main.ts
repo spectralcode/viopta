@@ -1018,7 +1018,7 @@ function inspect() {
  ${offGrid ? '<div class="warn">Off grid <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
- <div class="turns"><span>Rotate assembly</span><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
+ <div class="turns"><span>Rotate assembly</span><output id="baseAngle" aria-label="Base rotation">${degrees(a.baseRotationRad ?? 0)}°</output><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
   ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small class="adjustTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
@@ -1347,10 +1347,10 @@ function drag(
   click?: () => void,
 ) {
   const el = e.currentTarget as HTMLElement;
+  canvas.removeAttribute("title");
   el.setPointerCapture(e.pointerId);
   let next = start;
   cancelDrag = () => {
-    translationHint.hidden = true;
     el.onpointermove = el.onpointerup = el.onpointercancel = null;
     el.releasePointerCapture(e.pointerId);
     cancelDrag = undefined;
@@ -1368,6 +1368,7 @@ function drag(
     view.update(next);
     input("x").value = String(next.xMm);
     input("y").value = String(next.yMm);
+    byId("baseAngle").textContent = degrees(next.baseRotationRad ?? 0) + "°";
     if (next.post) {
       input("height").value = input("heightRange").value = String(
         next.heightMm,
@@ -1398,12 +1399,7 @@ function moveAssembly(e: PointerEvent, direction?: Direction) {
     a,
     (event) => {
       const q = view.point(event, 0, direction?.axis);
-      if (!q) return a;
-      const next = move(q, event.shiftKey);
-      translationHint.hidden = false;
-      byId("translationValue").textContent = coordinates(next);
-      followPointer(translationHint, event);
-      return next;
+      return q ? move(q, event.shiftKey) : a;
     },
     direction ? () => edit(nudge(a, direction, e.shiftKey)) : undefined,
   );
@@ -1550,16 +1546,7 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 const arrows = byId("rotate");
-const translationHint = byId("translationHint");
 const sensitivity = (e: PointerEvent) => (e.shiftKey ? fineScale : 1);
-function followPointer(hint: HTMLElement, e: PointerEvent) {
-  const margin = hint.offsetWidth / 2 + 8;
-  hint.style.left = clamp(e.clientX, margin, innerWidth - margin) + "px";
-  hint.style.top = (e.clientY < 150 ? e.clientY + 92 : e.clientY - 24) + "px";
-}
-arrows.addEventListener("pointermove", (e) =>
-  followPointer(byId("rotationHint"), e),
-);
 function fineMode(e: KeyboardEvent) {
   document.body.classList.toggle("fine", e.shiftKey);
   if (placing && placementPointer && e.key === "Shift" && !e.repeat)
