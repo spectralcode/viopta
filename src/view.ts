@@ -41,7 +41,7 @@ import { balanced, diodePower, scan } from "./oct";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
-export const byId = (id: string) => document.getElementById(id)!;
+import { byId, button, details, select as selectField } from "./controls";
 const canvas = document.querySelector("canvas")!;
 const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
 if (!context) byId("unavailable").hidden = false;
@@ -277,7 +277,7 @@ function reading(
   fraction?: number,
 ) {
   const index = items.indexOf(sensor);
-  const row = byId("meter" + index) as HTMLButtonElement;
+  const row = button("meter" + index);
   const relative = fraction === undefined;
   plot.record(index, value, relative);
   row.disabled = canvas.classList.contains("placing");
@@ -401,7 +401,7 @@ function simulate() {
         " · " +
         (span || "16 × 10") +
         " µm";
-      const gain = byId("scanGain") as HTMLSelectElement;
+      const gain = selectField("scanGain");
       const render = () =>
         images.querySelectorAll("canvas").forEach((canvas, i) => {
           const result = results[i] ?? results[0];
@@ -992,8 +992,7 @@ function resize() {
   orthographic.updateProjectionMatrix();
   if (changed && overview) {
     if (width < 640)
-      for (const id of ["detector", "microscope"])
-        (byId(id) as HTMLDetailsElement).open = false;
+      for (const id of ["detector", "microscope"]) details(id).open = false;
     frame("3D", true);
   } else draw();
 }

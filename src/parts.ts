@@ -1,0 +1,165 @@
+import {
+  adapter,
+  bases,
+  diodeRadiusMm,
+  foldMirror,
+  focalLength,
+  holders,
+  isObjective,
+  micrometer,
+  optics,
+  posts,
+  screenWidthMm,
+  standardAssembly,
+  title,
+  washer,
+  type Assembly,
+  type Base,
+  type Optic,
+} from "./catalog.ts";
+import { description } from "./channels.ts";
+import { lightFor } from "./source.ts";
+
+export const baseList = Object.keys(bases) as Base[];
+export const opticList = Object.keys(optics) as Optic[];
+
+type Part = {
+  key: string;
+  name: string;
+  id: string;
+  details?: string;
+  focus?: string;
+};
+export function partList(a: Assembly) {
+  const parts: Part[] = [];
+  const onStage = a.stageMm !== undefined;
+  const slide = a.optic === "Slide";
+  const stage = onStage
+    ? `The ${a.base} base holds the post across the ${micrometer.id} carriage. Two recessed M6 screws secure the stage to the table.\nAdjust the micrometer to move the mirror.`
+    : undefined;
+  if (a.role && !a.optic) {
+    const head = (id: string, details: string) =>
+      parts.push({ key: "head", name: title(a), id, details });
+    if (a.role === "Screen")
+      head(
+        `${screenWidthMm} mm screen`,
+        "Use Measure → Interferogram to inspect the screen. Scroll to zoom in on fringes.",
+      );
+    else if (a.role === "Sample")
+      head(
+        "Single reflector",
+        "A single reflecting surface moves along the sample arm. Depth is measured in air.",
+      );
+    else if (a.role.startsWith("Detector"))
+      head(
+        `Balanced pair · Ø${2 * diodeRadiusMm} mm`,
+        "The two matched heads feed a single balanced photodetector. The receiver subtracts the − channel from the + channel.",
+      );
+    else
+      head(
+        "50/50 cube",
+        "A 50/50 cube splits or recombines beams. Rotate it 90° to change the reflected direction.",
+      );
+  }
+  if (a.optic) {
+    const o = optics[a.optic];
+    const micro = o.type === "Microscopy";
+    parts.push({
+      key: "optic",
+      name: micro ? o.name : o.type,
+      id:
+        a.optic === "Source"
+          ? lightFor(a).wavelengthNm + " nm"
+          : a.optic === "Generic"
+            ? "Generic · " + focalLength(a) + " mm"
+            : micro && !isObjective(a.optic)
+              ? description(a)
+              : a.optic,
+      focus: a.optic === "Source" ? "wavelengthNm" : undefined,
+    });
+    parts.push({
+      key: "mount",
+      name: slide ? "XYZ stage" : micro ? "Mount" : o.type + " mount",
+      id: foldMirror(a) ? o.mount + " · Offset plate" : o.mount,
+      focus: slide ? "focusUm" : undefined,
+      details: foldMirror(a)
+        ? `Each ${o.mount} sits on an offset plate that centers its mirror face over the post. Both posts ride on one ${adapter.width} × ${adapter.depth} × ${adapter.height} mm adapter with four 1/4-20 screws and flat washers.`
+        : stage,
+    });
+  }
+  if (a.post) {
+    parts.push({ key: "post", name: "Post", id: `TR${a.post}/M` });
+    parts.push({
+      key: "postHolder",
+      name: "Post holder",
+      id: `PH${a.postHolder}/M`,
+    });
+  }
+  if (onStage)
+    parts.push({
+      key: "stage",
+      name: foldMirror(a) ? "Shared stage" : "Micrometer stage",
+      id: `${micrometer.id} · ${2 * micrometer.limitMm} mm travel`,
+      focus: "travel",
+    });
+  if (a.base !== "direct")
+    parts.push({ key: "base", name: "Base", id: a.base, details: stage });
+  if (a.base !== "direct" || slide) {
+    const count = slide ? 4 : 2;
+    const hardware = (key: string, name: string, id: string, note: string) =>
+      parts.push({
+        key,
+        name: name + " × " + count,
+        id,
+        details: `${id} · ${note}\nEach slot takes one screw and one flat washer under its head. Included with this assembly.`,
+      });
+    hardware(
+      "washers",
+      "Flat washers",
+      onStage ? "1/4 in" : "M6 · ISO 7089",
+      `Ø${washer.innerMm} mm bore · Ø${washer.outerMm} mm outside · ${washer.thicknessMm} mm thick`,
+    );
+    hardware(
+      "screws",
+      "Socket screws",
+      onStage ? "1/4-20 × 3/4 in" : "M6 × 20 mm",
+      onStage
+        ? "Check thread engagement in the PT1 carriage."
+        : "Check the available thread depth on your table.",
+    );
+  }
+  return parts;
+}
+
+export function alternatives(a: Assembly, key: string): Assembly[] {
+  switch (key) {
+    case "optic":
+      return opticList
+        .filter((id) => optics[id].mount === optics[a.optic!].mount)
+        .map((optic) => ({
+          ...a,
+          optic,
+          bandNm: optic === a.optic ? a.bandNm : undefined,
+        }));
+    case "post":
+    case "postHolder":
+      return [...(key === "post" ? posts : holders)]
+        .sort((x, y) => x - y)
+        .map((length) => ({ ...a, [key]: length }));
+    case "base":
+      return baseList
+        .filter((base) => base !== "direct")
+        .map((base) => ({ ...a, base }));
+    case "mount":
+      return baseList.map((base) => {
+        const { post, postHolder } = standardAssembly(
+          base,
+          a.optic,
+          a.heightMm,
+        );
+        return { ...a, base, post, postHolder };
+      });
+    default:
+      return [];
+  }
+}

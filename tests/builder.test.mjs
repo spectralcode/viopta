@@ -19,6 +19,21 @@ import { collectedPower } from "../src/detector.ts";
 import { balanced, scan } from "../src/oct.ts";
 import { detectorScans } from "../src/microscope.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
+import { alternatives, partList } from "../src/parts.ts";
+
+test("replacing a mount support preserves the optic settings and alignment", () => {
+  const lens = {
+    ...standardAssembly("BA1/M", "Generic", 105),
+    rotationRad: 0.1,
+    baseRotationRad: 0.4,
+    focalLengthMm: -50,
+  };
+  const direct = alternatives(lens, "mount").find((a) => a.base === "direct");
+  const { post, postHolder } = standardAssembly("direct", "Generic", 105);
+  assert.deepEqual(direct, { ...lens, base: "direct", post, postHolder });
+  assert.ok(!partList(direct).some((p) => p.key === "base"));
+  assert.ok(partList(lens).some((p) => p.key === "washers"));
+});
 
 function build(measurement) {
   let project = { beamHeightMm: 105, assemblies: [], measurement };
