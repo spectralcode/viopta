@@ -1,0 +1,120 @@
+import FFT from "fft.js";
+
+// Transverse coordinates are in beam radii. The reference Gaussian carries
+// the rapidly changing quadratic phase and scale, even through a focus.
+const size = 128,
+  pitch = 8 / size,
+  half = size / 2;
+const fft = new FFT(size);
+const grid = () => new Float64Array(2 * size * size);
+
+function phaseTable(angle: (i: number) => number) {
+  const values = new Float64Array(2 * size);
+  for (let i = 0; i < size; i++) {
+    const a = angle(i);
+    values[2 * i] = Math.cos(a);
+    values[2 * i + 1] = Math.sin(a);
+  }
+  return values;
+}
+
+function rotate(row: Float64Array, phase: Float64Array) {
+  for (let i = 0; i < row.length; i += 2) {
+    const re = row[i],
+      im = row[i + 1];
+    row[i] = re * phase[i] - im * phase[i + 1];
+    row[i + 1] = im * phase[i] + re * phase[i + 1];
+  }
+}
+
+// Scaled Fresnel propagation is a fractional Fourier transform in the
+// Gaussian frame. Apply a phase, a convolution and a phase along each axis.
+// Transposing after each axis keeps all transforms contiguous.
+export function propagate(data: Float64Array, angle: number) {
+  const turns = Math.round(angle / Math.PI);
+  const a = angle - turns * Math.PI;
+  const before = phaseTable(
+    (i) => -Math.tan(a / 2) * ((i - half) * pitch) ** 2,
+  );
+  const kernel = phaseTable(
+    (i) =>
+      a / 2 -
+      Math.sin(a) * ((Math.PI * Math.min(i, size - i)) / (size * pitch)) ** 2,
+  );
+  const scratch = grid(),
+    spectrum = new Float64Array(2 * size);
+  for (const [src, dest] of [
+    [data, scratch],
+    [scratch, data],
+  ]) {
+    for (let i = 0; i < size; i++) {
+      const row = src.subarray(i * size * 2, (i + 1) * size * 2);
+      rotate(row, before);
+      fft.transform(spectrum, row);
+      rotate(spectrum, kernel);
+      fft.inverseTransform(row, spectrum);
+      rotate(row, before);
+      for (let j = 0; j < size; j++) {
+        const k = 2 * (i + size * (turns % 2 ? (size - j) % size : j));
+        dest[k] = row[j * 2];
+        dest[k + 1] = row[j * 2 + 1];
+      }
+    }
+  }
+}
+
+export function spatialField(gaussian: boolean) {
+  let data: Float64Array | undefined;
+  let previous = 0;
+  let power = 1;
+  function sampleMask(transmission: (x: number, y: number) => number) {
+    const initial = !data;
+    data ??= grid();
+    let total = 0;
+    for (let j = 0, k = 0; j < size; j++)
+      for (let i = 0; i < size; i++, k += 2) {
+        const x = (i - half) * pitch,
+          y = (j - half) * pitch;
+        if (initial) data[k] = Math.exp(-x * x - y * y);
+        const t = transmission(x, y);
+        data[k] *= t;
+        data[k + 1] *= t;
+        total += data[k] ** 2 + data[k + 1] ** 2;
+      }
+    power = Math.min(1, (total * pitch * pitch * 2) / Math.PI);
+  }
+  if (!gaussian)
+    sampleMask((x, y) =>
+      x * x + y * y <= 1 ? Math.exp(x * x + y * y) / Math.SQRT2 : 0,
+    );
+  function advance(gouy: number) {
+    if (data && Math.abs(gouy - previous) > 1e-10)
+      propagate(data, gouy - previous);
+    previous = gouy;
+  }
+  function at(x: number, y: number) {
+    if (!data) return { re: Math.exp(-x * x - y * y), im: 0 };
+    x = x / pitch + half;
+    y = y / pitch + half;
+    if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1)
+      return { re: 0, im: 0 };
+    const i = Math.floor(x),
+      j = Math.floor(y),
+      u = x - i,
+      v = y - j;
+    const k = 2 * (i + j * size);
+    const mix = (l: number) => data![l] * (1 - u) + data![l + 2] * u;
+    return {
+      re: mix(k) * (1 - v) + mix(k + 2 * size) * v,
+      im: mix(k + 1) * (1 - v) + mix(k + 2 * size + 1) * v,
+    };
+  }
+  return {
+    advance,
+    sampleMask,
+    at,
+    get power() {
+      return power;
+    },
+  };
+}

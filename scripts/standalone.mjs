@@ -4,6 +4,7 @@ const read = (path) => readFileSync("dist/" + path, "utf8");
 const notices = [
   "LICENSE",
   "thirdparty/three-LICENSE.txt",
+  "thirdparty/fft-LICENSE.txt",
   "thirdparty/vite-LICENSE.md",
 ]
   .map(read)

@@ -19,6 +19,7 @@ import {
   type Optic,
 } from "./catalog";
 import { icon, decorate } from "./icons";
+import { lensAlignment } from "./interference";
 import { defaults, lightFor, spectrum, type Light } from "./source";
 import * as view from "./view";
 import { byId, thumbnail } from "./view";
@@ -41,6 +42,7 @@ const past: Project[] = [],
   future: Project[] = [];
 let selected = 0;
 let placing: Assembly | undefined;
+let alignLens: ReturnType<typeof lensAlignment> | undefined;
 let timer = 0;
 let cancelDrag: (() => void) | undefined;
 
@@ -104,6 +106,7 @@ function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
   const next = snap(a, a.xMm, a.yMm);
   if (placing) {
+    alignLens = undefined;
     placing = next;
     view.update(next);
   } else if (a.xMm !== next.xMm || a.yMm !== next.yMm) {
@@ -232,7 +235,12 @@ function assemblies(id: Optic, attach: boolean) {
           ? () => {
               if (attach) {
                 const { xMm, yMm, rotationRad, baseRotationRad } = current();
-                edit({ ...a, xMm, yMm, rotationRad, baseRotationRad });
+                const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
+                edit(
+                  optics[id].type === "Lens"
+                    ? lensAlignment(others())(next)
+                    : next,
+                );
                 view.frame();
               } else place(a);
             }
@@ -404,12 +412,20 @@ function replacements(key: string) {
 function place(a: Assembly) {
   close();
   notice();
-  placing = a;
+  alignLens =
+    a.optic && optics[a.optic].type === "Lens"
+      ? lensAlignment(project.assemblies)
+      : undefined;
+  placing = alignLens?.(a) ?? a;
   byId("detector").hidden = true;
-  view.sync([...project.assemblies, a], project.assemblies.length);
+  view.sync([...project.assemblies, placing], project.assemblies.length);
   view.frame("Top", true);
   panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
   button("turn").onclick = () => rotateAssembly(1);
+  if (alignLens)
+    panel
+      .querySelector("p")!
+      .append(" The lens faces the nearest beam. Rotate manually to override.");
   button("cancel").onclick = cancelPlacement;
   canvas.classList.add("placing");
   canvas.focus();
@@ -426,6 +442,7 @@ function position(e: PointerEvent, confirm = false) {
   const point = view.point(e);
   if (!placing || !point) return;
   placing = snap(placing, point.x, point.y);
+  if (alignLens) placing = alignLens(placing);
   const blocked = overlaps(placing, project.assemblies);
   view.update(placing);
   canvas.style.cursor = blocked ? "not-allowed" : "crosshair";
@@ -645,8 +662,14 @@ function inspect() {
       .querySelector(".heading")!
       .insertAdjacentHTML(
         "afterend",
-        `<p class="prescription">N-BK7 · ${optics[a.optic].description}<br>Profile from Thorlabs Zemax data</p>`,
+        `<p class="prescription">N-BK7 · ${optics[a.optic].description}<br>Profile from Thorlabs Zemax data</p><button class="link" id="aimLens">Align lens to beam</button>`,
       );
+    button("aimLens").onclick = () => {
+      const next = lensAlignment(others())(a);
+      if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)
+        notice("No change. Place the lens center on a beam to align it.");
+      else edit(next);
+    };
   }
   if (mirror) {
     for (const key of ["pitchRad", "yawRad"] as const) {

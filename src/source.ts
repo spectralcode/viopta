@@ -72,7 +72,7 @@ export function envelope(light: Light) {
   let x = light.diameterMm / 2,
     y = 0,
     u = light.divergenceMrad / 1000;
-  let v = light.gaussian ? (light.wavelengthNm * 1e-6) / (Math.PI * x) : 0;
+  let v = (light.wavelengthNm * 1e-6) / (Math.PI * x);
   function travel(distance: number) {
     x += distance * u;
     y += distance * v;
@@ -91,6 +91,9 @@ export function envelope(light: Light) {
     },
     get radius() {
       return Math.max(0.00001, Math.hypot(x, y));
+    },
+    radiusAt(distance: number) {
+      return Math.hypot(x + u * distance, y + v * distance);
     },
     get focus() {
       return -(x * u + y * v) / (u * u + v * v);

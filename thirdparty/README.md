@@ -9,6 +9,8 @@ The MIT license in the project root covers original viota work. Other authors re
 
 ## Optical data
 
+- [fft.js 4.0.4](https://www.npmjs.com/package/fft.js/v/4.0.4) performs the Fourier transforms for diffraction. See the [MIT notice](fft-LICENSE.txt). The optical calculations use [fractional Fourier propagation](https://www.ee.bilkent.edu.tr/~haldun/publications/ozaktas121.pdf) in a Gaussian reference frame.
+
 The two N-BK7 lenses use numeric parameters extracted from the manufacturer's Zemax files. The source files remain external. Download **Zemax (ZMX)** under Support Documents on [LB1471](https://www.thorlabs.com/item/LB1471) (3361-S03.zmx) and [LB1676](https://www.thorlabs.com/item/LB1676) (3364-S03.zmx). Name the downloads `LB1471.zmx` and `LB1676.zmx`, then run `node scripts/lenses.mjs <folder>`. The script verifies the two standard spherical surfaces and generates the dimensions in `src/lenses.json`. The [catalog](https://www.thorlabs.com/catalogpages/V21/676.PDF) rounds the center thicknesses.
 
 The meshes, materials and icons are original. No vendor CAD, product photos, logos or original lens files are included. Thorlabs part numbers identify nominal reference products. No manufacturer endorsement is implied.

@@ -66,6 +66,7 @@ Generated from package-lock.json, including optional platform builds.
 | [esbuild](https://www.npmjs.com/package/esbuild/v/0.28.2) | 0.28.2 | MIT | Development |
 | [fdir](https://www.npmjs.com/package/fdir/v/6.5.0) | 6.5.0 | MIT | Development |
 | [fflate](https://www.npmjs.com/package/fflate/v/0.8.4) | 0.8.4 | MIT | Development |
+| [fft.js](https://www.npmjs.com/package/fft.js/v/4.0.4) | 4.0.4 | MIT | Runtime |
 | [fsevents](https://www.npmjs.com/package/fsevents/v/2.3.3) | 2.3.3 | MIT | Development |
 | [meshoptimizer](https://www.npmjs.com/package/meshoptimizer/v/0.22.0) | 0.22.0 | MIT | Development |
 | [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.20) | 3.3.20 | MIT | Development |

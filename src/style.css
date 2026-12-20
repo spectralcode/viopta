@@ -314,6 +314,15 @@ button.dial:hover:enabled {
   color: #007069;
   margin-bottom: 12px;
 }
+#span {
+  align-self: center;
+  font-variant-numeric: tabular-nums;
+}
+#fitBeam.link {
+  min-height: 26px;
+  margin: 0;
+  padding: 4px 6px;
+}
 #losses div {
   padding: 3px 0;
 }

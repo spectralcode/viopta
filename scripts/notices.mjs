@@ -21,6 +21,11 @@ writeFileSync(
   ].join("\n"),
 );
 cpSync("node_modules/three/LICENSE", "thirdparty/three-LICENSE.txt");
+const fft = readFileSync("node_modules/fft.js/README.md", "utf8").split(
+  "#### LICENSE",
+)[1];
+if (!fft?.includes("Copyright")) throw Error("Check the fft.js notice");
+writeFileSync("thirdparty/fft-LICENSE.txt", fft.trim() + "\n");
 cpSync("node_modules/vite/LICENSE.md", "thirdparty/vite-LICENSE.md");
 cpSync("thirdparty", "dist/thirdparty", { recursive: true });
 cpSync("LICENSE", "dist/LICENSE");

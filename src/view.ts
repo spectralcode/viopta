@@ -2,7 +2,7 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
 import { footprint, offset, table, type Assembly } from "./catalog";
-import { trace, traceFree, pattern } from "./interference";
+import { trace, traceFree, pattern, detectorSpan } from "./interference";
 import { output, spectrum, type Light } from "./source";
 
 export const byId = (id: string) => document.getElementById(id)!;
@@ -30,7 +30,7 @@ function showPath(
   const power = output(light);
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
-  const { path, radii, spots } = beam;
+  const { path, radii, fractions, spots } = beam;
   if (byId("paths").getAttribute("aria-pressed") === "true") {
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -38,13 +38,15 @@ function showPath(
       if (a.distanceTo(b) < 0.001) continue;
       const shape = new T.BufferGeometry().setFromPoints([a, a, b, b]);
       shape.setIndex([0, 1, 2, 2, 1, 3]);
-      const r = Math.max(0.55, radii[i - 1]),
-        s = Math.max(0.55, radii[i]);
+      const r = Math.hypot(0.23, radii[i - 1]),
+        s = Math.hypot(0.23, radii[i]);
       shape.setAttribute(
         "edge",
         new T.Float32BufferAttribute([-r, r, -s, s], 1),
       );
-      const split = "splitIndex" in beam && i > beam.splitIndex;
+      const split =
+        "splitIndex" in beam && beam.splitIndex && i > beam.splitIndex;
+      const returned = split && i === path.length - 1;
       const material = new T.ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -52,7 +54,10 @@ function showPath(
         blending: T.AdditiveBlending,
         uniforms: {
           tint: { value: color },
-          power: { value: power * (split ? 0.5 : 1) },
+          power: {
+            value:
+              power * fractions[i - 1] * (returned ? 0.25 : split ? 0.5 : 1),
+          },
           gaussian: { value: light.gaussian },
           axis: { value: b.clone().sub(a).normalize() },
         },
@@ -63,7 +68,8 @@ function showPath(
           void main(){
             vec4 p=modelViewMatrix*vec4(position,1.);
             vec3 dir=mat3(modelViewMatrix)*axis;
-            vec2 normal=vec2(-dir.y,dir.x);
+            vec3 sight=isOrthographic ? vec3(0.,0.,1.) : normalize(-p.xyz);
+            vec2 normal=cross(sight,dir).xy;
             p.xy+=normal/max(length(normal),0.0001)*edge*2.7;
             offset=vec2(edge,abs(edge));
             gl_Position=projectionMatrix*p;
@@ -76,8 +82,8 @@ function showPath(
           void main(){
             float r=2.7*offset.x/offset.y;
             float profile=gaussian?exp(-2.*r*r):sqrt(max(0.,1.-r*r));
-            float glow=0.16*exp(-0.55*r*r);
-            float brightness=min(0.76,0.215*sqrt(power/offset.y));
+            float glow=0.115*exp(-0.55*r*r);
+            float brightness=1.-exp(-0.32*sqrt(power/offset.y));
             gl_FragColor=vec4(tint,brightness*(profile+glow));
             #include <colorspace_fragment>
           }`,
@@ -87,7 +93,11 @@ function showPath(
     }
   }
   for (const spot of spots) {
-    if (skip && spot.point.distanceTo(path[skip]) < 0.01) continue;
+    if (
+      skip &&
+      path.slice(0, skip + 1).some((p) => spot.point.distanceTo(p) < 0.01)
+    )
+      continue;
     const glow = new T.Mesh(
       new T.PlaneGeometry(1, 1),
       new T.ShaderMaterial({
@@ -115,15 +125,16 @@ function showPath(
     beams.add(glow);
   }
 }
-byId("paths").onclick = () => {
-  const b = byId("paths");
-  b.setAttribute(
-    "aria-pressed",
-    String(b.getAttribute("aria-pressed") !== "true"),
-  );
-  dirty = true;
-  draw();
-};
+for (const id of ["paths", "fitBeam"])
+  byId(id).onclick = () => {
+    const b = byId(id);
+    b.setAttribute(
+      "aria-pressed",
+      String(b.getAttribute("aria-pressed") !== "true"),
+    );
+    dirty = true;
+    draw();
+  };
 function simulate() {
   dirty = false;
   dispose(beams);
@@ -149,7 +160,7 @@ function simulate() {
   }
   const result = trace(items);
   const { light, screen, horizontal, a, b } = result;
-  const { color, falseColor } = spectrum(light.wavelengthNm);
+  const { falseColor } = spectrum(light.wavelengthNm);
   showPath(a, light);
   showPath(b, light, b.splitIndex);
   byId("readout").textContent =
@@ -158,26 +169,23 @@ function simulate() {
     " nm" +
     (falseColor ? " · false color" : "");
   const display = byId("fringes") as HTMLCanvasElement;
-  const ctx = display.getContext("2d")!,
-    size = display.width;
-  if (result.rayHits) {
-    ctx.fillStyle = "#04080a";
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#" + color.toString(16).padStart(6, "0");
-    if (output(light) * result.transmission > 1e-8)
-      for (const p of [...a.hits, ...b.hits])
-        ctx.fillRect(
-          size * (0.5 + p.clone().sub(screen).dot(horizontal) / 25.4),
-          size * (0.5 - (p.z - screen.z) / 25.4),
-          2,
-          2,
-        );
-  } else {
+  const fit = byId("fitBeam").getAttribute("aria-pressed") === "true";
+  const size = display.width;
+  const span = fit ? detectorSpan(result) : 25.4;
+  byId("span").textContent = Number(span.toPrecision(3)) + " mm";
+  function expose(target: HTMLCanvasElement, width: number) {
+    const ctx = target.getContext("2d")!;
     const image = ctx.createImageData(size, size);
-    pattern(result, image.data, size);
+    pattern(result, image.data, size, width);
     ctx.putImageData(image, 0, 0);
   }
-  const texture = new T.CanvasTexture(display);
+  expose(display, span);
+  const surface = span === 25.4 ? display : document.createElement("canvas");
+  if (surface !== display) {
+    surface.width = surface.height = size;
+    expose(surface, 25.4);
+  }
+  const texture = new T.CanvasTexture(surface);
   texture.colorSpace = T.SRGBColorSpace;
   const monitor = new T.Mesh(
     new T.PlaneGeometry(25.4, 25.4),
@@ -200,11 +208,6 @@ function simulate() {
     })
     .join("");
   if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
-  else if (result.rayHits)
-    byId("losses").insertAdjacentHTML(
-      "beforeend",
-      "<div class='warn'>Showing ray hits only.</div>",
-    );
 }
 function backdrop() {
   const c = document.createElement("canvas");

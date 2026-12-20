@@ -12,7 +12,15 @@ import {
   turnAssembly,
   footprint,
 } from "../src/catalog.ts";
-import { trace, traceFree, pattern, throughLens } from "../src/interference.ts";
+import {
+  trace,
+  traceFree,
+  pattern,
+  throughLens,
+  detectorSpan,
+  lensAlignment,
+} from "../src/interference.ts";
+import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
 
 test("every mounted optic reaches the standard beam height with each support", () => {
@@ -88,13 +96,14 @@ test("equal arm lengths remove the rings", () => {
     const p = result.screen.clone().add(new Vector3(x, 0, 0));
     assert.ok(Math.abs(result.a.field(p).path - result.b.field(p).path) < 1e-9);
   }
-  // The Gaussian intensity still tapers. A uniform profile gives a flat field.
+  // A finite uniform disk can diffract. Equal paths still give equal fields.
   rig[2].light = { ...defaults, gaussian: false };
-  const pixels = picture(trace(rig));
-  assert.equal(
-    pixels[(64 * 128 + 64) * 4 + 1],
-    pixels[(64 * 128 + 92) * 4 + 1],
-  );
+  const { a, b, screen } = trace(rig);
+  for (const x of [0, 2, 6]) {
+    const p = screen.clone().add(new Vector3(x, 0, 0));
+    assert.ok(Math.abs(a.field(p).re - b.field(p).re) < 1e-8);
+    assert.ok(Math.abs(a.field(p).im - b.field(p).im) < 1e-8);
+  }
 });
 test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
   const rig = michelson();
@@ -125,7 +134,8 @@ test("an opaque post before the beam splitter removes both contributions", () =>
   const { a, b, screen } = trace(rig);
   for (const arm of [a, b]) {
     assert.equal(arm.lost, arm.total);
-    assert.equal(arm.field(screen).amplitude, 0);
+    assert.equal(arm.field(screen).re, 0);
+    assert.equal(arm.field(screen).im, 0);
   }
 });
 test("Zemax singlets refract parallel light to their nominal focal lengths", () => {
@@ -145,7 +155,6 @@ test("the input lens focuses the beam and sets the returning wavefronts", () => 
   const rig = michelson();
   const result = trace(rig);
   const { a, b } = result;
-  assert.equal(result.rayHits, false);
   assert.equal(a.lensCount, 1);
   assert.equal(b.lensCount, 1);
   const focus = a.path[a.radii.indexOf(Math.min(...a.radii))];
@@ -208,5 +217,56 @@ test("source, splitter and screen rotation affect the Michelson trace", () => {
     rig[i] = turnAssembly(rig[i], 1);
     const { a, b } = trace(rig);
     assert.ok(a.lost === a.total || b.lost === b.total);
+  }
+});
+test("scaled diffraction preserves the fundamental mode and resolves the first Airy minimum", () => {
+  const field = spatialField(true);
+  field.sampleMask(() => 1);
+  for (const angle of [0.2, 1.3, Math.PI, 4.2]) {
+    field.advance(angle);
+    assert.ok(Math.abs(field.at(1, 0).re - Math.exp(-1)) < 1e-5);
+    assert.ok(Math.abs(field.at(1, 0).im) < 1e-5);
+  }
+  const disk = spatialField(false);
+  disk.advance(Math.PI / 2);
+  const amplitude = (x) => {
+    const { re, im } = disk.at(x, 0);
+    return Math.hypot(re, im);
+  };
+  assert.ok(
+    amplitude(0) > 0.6 && amplitude(1.916) < 0.04 && amplitude(2.6) > 0.06,
+  );
+});
+test("extra input, arm and detector lenses preserve interference and respond to tilt", () => {
+  for (const [xMm, yMm, passes] of [
+    [237.5, 187.5, 2],
+    [362.5, 187.5, 3],
+    [287.5, 262.5, 3],
+    [287.5, 112.5, 2],
+  ]) {
+    const rig = michelson();
+    const lens = lensAlignment(rig)({
+      ...standardAssembly("direct", "LB1676", 105),
+      xMm,
+      yMm,
+    });
+    assert.ok(
+      Math.abs(lens.rotationRad - (xMm === 287.5 ? 0 : Math.PI / 2)) < 1e-8,
+    );
+    rig.push(lens);
+    const r = trace(rig);
+    assert.equal(Math.max(r.a.lensCount, r.b.lensCount), passes);
+    const capture = (res) => {
+      const pixels = new Uint8ClampedArray(128 * 128 * 4);
+      pattern(res, pixels, 128, detectorSpan(r));
+      return pixels;
+    };
+    const coherent = capture(r);
+    assert.ok(coherent.some((v, i) => i % 4 === 1 && v > 100));
+    rig[2].light = { ...defaults, bandwidthNm: 1 };
+    assert.notDeepEqual(coherent, capture(trace(rig)));
+    rig[2].light = defaults;
+    rig[0].pitchRad = 0.0002;
+    assert.notDeepEqual(coherent, capture(trace(rig)));
   }
 });

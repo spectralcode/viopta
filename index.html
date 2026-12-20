@@ -90,6 +90,12 @@
             height="216"
             aria-label="Interference on a 25.4 mm screen"
           ></canvas>
+          <div class="detector-actions">
+            <span id="span"></span
+            ><button id="fitBeam" class="link" aria-pressed="true">
+              Fit beam
+            </button>
+          </div>
           <div id="losses"></div>
           <label for="beamSize"
             >Beam diameter <output id="diameter"></output
@@ -188,10 +194,10 @@
       </p>
       <p>
         Clipping checks sample 317 rays within the beam diameter. The detector
-        uses paraxial fields and relative intensity. Multiple lens passes or a
-        partially clipped beam with a blocked center switch to ray hits. The
-        model omits aperture diffraction, coating phase and the other output
-        port.
+        combines both fields after every lens pass. It models diffraction at
+        apertures and adjusts exposure near a focus. Fit beam magnifies the
+        center of the screen. The scalar paraxial approximation omits coating
+        phase, strong aberrations and the other output port.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

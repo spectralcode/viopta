@@ -1,4 +1,5 @@
-import { Vector3 as V } from "three";
+import { Line3, Quaternion, Vector3 as V } from "three";
+import { spatialField } from "./wave.ts";
 import { table, type Assembly } from "./catalog.ts";
 import {
   axis,
@@ -9,7 +10,6 @@ import {
   spectrum,
   glassIndex,
   visibility,
-  type Light,
 } from "./source.ts";
 import lenses from "./lenses.json" with { type: "json" };
 
@@ -25,6 +25,7 @@ export function throughLens(
   a: Assembly,
   index = glassIndex(532),
   entry?: V,
+  reference = false,
 ) {
   const { radiusMm: r, thicknessMm: t } = lensData(a);
   const normalAxis = facing(a);
@@ -42,8 +43,9 @@ export function throughLens(
     if (side === 1) entry?.copy(p);
     const radial = p.clone().sub(vertex);
     if (
+      !reference &&
       radial.addScaledVector(normalAxis, -normalAxis.dot(radial)).length() >
-      11.45
+        11.45
     )
       return false;
     const normal = p.clone().sub(c).normalize().multiplyScalar(side);
@@ -65,9 +67,13 @@ export function mirrorPlane(a: Assembly) {
   return { point: center(a).addScaledVector(facing(a), 15.04), normal };
 }
 
-function beamPath(start: V, light: Light) {
+function beamPath(start: V, source: Assembly) {
+  const light = lightFor(source);
+  const transverse = spatialField(light.gaussian);
+  const { right, up } = launch(source);
   const wave = envelope(light),
     path = [start.clone()],
+    fractions = [1],
     radii = [wave.radius];
   const spots: { point: V; radius: number; normal: V }[] = [];
   let length = 0,
@@ -75,7 +81,56 @@ function beamPath(start: V, light: Light) {
     lensCount = 0;
   function add(p: V) {
     path.push(p.clone());
+    fractions.push(transverse.power);
     radii.push(wave.radius);
+  }
+  // Follow the chief ray even if a stop covers its center. The aperture
+  // acts on the entire complex field at this plane, before the next flight.
+  function aperture(
+    p: V,
+    d: V,
+    point: V,
+    normal: V,
+    clear: number,
+    splitter = false,
+  ) {
+    const offset = p.clone().sub(point);
+    const project = (v: V) =>
+      v
+        .clone()
+        .addScaledVector(d, -v.dot(normal) / d.dot(normal))
+        .multiplyScalar(wave.radius);
+    const h = project(right),
+      v = project(up);
+    const span = Math.max(h.length(), v.length());
+    if (offset.length() + 2.5 * span < clear) return;
+    transverse.advance(wave.gouy);
+    const q = new V();
+    transverse.sampleMask((x, y) => {
+      q.copy(offset).addScaledVector(h, x).addScaledVector(v, y);
+      const r = splitter
+        ? Math.hypot(q.x * normal.y - q.y * normal.x, q.z)
+        : q.length();
+      return r <= clear ? 1 : 0;
+    });
+    fractions[fractions.length - 1] = transverse.power;
+  }
+  function reflect(normal: V) {
+    right.reflect(normal);
+    up.reflect(normal);
+  }
+  function shadow(p: V, d: V, post: Assembly) {
+    const side = axis.clone().cross(d).normalize(),
+      q = new V(),
+      offset = p.clone().sub(center(post));
+    transverse.advance(wave.gouy);
+    transverse.sampleMask((x, y) => {
+      q.copy(offset)
+        .addScaledVector(right, x * wave.radius)
+        .addScaledVector(up, y * wave.radius);
+      return q.z <= 0 && Math.abs(q.dot(side)) < 12.5 ? 0 : 1;
+    });
+    fractions[fractions.length - 1] = transverse.power;
   }
   function advance(p: V, normal?: V) {
     const last = path[path.length - 1],
@@ -96,9 +151,18 @@ function beamPath(start: V, light: Light) {
         normal: normal.clone(),
       });
   }
-  function lens(a: Assembly, entry: V, p: V, n: number) {
+  function lens(a: Assembly, entry: V, p: V, n: number, incident: V, exit: V) {
     advance(entry, facing(a));
+    const normal = facing(a);
+    const front = center(a).addScaledVector(
+      normal,
+      (-Math.sign(incident.dot(normal)) * lensData(a).thicknessMm) / 2,
+    );
+    aperture(entry, incident, front, normal, 11.45);
     wave.lens(lensData(a).radiusMm, lensData(a).thicknessMm, n);
+    const refraction = new Quaternion().setFromUnitVectors(incident, exit);
+    right.applyQuaternion(refraction);
+    up.applyQuaternion(refraction);
     length += entry.distanceTo(p);
     opticalLength += entry.distanceTo(p) * n;
     lensCount++;
@@ -107,8 +171,15 @@ function beamPath(start: V, light: Light) {
   return {
     path,
     radii,
+    fractions,
     spots,
     wave,
+    transverse,
+    right,
+    up,
+    aperture,
+    reflect,
+    shadow,
     advance,
     lens,
     get length() {
@@ -128,7 +199,14 @@ const intersection = (p: V, d: V, point: V, normal: V) =>
   (point.dot(normal) - p.dot(normal)) / d.dot(normal);
 
 // Find the nearest additional optic or obstruction on a flight to the next plane.
-function nearest(p: V, d: V, max: number, items: Assembly[], skip?: Assembly) {
+function nearest(
+  p: V,
+  d: V,
+  max: number,
+  items: Assembly[],
+  skip?: Assembly,
+  reference?: Path,
+) {
   let distance = max,
     hit: Assembly | undefined,
     normal: V | undefined;
@@ -168,7 +246,10 @@ function nearest(p: V, d: V, max: number, items: Assembly[], skip?: Assembly) {
       }
     }
     if (u <= 0.001 || u >= distance) continue;
-    if (a.optic && r < 15 && Math.abs(h - a.heightMm) < 15) {
+    const margin = reference ? 2.5 * reference.wave.radiusAt(u) : 0;
+    if (reference && !a.optic && r < 12.5 + margin && h < a.heightMm + margin) {
+      kind = "shadow";
+    } else if (a.optic && r < 15 && Math.abs(h - a.heightMm) < 15) {
       kind = a.optic === "Source" ? "Source housing" : "Housing";
     } else if (r < 12.5 && h < a.heightMm - (a.optic ? 12 : 0)) {
       kind = "Post in path";
@@ -212,16 +293,18 @@ function flight(
       missed ? boundary : limit,
       items,
       previous,
+      target ? beam : undefined,
     );
     previous = hit;
     if (hit) route?.push(hit);
-    if (kind === "lens") {
+    if (kind === "lens" || (target && beam && kind === "Lens mount")) {
       const entry = new V();
-      if (!throughLens(p, d, hit!, n, entry)) {
+      const incident = beam && d.clone();
+      if (!throughLens(p, d, hit!, n, entry, !!beam && !!target)) {
         beam?.advance(p);
         return "Lens mount";
       }
-      beam?.lens(hit!, entry, p, n);
+      beam?.lens(hit!, entry, p, n, incident!, d);
       continue;
     }
     p.addScaledVector(d, distance);
@@ -229,7 +312,14 @@ function flight(
       p,
       normal ?? (kind === "clear" && !missed ? target?.normal : undefined),
     );
+    if (kind === "shadow") {
+      beam!.shadow(p, d, hit!);
+      if (beam!.transverse.power < 1e-10) return "Post in path";
+      continue;
+    }
     if (kind === "mirror" && !target) {
+      beam?.aperture(p, d, mirrorPlane(hit!).point, normal!, 12);
+      beam?.reflect(normal!);
       d.reflect(normal!);
       continue;
     }
@@ -264,7 +354,7 @@ function sample(source: Assembly, walk: (p: V, d: V) => void) {
 export function traceFree(source: Assembly, items: Assembly[]) {
   const p = center(source),
     light = lightFor(source),
-    beam = beamPath(p, light);
+    beam = beamPath(p, source);
   const n = glassIndex(light.wavelengthNm),
     route: Assembly[] = [];
   // Skip the emitting aperture only on departure. A return can hit its housing.
@@ -285,6 +375,37 @@ export function traceFree(source: Assembly, items: Assembly[]) {
       clipped++;
   });
   return { ...beam, stop, light, clipped, total };
+}
+
+// Trace once before placement, so an edge-on preview cannot hide the beam.
+export function lensAlignment(items: Assembly[]) {
+  const demo = items.some((a) => a.role === "Beam splitter")
+    ? trace(items)
+    : undefined;
+  const paths = demo
+    ? [demo.a.path, demo.b.path]
+    : items
+        .filter((a) => a.optic === "Source")
+        .map((a) => traceFree(a, items).path);
+  const lines = paths.flatMap((path) =>
+    path.slice(1).map((p, i) => new Line3(path[i], p)),
+  );
+  return (a: Assembly) => {
+    const c = center(a),
+      q = new V();
+    let best = 11.45,
+      rotationRad = a.rotationRad;
+    for (const line of lines) {
+      const gap = line.closestPointToPoint(c, true, q).distanceTo(c);
+      if (gap >= best - 1e-6) continue;
+      const d = line.delta(q);
+      best = gap;
+      rotationRad = Math.atan2(d.x, -d.y);
+      if (Math.abs(rotationRad) > Math.PI / 2)
+        rotationRad -= Math.sign(rotationRad) * Math.PI;
+    }
+    return { ...a, rotationRad };
+  };
 }
 
 // Follow the two contributions reaching the detector port of an ideal 50/50 splitter.
@@ -313,10 +434,9 @@ export function trace(assemblies: Assembly[]) {
       { ...mirror, reflect: true, name: "Mirror " + id },
       { ...splitter, reflect: id === "A", name: "Return at splitter" },
     ];
-    const reverse = surfaces.slice().reverse();
     let splitIndex = 0;
-    function walk(p: V, d: V, back = false, beam?: Path) {
-      for (const s of back ? reverse : surfaces) {
+    function walk(p: V, d: V, beam?: Path) {
+      for (const s of surfaces) {
         const fail = flight(p, d, items, n, { beam, target: s });
         if (fail) return fail;
         if (s.point === mirror.point && d.dot(s.normal) >= 0) return s.name;
@@ -327,30 +447,41 @@ export function trace(assemblies: Assembly[]) {
                 (p.x - s.point.x) * s.normal.y - (p.y - s.point.y) * s.normal.x,
                 p.z - s.point.z,
               );
-        if (radius > (s.point === mirror.point ? 12 : 11.45)) return s.name;
+        const clear = s.point === mirror.point ? 12 : 11.45;
+        if (!beam && radius > clear) return s.name;
+        beam?.aperture(
+          p,
+          d,
+          s.point,
+          s.normal,
+          clear,
+          s.point === splitter.point,
+        );
+        if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
         if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
-        if (s.reflect) d.reflect(s.normal);
+        if (s.reflect) {
+          beam?.reflect(s.normal);
+          d.reflect(s.normal);
+        }
       }
-      if (back)
-        return flight(p, d, items, n, {
-          target: { point: start, normal: direction },
-        });
       const fail = flight(p, d, items, n, { beam, target: end });
       if (fail) return fail;
       if (
         d.dot(end.normal) >= 0 ||
-        Math.max(
-          Math.abs(p.clone().sub(screen).dot(horizontal)),
-          Math.abs(p.z - screen.z),
-        ) > 12.7
+        (!beam &&
+          Math.max(
+            Math.abs(p.clone().sub(screen).dot(horizontal)),
+            Math.abs(p.z - screen.z),
+          ) > 12.7)
       )
         return "Screen";
       return "";
     }
-    const beam = beamPath(start, light),
+    const beam = beamPath(start, source),
       exit = direction.clone(),
       spot = start.clone();
-    const centerLoss = walk(spot, exit, false, beam);
+    const stop = walk(spot, exit, beam);
+    const centerLoss = walk(start.clone(), direction.clone());
     const losses = new Set<string>(),
       hits: V[] = [];
     let lost = 0;
@@ -362,6 +493,7 @@ export function trace(assemblies: Assembly[]) {
       } else hits.push(p);
     });
     const { radius, curvature, gouy } = beam.wave;
+    beam.transverse.advance(gouy);
     const delta = new V();
     function field(p: V) {
       delta.copy(p).sub(spot);
@@ -369,22 +501,15 @@ export function trace(assemblies: Assembly[]) {
       delta.addScaledVector(exit, -axial);
       const r2 = delta.lengthSq();
       const path = beam.opticalLength + axial + (curvature * r2) / 2;
-      const rho2 = r2 / (radius * radius);
-      let amplitude = 0;
-      if (lost < total && !centerLoss && rho2 <= (light.gaussian ? 5 : 1)) {
-        const blocked =
-          lost &&
-          walk(
-            p.clone(),
-            delta.clone().multiplyScalar(-curvature).sub(exit).normalize(),
-            true,
+      const { re, im } = stop
+        ? { re: 0, im: 0 }
+        : beam.transverse.at(
+            delta.dot(beam.right) / radius,
+            delta.dot(beam.up) / radius,
           );
-        if (!blocked)
-          amplitude = (light.gaussian ? Math.exp(-rho2) : 1) / radius;
-      }
       const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
       const dz = exit.z + curvature * delta.z;
-      return { amplitude, path, dx, dz };
+      return { re: re / radius, im: im / radius, path, dx, dz };
     }
     return {
       ...beam,
@@ -407,30 +532,54 @@ export function trace(assemblies: Assembly[]) {
     analyzer === undefined
       ? 1
       : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
-  const rayHits =
-    a.lensCount > 1 ||
-    b.lensCount > 1 ||
-    [a, b].some((arm) => arm.centerLoss && arm.lost < arm.total);
-  return { a, b, light, screen, horizontal, transmission, rayHits };
+  return { a, b, light, screen, horizontal, transmission };
+}
+
+export function detectorSpan({
+  a,
+  b,
+  light,
+  screen,
+}: ReturnType<typeof trace>) {
+  const visible = [a, b].filter((arm) => arm.lost < arm.total);
+  const offset = Math.max(
+    0,
+    ...visible.map((arm) => arm.spot.distanceTo(screen)),
+  );
+  const radius = Math.min(...visible.map((arm) => arm.wave.radius));
+  const spacing = Math.sqrt(
+    (light.wavelengthNm * 1e-6) / Math.abs(a.wave.curvature - b.wave.curvature),
+  );
+  return Math.min(
+    25.4,
+    Math.max(0.01, 2 * offset + Math.min(4 * radius, 24 * spacing)),
+  );
 }
 
 export function pattern(
   result: ReturnType<typeof trace>,
   pixels: Uint8ClampedArray,
   size: number,
+  spanMm = 25.4,
 ) {
   const { a, b, screen, light, horizontal, transmission } = result;
   const p = new V(),
     { rgb } = spectrum(light.wavelengthNm);
   const power = output(light) * transmission;
+  const radius = Math.min(
+    ...[a, b]
+      .filter((arm) => arm.lost < arm.total)
+      .map((arm) => arm.wave.radius),
+  );
+  const exposure = Math.min(13, 0.22 * radius ** 2);
   const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
   for (let j = 0, iPixel = 0; j < size; j++)
     for (let i = 0; i < size; i++, iPixel += 4) {
       p.copy(screen).addScaledVector(
         horizontal,
-        ((i + 0.5) / size - 0.5) * 25.4,
+        ((i + 0.5) / size - 0.5) * spanMm,
       );
-      p.z += (0.5 - (j + 0.5) / size) * 25.4;
+      p.z += (0.5 - (j + 0.5) / size) * spanMm;
       const u = a.field(p),
         v = b.field(p),
         diff = u.path - v.path;
@@ -438,18 +587,20 @@ export function pattern(
       // Average fine fringes over a finite detector pixel to suppress aliasing.
       const gradient2 = (u.dx - v.dx) ** 2 + (u.dz - v.dz) ** 2;
       const contrast = Math.exp(
-        -0.5 * gradient2 * ((0.5 * 25.4 * k) / size) ** 2,
+        -0.5 * gradient2 * ((0.5 * spanMm * k) / size) ** 2,
       );
       const cross =
         2 *
-        u.amplitude *
-        v.amplitude *
         visibility(light, diff) *
         contrast *
-        Math.cos(phase);
-      const signal = Math.max(0, u.amplitude ** 2 + v.amplitude ** 2 + cross);
-      // Fixed display exposure, soft highlight compression.
-      const intensity = 1 - Math.exp(-power * signal * 13);
+        ((u.re * v.re + u.im * v.im) * Math.cos(phase) -
+          (u.im * v.re - u.re * v.im) * Math.sin(phase));
+      const signal = Math.max(
+        0,
+        u.re ** 2 + u.im ** 2 + v.re ** 2 + v.im ** 2 + cross,
+      );
+      // Shorten the exposure as the spot contracts to keep fringes visible.
+      const intensity = 1 - Math.exp(-power * signal * exposure);
       pixels[iPixel] = 4 + intensity * rgb[0];
       pixels[iPixel + 1] = 8 + intensity * rgb[1];
       pixels[iPixel + 2] = 10 + intensity * rgb[2];
