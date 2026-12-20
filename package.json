@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build --base=./ && node scripts/notices.mjs",
+    "build": "tsc && vite build --base=./ && node scripts/notices.mjs && node scripts/standalone.mjs",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
