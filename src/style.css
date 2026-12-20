@@ -894,6 +894,13 @@ footer .divider {
 #popup h3 {
   margin: 12px 8px 8px;
 }
+#catalogSearch {
+  width: 100%;
+  padding: 8px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
 #popup .row {
   padding-block: 7px;
 }

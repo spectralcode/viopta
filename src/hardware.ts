@@ -6,6 +6,9 @@ import {
   carriage,
   diodeRadiusMm,
   screenWidthMm,
+  lensData,
+  isPlano,
+  focalLength,
   foldMirror,
   adapter,
   mirrorOffsetMm,
@@ -17,7 +20,6 @@ import {
   washer,
   type Assembly,
 } from "./catalog.ts";
-import lenses from "./lenses.json" with { type: "json" };
 import { lightFor, output, spectrum } from "./source.ts";
 
 const turn = Math.PI * 2;
@@ -274,16 +276,21 @@ function marking(text: string, width: number) {
   );
 }
 
-function lensGeometry(lens: typeof lenses.LB1471) {
-  const { radiusMm: r, thicknessMm: t, diameterMm: d } = lens;
+function lensGeometry(a: Assembly) {
+  const data = lensData(a),
+    f = focalLength(a);
+  // The generic thin lens has an illustrative profile within the mount.
+  const r = data?.radiusMm ?? Math.sign(f) * Math.max(30, Math.abs(f));
+  const sag = (x: number) =>
+    (x * x) / (r + Math.sign(r) * Math.sqrt(r * r - x * x));
+  const radius = (data?.diameterMm ?? 25.4) / 2;
+  const t = data?.thicknessMm ?? 2 + 2 * Math.max(0, sag(radius));
   const front = Array.from({ length: 25 }, (_, i) => {
-    const x = (d * i) / 48;
-    return new T.Vector2(x, r - Math.sqrt(r * r - x * x) - t / 2);
+    const x = (radius * i) / 24;
+    return new T.Vector2(x, t / 2 - sag(x));
   });
-  return new T.LatheGeometry(
-    [...front, ...front.map((p) => new T.Vector2(p.x, -p.y)).reverse()],
-    72,
-  );
+  const back = front.map((p) => new T.Vector2(p.x, isPlano(a) ? -t / 2 : -p.y));
+  return new T.LatheGeometry([...back, ...front.reverse()], 72);
 }
 
 export function makeAssembly(a: Assembly, real: boolean) {
@@ -869,14 +876,13 @@ export function makeAssembly(a: Assembly, real: boolean) {
             transparent: true,
             opacity: 0.48,
           });
-      const lens = lenses[a.optic as keyof typeof lenses];
       if (real) {
         const label = marking("LMR1/M", 10);
         label.position.set(0, -5.15, -18.5);
         label.rotation.x = Math.PI / 2;
         mount.add(label);
       }
-      mesh(optic, lensGeometry(lens), glass);
+      mesh(optic, lensGeometry(a), glass);
     }
   }
   const glass = new T.Group();

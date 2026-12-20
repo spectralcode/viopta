@@ -1,6 +1,29 @@
 import { sweptSource, type Light } from "./source.ts";
+import zemax from "./lenses.json" with { type: "json" };
 
 export const table = { width: 600, depth: 450, pitch: 25 };
+const lens = (name: string, focalLengthMm?: number) =>
+  ({
+    name,
+    type: "Lens",
+    mount: "LMR1/M",
+    offset: 22.1,
+    description: focalLengthMm
+      ? focalLengthMm + " mm focal length"
+      : "Adjustable focal length",
+  }) as const;
+const plano = (radiusMm: number, thicknessMm: number) => ({
+  radiusMm,
+  thicknessMm,
+  diameterMm: 25.4,
+});
+const prescriptions = {
+  ...zemax,
+  LA1131: plano(25.8, 5.3),
+  LA1509: plano(51.5, 3.6),
+  LC1715: plano(-25.7, 3.5),
+  LC1120: plano(-51.5, 4),
+};
 export const optics = {
   Source: {
     name: "Light source",
@@ -23,20 +46,13 @@ export const optics = {
     offset: 25.4,
     description: "Protected gold",
   },
-  LB1471: {
-    name: "Biconvex lens",
-    type: "Lens",
-    mount: "LMR1/M",
-    offset: 22.1,
-    description: "50 mm focal length",
-  },
-  LB1676: {
-    name: "Biconvex lens",
-    type: "Lens",
-    mount: "LMR1/M",
-    offset: 22.1,
-    description: "100 mm focal length",
-  },
+  LB1471: lens("Biconvex lens", 50),
+  LB1676: lens("Biconvex lens", 100),
+  LA1131: lens("Plano-convex lens", 50),
+  LA1509: lens("Plano-convex lens", 100),
+  LC1715: lens("Plano-concave lens", -50),
+  LC1120: lens("Plano-concave lens", -100),
+  Generic: lens("Generic lens"),
 } as const;
 export type Optic = keyof typeof optics;
 export const bases = {
@@ -72,6 +88,7 @@ export type Assembly = {
   post: number;
   postHolder: number;
   optic?: Optic;
+  focalLengthMm?: number;
   role?:
     | "Source"
     | "Beam splitter"
@@ -91,6 +108,10 @@ export type Assembly = {
   light?: Light;
   analyzerDeg?: number;
 };
+export const lensData = (a: Assembly) =>
+  prescriptions[a.optic as keyof typeof prescriptions];
+export const isPlano = (a: Assembly) => !!lensData(a) && !(a.optic! in zemax);
+export const focalLength = (a: Assembly) => a.focalLengthMm ?? 100;
 export const isOct = (items: Assembly[]) =>
   items.some((a) => a.role === "Recombiner");
 export const foldMirror = (a: Assembly) =>

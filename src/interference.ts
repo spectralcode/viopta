@@ -6,6 +6,9 @@ import {
   carriage,
   diodeRadiusMm,
   screenWidthMm,
+  lensData,
+  isPlano,
+  focalLength,
   foldMirror,
   mirrorOffsetMm,
   isOct,
@@ -21,7 +24,6 @@ import {
   glassIndex,
   visibility,
 } from "./source.ts";
-import lenses from "./lenses.json" with { type: "json" };
 
 function center(a: Assembly) {
   const { x, y } = carriage(a);
@@ -29,9 +31,8 @@ function center(a: Assembly) {
 }
 const facing = (a: Assembly) =>
   new V(0, -1, 0).applyAxisAngle(axis, a.rotationRad);
-const lensData = (a: Assembly) => lenses[a.optic as keyof typeof lenses];
 
-// Intersect both spherical surfaces and apply Snell's law in either direction.
+// The curved face of a plano lens is on the incident side when traveling along facing(a).
 export function throughLens(
   p: V,
   d: V,
@@ -40,17 +41,34 @@ export function throughLens(
   entry?: V,
   reference = false,
 ) {
-  const { radiusMm: r, thicknessMm: t } = lensData(a);
   const normalAxis = facing(a);
-  if (normalAxis.dot(d) < 0) normalAxis.negate();
+  const forward = normalAxis.dot(d) > 0;
+  if (!forward) normalAxis.negate();
   const vertex = center(a);
+  if (a.optic === "Generic") {
+    p.addScaledVector(d, intersection(p, d, vertex, normalAxis));
+    entry?.copy(p);
+    const offset = p.clone().sub(vertex);
+    if (!reference && offset.length() > 11.45) return false;
+    d.divideScalar(d.dot(normalAxis))
+      .addScaledVector(offset, -1 / focalLength(a))
+      .normalize();
+    return true;
+  }
+  const { radiusMm: r, thicknessMm: t } = lensData(a);
   for (const side of [1, -1]) {
-    const c = vertex.clone().addScaledVector(normalAxis, side * (r - t / 2));
-    const delta = c.clone().sub(p),
-      b = delta.dot(d);
-    const disc = b * b - delta.lengthSq() + r * r;
-    if (disc < 0) return false;
-    const distance = b - side * Math.sqrt(disc);
+    const curved = !isPlano(a) || (side === 1) === forward;
+    const c = vertex.clone().addScaledVector(normalAxis, (-side * t) / 2);
+    let distance = intersection(p, d, c, normalAxis);
+    const sign = side * Math.sign(r);
+    if (curved) {
+      c.addScaledVector(normalAxis, side * r);
+      const delta = c.clone().sub(p),
+        b = delta.dot(d);
+      const disc = b * b - delta.lengthSq() + r * r;
+      if (disc < 0) return false;
+      distance = b - sign * Math.sqrt(disc);
+    }
     if (distance <= 0) return false;
     p.addScaledVector(d, distance);
     if (side === 1) entry?.copy(p);
@@ -61,7 +79,9 @@ export function throughLens(
         11.45
     )
       return false;
-    const normal = p.clone().sub(c).normalize().multiplyScalar(side);
+    const normal = curved
+      ? p.clone().sub(c).normalize().multiplyScalar(sign)
+      : normalAxis.clone().negate();
     const ratio = side === 1 ? 1 / index : index,
       cos = -d.dot(normal),
       k = 1 - ratio * ratio * (1 - cos * cos);
@@ -190,18 +210,31 @@ function beamPath(start: V, source: Assembly) {
   function lens(a: Assembly, entry: V, p: V, n: number, incident: V, exit: V) {
     advance(entry, facing(a));
     const normal = facing(a);
+    const data = lensData(a);
+    const forward = incident.dot(normal) > 0;
     const front = center(a).addScaledVector(
       normal,
-      (-Math.sign(incident.dot(normal)) * lensData(a).thicknessMm) / 2,
+      ((forward ? -1 : 1) * (data?.thicknessMm ?? 0)) / 2,
     );
     aperture(entry, incident, front, normal, 11.45);
-    wave.lens(lensData(a).radiusMm, lensData(a).thicknessMm, n);
     const refraction = new Quaternion().setFromUnitVectors(incident, exit);
     right.applyQuaternion(refraction);
     up.applyQuaternion(refraction);
+    lensCount++;
+    if (!data) {
+      wave.thinLens(focalLength(a));
+      opticalLength -= p.distanceToSquared(front) / (2 * focalLength(a));
+      return;
+    }
+    wave.lens(
+      data.radiusMm,
+      data.thicknessMm,
+      n,
+      forward || !isPlano(a),
+      !forward || !isPlano(a),
+    );
     length += entry.distanceTo(p);
     opticalLength += entry.distanceTo(p) * n;
-    lensCount++;
     add(p, true);
   }
   return {
@@ -265,7 +298,7 @@ function nearest(
     const h = p.z + u * d.z,
       r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
     if (a.optic && a.optic !== "Source") {
-      const lens = !!lensData(a);
+      const lens = !!lensData(a) || a.optic === "Generic";
       const plane = lens
         ? { point: center(a), normal: facing(a) }
         : mirrorPlane(a);
@@ -443,7 +476,7 @@ export function lensAlignment(items: Assembly[]) {
       const d = line.delta(q);
       best = gap;
       rotationRad = Math.atan2(d.x, -d.y);
-      if (Math.abs(rotationRad) > Math.PI / 2)
+      if (!isPlano(a) && Math.abs(rotationRad) > Math.PI / 2)
         rotationRad -= Math.sign(rotationRad) * Math.PI;
     }
     return { ...a, rotationRad };

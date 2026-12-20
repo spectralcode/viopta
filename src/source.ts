@@ -95,11 +95,20 @@ export function envelope(light: Light) {
   }
   return {
     travel,
-    lens(radius: number, thickness: number, index: number) {
+    thinLens(focalLengthMm: number) {
+      refract(1 / focalLengthMm);
+    },
+    lens(
+      radius: number,
+      thickness: number,
+      index: number,
+      front = true,
+      back = true,
+    ) {
       const power = (index - 1) / radius;
-      refract(power);
+      if (front) refract(power);
       travel(thickness / index);
-      refract(power);
+      if (back) refract(power);
     },
     get radius() {
       return Math.max(0.00001, Math.hypot(x, y));

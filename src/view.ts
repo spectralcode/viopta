@@ -936,6 +936,7 @@ export function thumbnail(a: Assembly, part = "") {
     a.postHolder,
     a.post,
     a.optic,
+    a.focalLengthMm,
     a.role,
     real,
   ].join();

@@ -13,6 +13,8 @@ Arrange optical assemblies on a metric table in your browser and explore a Miche
 7. Drop a lens on the beam to align its axis automatically. For a lens already on the table, select **Align lens to beam**. Scroll or pinch over the Michelson detector to zoom and drag to pan. Double-click or double-tap to reset to **1.5×**. Zoom out to **1×** to see the full 25.4 mm screen. With the detector focused, use **+**, **−** and **0** to zoom in, zoom out and reset.
 8. Select **Mirror A · PT1** in the detector. The micrometer faces the right table edge, away from the beam splitter. Drag the drum, use the slider or enter a displacement in µm. Hold Shift while dragging for fine motion. **Center stage** returns to mid-travel. Positive travel lengthens arm A, reducing the displayed B − A path difference.
 
+Search **Add** by part number or name. Choose **Generic lens** to enter a nonzero focal length in mm, then edit it in the inspector. Positive values converge and negative values diverge. This is an ideal thin lens with illustrative glass. **Flip lens** reverses a plano-convex or plano-concave singlet.
+
 Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. If the screws miss the table holes, **Align to grid** rotates the assembly to the nearest quarter turn about its anchor. You can also enter a precise angle under **Mount rotation**.
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.

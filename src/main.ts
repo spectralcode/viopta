@@ -6,6 +6,8 @@ import {
   overlaps,
   rotate,
   gridCorrection,
+  focalLength,
+  isPlano,
   degrees,
   round,
   clamp,
@@ -199,6 +201,23 @@ function menu(label: string, back?: () => void) {
 function catalog(attach = false) {
   cancelPlacement();
   menu(attach ? "Add to assembly" : "Add to table");
+  popup.insertAdjacentHTML(
+    "beforeend",
+    '<input id="catalogSearch" type="search" placeholder="Search parts or part numbers" aria-label="Search catalog">',
+  );
+  const search = input("catalogSearch");
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    popup.querySelectorAll<HTMLButtonElement>(".row").forEach((row) => {
+      row.hidden = !row.textContent!.toLowerCase().includes(query);
+    });
+    popup.querySelectorAll<HTMLElement>("h3").forEach((h) => {
+      let next = h.nextElementSibling as HTMLElement | null;
+      while (next?.hidden && next.tagName !== "H3")
+        next = next.nextElementSibling as HTMLElement | null;
+      h.hidden = !next || next.tagName === "H3";
+    });
+  };
   popup.insertAdjacentHTML("beforeend", "<h3>Optics</h3>");
   rows(
     opticList
@@ -238,6 +257,13 @@ function assemblies(id: Optic, attach: boolean) {
     "beforeend",
     `<p>${id} · ${optics[id].mount}<br>Choose an assembly for <b>${target} mm</b>.</p>`,
   );
+  if (id === "Generic")
+    popup.insertAdjacentHTML(
+      "beforeend",
+      '<div class="control"><label for="newFocal">Focal length</label>' +
+        number("newFocal", "Focal length", 100) +
+        "</div><small>Positive converges, negative diverges.</small>",
+    );
   const choices = (attach ? [current().base] : baseList).map((b) =>
     standardAssembly(b, id, target),
   );
@@ -269,6 +295,10 @@ function assemblies(id: Optic, attach: boolean) {
           : `Out of range · ${min}–${max} mm`,
         action: fits
           ? () => {
+              if (id === "Generic") {
+                if (!validFocal(input("newFocal"))) return;
+                a.focalLengthMm = input("newFocal").valueAsNumber;
+              }
               if (attach) {
                 const { xMm, yMm, rotationRad, baseRotationRad } = current();
                 const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
@@ -329,7 +359,12 @@ function partList(a: Assembly) {
     parts.push(
       {
         name: o.type,
-        id: a.optic === "Source" ? lightFor(a).wavelengthNm + " nm" : a.optic,
+        id:
+          a.optic === "Source"
+            ? lightFor(a).wavelengthNm + " nm"
+            : a.optic === "Generic"
+              ? "Generic · " + focalLength(a) + " mm"
+              : a.optic,
         key: "optic",
       },
       {
@@ -567,6 +602,12 @@ function position(e: PointerEvent, confirm = false) {
 
 function number(id: string, label: string, value: number, unit = "mm") {
   return `<label class="number">${label.length === 1 ? "<b>" + label + "</b>" : ""}<input id="${id}" type="number" aria-label="${label}" value="${value}" step="${label.length === 1 ? 25 : 0.1}">${unit}</label>`;
+}
+function validFocal(field: HTMLInputElement) {
+  if (field.valueAsNumber && Number.isFinite(field.valueAsNumber)) return true;
+  notice("Enter a nonzero focal length in mm.");
+  field.select();
+  return false;
 }
 function slider(
   id: string,
@@ -930,12 +971,36 @@ function inspect() {
     };
   }
   if (a.optic && optics[a.optic].type === "Lens") {
+    const generic = a.optic === "Generic";
+    const info = generic
+      ? '<div class="control"><label for="focalLengthMm">Focal length</label>' +
+        number("focalLengthMm", "Focal length", focalLength(a)) +
+        "</div>Ideal thin lens · Negative values diverge."
+      : "N-BK7 · " +
+        optics[a.optic].description +
+        "<br>" +
+        (isPlano(a)
+          ? "Thorlabs catalog dimensions"
+          : "Profile from Thorlabs Zemax data");
     panel
       .querySelector(".heading")!
       .insertAdjacentHTML(
         "afterend",
-        `<p class="prescription">N-BK7 · ${optics[a.optic].description}<br>Profile from Thorlabs Zemax data</p><button class="link" id="aimLens">Align lens to beam</button>`,
+        `<div class="prescription">${info}</div><button class="link" id="aimLens">Align lens to beam</button>${isPlano(a) ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`,
       );
+    if (generic) {
+      const field = input("focalLengthMm");
+      field.onchange = () => {
+        if (validFocal(field))
+          edit({ ...a, focalLengthMm: field.valueAsNumber });
+        else field.value = String(focalLength(a));
+      };
+      field.onkeydown = (e) => {
+        if (e.key === "Enter") field.blur();
+      };
+    }
+    if (isPlano(a))
+      button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
     button("aimLens").onclick = () => {
       const next = lensAlignment(others())(a);
       if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)

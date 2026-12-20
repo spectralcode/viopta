@@ -33,6 +33,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Part | `part` | One item, such as a mirror, post or screw. |
 | Assembly | `assembly` | Connected parts that move together and can be edited individually. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
+| Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
 | Mount | `mount` | Holds an optic. A mirror mount may also adjust its tilt. |
 | Post | `post` | Supports a mount and sets its height. |
 | Post holder | `postHolder` | Grips the post at the chosen height and rotation. |
