@@ -30,7 +30,6 @@ const icons: Record<string, string> = {
   info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.4",
   check: "M4 13l5 5L20 6",
   down: "m6 9 6 6 6-6",
-  layers: "M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",
   rotate: "M5 9V3m0 6h6M5 9a8 8 0 1 1 .5 7",
 };
 export function icon(name: string) {

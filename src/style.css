@@ -59,7 +59,8 @@ body {
   display: none !important;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -75,6 +76,11 @@ footer,
 footer span,
 .hints,
 .pair,
+#knobs div,
+#meterList label,
+.turns,
+h3,
+.gain,
 .number,
 .control,
 .popup-head,
@@ -105,10 +111,8 @@ button:disabled {
   cursor: default;
   color: var(--disabled);
 }
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible {
+:is(button, input, select, summary):focus-visible,
+button.dial[aria-pressed="true"] {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
@@ -170,15 +174,25 @@ header {
 #file {
   flex-direction: row-reverse;
 }
+#fileMenu,
+.float,
+dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+}
+#fileMenu,
+.float,
+#add,
+#grip,
+#message {
+  box-shadow: var(--shadow);
+}
 #fileMenu {
   inset: 56px 16px auto auto;
   margin: 0;
   padding: 4px;
-  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
-  box-shadow: var(--shadow);
 }
 #fileMenu button {
   justify-content: flex-start;
@@ -189,14 +203,14 @@ header {
   color: var(--muted);
   font-size: 12px;
 }
+#examples,
 #fileHistory {
   display: none;
+}
+#fileHistory {
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
-}
-#examples {
-  display: none;
 }
 #confocal,
 #oct {
@@ -268,19 +282,12 @@ canvas.placing {
 #add {
   min-height: 42px;
   padding: 11px 20px;
-  box-shadow: var(--shadow);
   font-size: 15px;
 }
 #add .icon {
   width: 20px;
   height: 20px;
   stroke-width: 2;
-}
-.float {
-  box-shadow: var(--shadow);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
 }
 button.float {
   border-radius: var(--radius);
@@ -385,8 +392,6 @@ summary {
   margin: 0 0 16px;
 }
 #knobs div {
-  display: flex;
-  align-items: center;
   gap: 6px;
   color: var(--muted);
   font-size: 12px;
@@ -402,10 +407,6 @@ summary {
   margin-top: 2px;
   appearance: textfield;
   padding: 1px;
-}
-button.dial[aria-pressed="true"] {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
 }
 button.dial,
 button.dial[aria-pressed],
@@ -429,8 +430,7 @@ button.dial:hover:enabled {
   height: 9px;
   background: #8fd0ff;
 }
-#microscope,
-#detector {
+details.float {
   display: block;
   width: 244px;
   position: absolute;
@@ -456,9 +456,7 @@ button.dial:hover:enabled {
 #microscope:has(#enlargeScan[aria-pressed="true"]) {
   width: min(430px, calc(100% - 40px));
 }
-#enlargeScan canvas {
-  display: block;
-  width: 100%;
+details canvas {
   border-radius: var(--radius);
 }
 .reading {
@@ -483,9 +481,7 @@ button.dial:hover:enabled {
   margin-top: 8px;
 }
 .gain {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
   margin-top: 8px;
 }
 .objective {
@@ -497,25 +493,19 @@ button.dial:hover:enabled {
 #slideScan small {
   color: var(--muted);
 }
-#fringes {
-  border-radius: var(--radius);
-  cursor: crosshair;
-  width: 100%;
+#detector canvas {
   height: auto;
+}
+#fringes {
+  cursor: crosshair;
   margin: 12px 0 6px;
   aspect-ratio: 1;
 }
 #fringes.zoomed {
   cursor: grab;
 }
-#fringes.zoomed:active {
-  cursor: grabbing;
-}
 #scan {
-  width: 100%;
-  height: auto;
   cursor: auto;
-  border-radius: var(--radius);
   margin: 10px 0 6px;
 }
 #detector[open]:has(#octDisplay:not([hidden])) {
@@ -592,17 +582,14 @@ button.dial:hover:enabled {
 .source .control {
   margin: 8px 0;
 }
-.source select,
-#labelNm,
-#scanGain,
-#objective,
-#specimen,
-#scanWidthUm {
-  font: inherit;
-  color: inherit;
+select,
+.number,
+#catalogSearch {
   background: var(--field);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+select {
   padding: 5px;
 }
 .source input[type="checkbox"] {
@@ -656,8 +643,7 @@ button.dial:hover:enabled {
   padding: 8px 12px;
 }
 @media (max-width: 1100px) {
-  #microscope,
-  #detector {
+  details.float {
     width: 198px;
   }
   #knobs div {
@@ -718,9 +704,6 @@ button[aria-pressed="true"] {
 #translate button:is(:hover, :focus-visible, :active) .icon {
   fill: #058ddd;
 }
-#translate button:active {
-  cursor: grabbing;
-}
 #rotate {
   cursor: grab;
   pointer-events: stroke;
@@ -737,9 +720,6 @@ button[aria-pressed="true"] {
 #rotate:hover,
 #rotate:active {
   stroke-width: 4;
-}
-#rotate:active {
-  cursor: grabbing;
 }
 .fine .knob #arcs path {
   stroke-dasharray: 5 4;
@@ -772,7 +752,6 @@ kbd {
   background: var(--surface);
   transform: translate(-50%, -50%);
   padding: 6px 10px;
-  box-shadow: var(--shadow);
   border: 1px solid var(--link);
   font-size: 13px;
   gap: 4px;
@@ -782,9 +761,6 @@ kbd {
 }
 #grip:hover {
   background: var(--tint);
-}
-#grip .icon {
-  width: 16px;
 }
 aside {
   background: var(--surface);
@@ -812,8 +788,6 @@ aside {
   position: relative;
 }
 #meterList label {
-  display: flex;
-  align-items: center;
   gap: 4px;
   cursor: pointer;
   position: absolute;
@@ -890,22 +864,18 @@ aside {
   gap: 8px;
   padding: 12px;
   font-weight: 600;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
   outline-offset: -2px;
 }
-#microscope summary,
-#detector summary {
+#plotGrip,
+details.float summary {
   cursor: grab;
   user-select: none;
   touch-action: none;
 }
-#microscope summary:active,
-#detector summary:active,
-#plotGrip:active {
-  cursor: grabbing;
-}
+details.float summary:active,
+#plotGrip:active,
+#fringes.zoomed:active,
+#translate button:active,
 #traces {
   overflow: auto;
   scrollbar-width: thin;
@@ -971,8 +941,6 @@ h3 {
   letter-spacing: 0.085em;
   color: var(--muted);
   font-weight: 650;
-  display: flex;
-  align-items: center;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -995,7 +963,7 @@ h3 {
   height: 21px;
   color: var(--link);
 }
-#list .icon:nth-last-child(1) {
+#list .icon:last-child {
   width: 14px;
 }
 .section {
@@ -1006,9 +974,6 @@ h3 {
   gap: 12px;
 }
 .number {
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   padding: 8px 10px;
   gap: 6px;
   min-width: 0;
@@ -1055,8 +1020,6 @@ input::-webkit-outer-spin-button {
   text-align: right;
 }
 .turns {
-  display: flex;
-  align-items: center;
   margin-top: 12px;
   gap: 6px;
 }
@@ -1178,6 +1141,7 @@ h3 small {
   font-weight: 450;
   font-size: 13px;
 }
+#grip .icon,
 #info .icon,
 footer .icon {
   width: 16px;
@@ -1225,9 +1189,6 @@ footer .divider {
 #catalogSearch {
   width: 100%;
   padding: 8px;
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
 }
 #popup .row {
   padding-block: 7px;
@@ -1263,7 +1224,6 @@ p {
   background: #102b44;
   border: 1px solid #ffffff33;
   color: white;
-  box-shadow: var(--shadow);
   padding: 10px 16px;
   border-radius: var(--panel-radius);
   margin: 0;
@@ -1272,10 +1232,7 @@ p {
   pointer-events: none;
 }
 dialog {
-  background: var(--surface);
-  border: 1px solid var(--line);
   padding: 28px;
-  border-radius: var(--panel-radius);
   color: inherit;
   max-width: min(440px, 92vw);
 }
@@ -1317,6 +1274,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1240px) {
+  .hints,
   #oct span,
   #confocal span {
     display: none;
@@ -1324,9 +1282,6 @@ dialog::backdrop {
   header {
     gap: 12px;
     padding: 0 16px;
-  }
-  .hints {
-    display: none;
   }
 }
 @media (max-width: 1010px) {
@@ -1353,11 +1308,7 @@ dialog::backdrop {
     font-size: 12px;
     padding: 4px;
   }
-  #demo .icon {
-    display: none;
-  }
-  #microscope,
-  #detector {
+  details.float {
     top: 56px;
     left: 12px;
     max-height: calc(100% - 110px);
@@ -1380,6 +1331,7 @@ dialog::backdrop {
     gap: 8px;
   }
   .history,
+  #demo .icon,
   #fileMenu kbd,
   .segment .icon,
   footer {
