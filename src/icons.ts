@@ -8,6 +8,7 @@ const icons: Record<string, string> = {
   camera:
     "M3 6.5h4L9 4h6l2 2.5h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1v-12q0-1 1-1M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   plus: "M12 5v14M5 12h14",
+  move: "M2 9.5h11V5l9 7-9 7v-4.5H2Z",
   minus: "M5 12h14",
   cube: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10",
   height: "M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4M3 3h2m-2 18h2",

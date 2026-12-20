@@ -16,7 +16,8 @@ import {
   round,
   clamp,
   snap,
-  table,
+  directions,
+  nudge,
   fineStepMm,
   fineScale,
   fitsTable,
@@ -35,6 +36,7 @@ import {
   adapter,
   micrometer,
   type Assembly,
+  type Direction,
   type Base,
   type Optic,
 } from "./catalog";
@@ -1386,6 +1388,36 @@ function drag(
   };
   el.onpointercancel = cancelDrag;
 }
+function moveAssembly(e: PointerEvent, direction?: Direction) {
+  const a = current();
+  const start = view.point(e, 0, direction?.axis);
+  if (!start) return;
+  const move = translation(a, start);
+  drag(
+    e,
+    a,
+    (event) => {
+      const q = view.point(event, 0, direction?.axis);
+      if (!q) return a;
+      const next = move(q, event.shiftKey);
+      translationHint.hidden = false;
+      byId("translationValue").textContent = coordinates(next);
+      followPointer(translationHint, event);
+      return next;
+    },
+    direction ? () => edit(nudge(a, direction, e.shiftKey)) : undefined,
+  );
+}
+for (const { button, direction } of view.moveArrows) {
+  button.onpointerdown = (e: PointerEvent) => {
+    if (placing || cancelDrag || e.button !== 0) return;
+    e.preventDefault();
+    moveAssembly(e, direction);
+  };
+  button.onclick = (e: MouseEvent) => {
+    if (!e.detail) edit(nudge(current(), direction, e.shiftKey));
+  };
+}
 let screwPress: PointerEvent | undefined;
 canvas.addEventListener(
   "pointerdown",
@@ -1409,8 +1441,7 @@ canvas.addEventListener(
     view.select(i, knob === "post" ? "post" : "assembly");
     inspect();
     canvas.focus();
-    const a = current(),
-      p = view.point(e);
+    const a = current();
     const axis = xyzAxes.find(([key]) => key === knob);
     if (axis) {
       const [key, , limit] = axis;
@@ -1448,18 +1479,7 @@ canvas.addEventListener(
       knobDrag(e, a, knob);
       return;
     }
-    if (p) {
-      const move = translation(a, p);
-      drag(e, a, (event) => {
-        const q = view.point(event);
-        if (!q) return a;
-        const next = move(q, event.shiftKey);
-        translationHint.hidden = false;
-        byId("translationValue").textContent = coordinates(next);
-        followPointer(translationHint, event);
-        return next;
-      });
-    }
+    moveAssembly(e);
   },
   true,
 );
@@ -1748,19 +1768,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "f") view.frame();
   if (!a) return;
   if (e.key === "Delete") remove();
-  if (e.key.startsWith("Arrow")) {
+  const direction = directions.find((d) => d.key === e.key);
+  if (direction) {
     e.preventDefault();
-    const step = e.shiftKey ? fineStepMm : table.pitch;
-    edit(
-      snap(
-        a,
-        a.xMm +
-          (e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0),
-        a.yMm +
-          (e.key === "ArrowDown" ? -step : e.key === "ArrowUp" ? step : 0),
-        e.shiftKey ? "fine" : "step",
-      ),
-    );
+    edit(nudge(a, direction, e.shiftKey));
   }
 });
 let realistic = true;

@@ -5,6 +5,7 @@ import {
   baseHeight,
   carriage,
   degrees,
+  directions,
   isOct,
   replaceAssembly,
   footprint,
@@ -13,6 +14,7 @@ import {
   screenWidthMm,
   table,
   type Assembly,
+  type Direction,
 } from "./catalog";
 import { fluorescence, trace, traceFree } from "./interference";
 import { drawSlide, microscope } from "./microscope";
@@ -537,6 +539,18 @@ let pending = 0;
 const guide = byId("guide"),
   grip = byId("grip");
 const rotationGuide = byId("rotationGuide");
+const translationGuide = byId("translate");
+export const moveArrows = directions.map((direction) => {
+  const button = document.createElement("button");
+  const axis = direction.axis.toUpperCase();
+  const sign = direction.sign > 0 ? "+" : "−";
+  button.dataset.icon = "move";
+  button.setAttribute("aria-keyshortcuts", direction.key);
+  button.title = `Drag along ${axis}. Click for ${sign}${table.pitch} mm. Shift-click for ${sign}1 µm.`;
+  button.setAttribute("aria-label", `Move along ${sign}${axis}`);
+  translationGuide.append(button);
+  return { button, direction };
+});
 const arcs = rotationGuide.querySelectorAll("#arcs path");
 const pivot = new T.Vector3();
 let rotationTarget: "assembly" | "post" | "" = "";
@@ -705,9 +719,17 @@ function project(p: T.Vector3) {
   const q = p.clone().project(camera);
   return { x: ((1 + q.x) * width) / 2, y: ((1 - q.y) * height) / 2 };
 }
-function rotationArrows(a: Assembly) {
+function assemblyArrows(a: Assembly) {
   rotationGuide.style.display = "none";
-  if (!a || !rotationTarget || canvas.classList.contains("placing")) return;
+  if (
+    !a ||
+    !rotationTarget ||
+    canvas.classList.contains("placing") ||
+    Math.abs(camera.getWorldDirection(vector).z) < 0.06
+  ) {
+    translationGuide.hidden = true;
+    return;
+  }
   const post = rotationTarget === "post";
   pivot.set(a.xMm, a.yMm, 0);
   if (post) {
@@ -721,7 +743,8 @@ function rotationArrows(a: Assembly) {
   const azimuth = Math.atan2(right.y, right.x);
   const center = project(pivot);
   const scale = project(right.add(pivot)).x - center.x;
-  if (scale <= 0 || Math.abs(camera.getWorldDirection(vector).z) < 0.06) return;
+  translationGuide.hidden = post || scale <= 0;
+  if (scale <= 0) return;
   const radius = Math.max(
     34 / scale,
     post
@@ -734,6 +757,39 @@ function rotationArrows(a: Assembly) {
             ? 29
             : 47,
   );
+  if (!post) {
+    const bottom = byId("navigation").offsetTop - 19;
+    for (const {
+      button,
+      direction: { axis, sign },
+    } of moveArrows) {
+      vector.copy(pivot);
+      vector[axis] += sign * radius;
+      const tip = project(vector);
+      const dx = tip.x - center.x,
+        dy = tip.y - center.y;
+      // Stay on the projected row and clear the navigation bar in close-ups.
+      const angle = Math.atan2(dy, dx);
+      const x = Math.cos(angle),
+        y = Math.sin(angle);
+      const room = Math.min(
+        Math.abs(x) < 1e-8
+          ? Infinity
+          : ((x > 0 ? width - 22 : 22) - center.x) / x,
+        Math.abs(y) < 1e-8 ? Infinity : ((y > 0 ? bottom : 22) - center.y) / y,
+      );
+      // Move inside the rotation arc when there is too little space outside it.
+      const rim = Math.hypot(dx, dy);
+      const distance = Math.min(
+        room,
+        Math.max(28, rim + (room >= rim + 30 ? 32 : -32)),
+      );
+      button.hidden = distance < 23;
+      button.style.left = center.x + x * distance + "px";
+      button.style.top = center.y + y * distance + "px";
+      button.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
+    }
+  }
   arcs.forEach((arc, side) => {
     let path = "";
     for (let i = -16; i <= 16; i++) {
@@ -773,7 +829,7 @@ export function rotationHandle(e: PointerEvent) {
 }
 function overlay() {
   const a = items[selected];
-  rotationArrows(a);
+  assemblyArrows(a);
   const visible =
     a?.post &&
     (!a.role || camera.position.distanceTo(controls.target) < 650) &&
@@ -795,7 +851,10 @@ function overlay() {
       side.z = start.z = a.heightMm;
       const r = project(side),
         s = project(start);
-      const lineX = Math.min(r.x, width - 52),
+      const lineX = Math.min(
+          Math.max(r.x, p.x + (translationGuide.hidden ? 0 : 145)),
+          width - 52,
+        ),
         endX = lineX;
       guide
         .querySelector("path")!
@@ -969,7 +1028,7 @@ export function recoverScrew() {
   canvas.style.cursor = "grab";
   draw();
 }
-export function point(e: PointerEvent, z = 0) {
+export function point(e: PointerEvent, z = 0, axis?: Direction["axis"]) {
   const box = canvas.getBoundingClientRect();
   ray.setFromCamera(
     new T.Vector2(
@@ -978,6 +1037,17 @@ export function point(e: PointerEvent, z = 0) {
     ),
     camera,
   );
+  if (axis) {
+    // The closest point on the screw row stays on that axis even in perspective.
+    const { xMm, yMm } = items[selected];
+    const start = new T.Vector3(xMm, yMm, 0),
+      end = start.clone();
+    start[axis] = -table.width;
+    end[axis] = table.width * 2;
+    const position = new T.Vector3();
+    ray.ray.distanceSqToSegment(start, end, undefined, position);
+    return position;
+  }
   plane.constant = -z;
   if (Math.abs(ray.ray.direction.z) < 0.03) return null;
   return ray.ray.intersectPlane(plane, new T.Vector3());

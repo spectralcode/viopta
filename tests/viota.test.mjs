@@ -5,6 +5,8 @@ import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
 import { zoomDetector } from "../src/detector.ts";
 import {
   bases,
+  directions,
+  nudge,
   holders,
   michelson,
   optics,
@@ -136,6 +138,17 @@ test("fine translation starts at the displayed position and preserves the offset
     xMm: fine.xMm + 25,
   });
   assert.deepEqual(snap(fine, fine.xMm, fine.yMm), coarse);
+});
+test("translation arrows follow table axes and retain fine offsets on a rotated base", () => {
+  const a = rotate(standardAssembly("BA1/M"), Math.PI / 4);
+  const [right, left, up, down] = directions;
+  const fine = nudge(a, up, true);
+  assert.deepEqual(fine, { ...a, yMm: 212.501 });
+  const moved = nudge(fine, right, false);
+  assert.deepEqual(moved, { ...fine, xMm: 312.5 });
+  assert.deepEqual(nudge(nudge(moved, down, true), left, false), a);
+  const edge = snap(a, 0, 0, "fine");
+  assert.deepEqual(nudge(edge, left, true), edge);
 });
 test("fine positions respect the footprint at a table edge and a neighboring base", () => {
   const a = standardAssembly("BA1/M");

@@ -15,7 +15,9 @@ Arrange optical assemblies on a metric table in your browser. Try a Michelson in
 
 Search **Add** by part number or name. Choose **Generic lens** to enter a nonzero focal length in mm, then edit it in the inspector. Positive values converge and negative values diverge. This is an ideal thin lens with illustrative glass. **Flip lens** reverses a plano-convex or plano-concave singlet.
 
-Hold **Shift** while placing a new assembly to put it between holes. **Shift+drag** moves an existing assembly at one-tenth speed. You can press or release Shift mid-drag. **Shift+arrow** nudges the selection by 1 µm along X or Y. For a known position, enter X and Y in millimeters with up to three decimal places. Ordinary drags and arrow keys move in 25 mm steps and preserve any fine offset.
+Select a base or optic in 3D or Top view. Drag a **blue arrow** to move the assembly along one row of table holes. The other coordinate stays fixed, even when the base is rotated. Click an arrow to move 25 mm in its direction, or **Shift+click** to move 1 µm. The keyboard arrows use the same steps. Drag the assembly itself to move along both axes.
+
+Hold **Shift** while placing a new assembly to put it between holes. **Shift+drag** moves an existing assembly at one-tenth speed. You can press or release Shift mid-drag. For a known position, enter X and Y in millimeters with up to three decimal places. Ordinary moves preserve any fine offset.
 
 Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. You can also enter a precise angle under **Mount rotation**.
 

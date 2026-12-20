@@ -4,6 +4,13 @@ import zemax from "./lenses.json" with { type: "json" };
 export const table = { width: 600, depth: 450, pitch: 25 };
 export const fineStepMm = 0.001;
 export const fineScale = 0.1;
+export const directions = [
+  { key: "ArrowRight", axis: "x", sign: 1 },
+  { key: "ArrowLeft", axis: "x", sign: -1 },
+  { key: "ArrowUp", axis: "y", sign: 1 },
+  { key: "ArrowDown", axis: "y", sign: -1 },
+] as const;
+export type Direction = (typeof directions)[number];
 const lens = (name: string, focalLengthMm?: number) =>
   ({
     name,
@@ -403,6 +410,16 @@ export function snap(
 export function fitsTable(a: Assembly) {
   const p = snap(a, a.xMm, a.yMm, "fine");
   return p.xMm === a.xMm && p.yMm === a.yMm;
+}
+
+export function nudge(a: Assembly, { axis, sign }: Direction, fine: boolean) {
+  const step = sign * (fine ? fineStepMm : table.pitch);
+  return snap(
+    a,
+    a.xMm + (axis === "x" ? step : 0),
+    a.yMm + (axis === "y" ? step : 0),
+    fine ? "fine" : "step",
+  );
 }
 
 export function translation(a: Assembly, start: { x: number; y: number }) {
