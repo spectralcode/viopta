@@ -115,7 +115,8 @@ export function microscope(
   const stopIndex = index(path, "Pinhole");
   const diameter = hole ? pinholeUm(hole.part) : 0;
   const airy = (1.22 * wavelengthNm * magnification) / (1000 * na);
-  const detail =
+  const slide = emission.sample;
+  let detail =
     Number(magnification.toFixed(2)) +
     "× system · " +
     (objective ? "" : `NA ${na.toFixed(3)} · `) +
@@ -132,7 +133,10 @@ export function microscope(
       wavelengthNm > objective.designNm[1])
       ? " · Outside objective design range"
       : "");
-  const slide = emission.sample;
+  const specimen = slide.specimen ?? "root";
+  if (emission.chlorophyll) detail += " · Chlorophyll in the stele";
+  else if (specimen === "root" || specimen === "mature")
+    detail += " · Labeled cell outlines";
   const span = scanWidthUm(slide);
   // The trace supplies collection losses through the other optics, including
   // the finite photodiode. Apply the pinhole once per emitting point.
@@ -218,9 +222,10 @@ export function microscope(
 // Each physical detector sums incident intensity. Only separate detectors
 // can distinguish the two contributions without changing filters.
 export function detectorScans(beam: Beam, items: Assembly[]) {
-  const paths = [];
-  const readings = new Map<Assembly, ReturnType<typeof microscope>>();
-  let blocked;
+  type Scan = ReturnType<typeof microscope>;
+  const paths: ReturnType<typeof emissions> = [];
+  const readings = new Map<Assembly, Scan>();
+  let blocked: Scan | undefined;
   for (const emission of emissions(beam, items)) {
     const result = microscope(beam, emission);
     if (!result.outside) paths.push(emission);
@@ -237,19 +242,31 @@ export function detectorScans(beam: Beam, items: Assembly[]) {
       result.power = 1;
       result.signal += prior.signal;
       result.status = `${prior.wavelengthNm} + ${result.wavelengthNm} nm combined`;
+      result.detail = prior.detail + " + chlorophyll";
       result.wavelengthNm = 0;
     }
     readings.set(detector, result);
   }
-  const missing =
-    blocked ??
-    (readings.size
-      ? dark("No light reaches this detector. Check the sample and splitter.")
-      : microscope(beam));
+  const missing = () => {
+    if (blocked) return blocked;
+    if (!readings.size) return microscope(beam);
+    const slide = paths.find((p) =>
+      p.route.some((a) => a.optic === "Channel"),
+    )?.sample;
+    if (slide && (slide.specimen ?? "root") === "root")
+      return dark(
+        "Negligible chlorophyll at the tip. Choose Mature Arabidopsis root on the XYZ stage.",
+      );
+    if (slide?.specimen === "mature" && !slide.chlorophyll)
+      return dark("Chlorophyll autofluorescence is off on the XYZ stage.");
+    return dark(
+      "No light reaches this detector. Check the sample and splitter.",
+    );
+  };
   const scans = items
     .filter((a) => a.optic === "Photodiode")
-    .map((a) => readings.get(a) ?? missing);
-  if (!scans.length) scans.push(missing);
+    .map((a) => readings.get(a) ?? missing());
+  if (!scans.length) scans.push(missing());
   return { scans, paths };
 }
 

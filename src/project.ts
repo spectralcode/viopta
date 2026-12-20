@@ -254,6 +254,13 @@ export function parseProject(text: string): Project {
       throw new Error(
         `Check assembly ${items.length + 1} for invalid parts, settings or placement.`,
       );
+    // Older files used the tip for the greened root as well.
+    if (
+      a.optic === "Slide" &&
+      a.chlorophyll &&
+      (a.specimen ?? "root") === "root"
+    )
+      a.specimen = "mature";
     items.push(a);
   }
   const [first, second] = items.filter(foldMirror);

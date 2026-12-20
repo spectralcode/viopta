@@ -102,7 +102,7 @@ export function secondChannel(items: Assembly[]) {
     a === filter
       ? primary
       : a === slide
-        ? { ...slide, specimen: "root", chlorophyll: true }
+        ? { ...slide, specimen: "mature", chlorophyll: true }
         : a,
   );
   for (const sign of [1, -1]) {

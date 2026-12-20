@@ -194,6 +194,14 @@ test("the confocal project preserves a second channel and a removed pinhole", ()
   roundTrip(items, "Confocal image");
 });
 
+test("legacy greened roots reopen as mature sections and keep their detector path", () => {
+  const assemblies = secondChannel(confocal());
+  const file = serializeProject({ assemblies, beamHeightMm: 105 });
+  const old = JSON.parse(file);
+  old.assemblies.find((a) => a.optic === "Slide").specimen = "root";
+  assert.equal(serializeProject(parseProject(JSON.stringify(old))), file);
+});
+
 test("unsupported versions, invalid parts and broken shared hardware cannot load", () => {
   const file = {
     format: "viopta",

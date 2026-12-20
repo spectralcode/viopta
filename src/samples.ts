@@ -1,22 +1,33 @@
 import { sampleRadiusUm, scanWidthUm, type Assembly } from "./catalog.ts";
 import type { response } from "./pinhole.ts";
 
-// Nested cell files curve around the apex. Each row gives the mature radius,
-// height above the tip, taper length and typical cell length, all in µm.
-const layers = [
-  [5, 60, 14, 7],
-  [10, 56, 17, 7],
-  [15, 52, 21, 8],
-  [20, 48, 25, 8],
-  [26, 44, 31, 9],
-  [34, 39, 36, 9],
-  [47, 34, 44, 11],
-  [58, 29, 53, 12],
-  [65, 21, 61, 15],
-  [70, 11, 69, 18],
-  [74, 0, 76, 21],
+// Approximate longitudinal sections. Rows give the outer radius, typical
+// cell length, file count, start above the apex and taper length in µm.
+const tip = [
+  [5, 7, 1, 58, 12],
+  [10, 7, 6, 58, 14],
+  [16, 8, 10, 58, 17],
+  [23, 8, 12, 58, 20], // stele, including pericycle
+  [32, 9, 8, 52, 33], // endodermis
+  [46, 10, 8, 45, 50], // cortex
+  [58, 11, 20, 36, 67], // epidermis
+  [65, 16, 24, 26, 78],
+  [71, 20, 26, 14, 88],
+  [76, 26, 28, 0, 98], // lateral root cap
+];
+const steleRadius = 31;
+const halfLength = 300;
+const matureRoot = [
+  [6, 95, 1],
+  [13, 82, 6],
+  [22, 65, 12],
+  [steleRadius, 86, 16],
+  [41, 143, 8],
+  [61, 175, 8],
+  [75, 141, 20],
 ];
 const { sin, cos, exp, sqrt, abs, PI } = Math;
+const distanceToBoundary = (t: number) => abs(t - Math.round(t));
 export const scanPixels = 400;
 
 // Fluorophore density in a longitudinal slice, before optical blur.
@@ -28,99 +39,91 @@ export function rootPlane(
 ) {
   const pitch = scanWidthUm(slide) / size;
   const pixels = new Float32Array(size * size);
-  const variance = 0.26 ** 2 + pitch ** 2 / 12;
+  const mature = slide.specimen === "mature";
+  const layers = mature ? matureRoot : tip;
+  const variance = 0.21 ** 2 + pitch ** 2 / 12;
   const sigma = sqrt(variance);
   const edge = new Float64Array(layers.length),
     normal = edge.slice(),
     slope = edge.slice();
   for (let j = 0; j < size; j++) {
-    const h = 90 + (size / 2 - j) * pitch - (slide.stageZUm ?? 0);
-    if (h < -2 || h > 600) continue;
-    // At height h each file is a ring. The gradient converts its implicit
-    // surface equation to an approximate perpendicular wall distance.
-    for (let k = 0; k < layers.length; k++) {
-      const [r, b, l] = layers[k],
-        curve = r * r * exp((b - h) / l);
-      edge[k] = r * r - curve;
-      normal[k] = 1 / sqrt(4 * Math.max(0, edge[k]) + (curve / l) ** 2);
-      slope[k] = curve / l;
-    }
-    const bend = 0.08 * (h - 90) + 1.4 * sin(h / 31);
+    const z = (size / 2 - j) * pitch - (slide.stageZUm ?? 0);
+    const h = mature ? z : z + 90;
+    if (mature ? abs(h) > halfLength : h < -2 || h > 600) continue;
     const d = depthUm - (slide.focusUm ?? 0) + 1.8 * cos(h / 47);
     if (abs(d) > sampleRadiusUm) continue;
-    const cap = Math.max(0, 1 - h / 60) ** 2 * 490;
-    const tilt = exp(-Math.max(0, h - 40) / 24);
+    const axis =
+      (slide.stageYUm ?? 0) +
+      (mature ? 0.02 * h : 0.08 * z) +
+      1.4 * sin(h / 31);
+    if (chlorophyll) {
+      if (mature) chloroplastRow(pixels, j, size, pitch, h, d, axis);
+      continue;
+    }
+    // The radial gradient converts the implicit boundary to wall distance.
+    for (let k = 0; k < layers.length; k++) {
+      const [r, , , start, taper] = layers[k];
+      const curve = mature ? 0 : r * r * exp((start - h) / taper);
+      edge[k] = r * r - curve;
+      slope[k] = mature ? 0 : curve / taper;
+      normal[k] = 1 / sqrt(4 * Math.max(0, edge[k]) + slope[k] ** 2);
+    }
     for (let i = 0; i < size; i++) {
-      const x = (i - size / 2) * pitch - (slide.stageYUm ?? 0) - bend;
+      const x = (i - size / 2) * pitch - axis;
       if (abs(x) > sampleRadiusUm) continue;
       const warp =
-        0.55 * sin(h * 0.16 + x * 0.28) +
-        0.18 * cos(h * 0.62 - x * 0.34) +
-        0.1 * sin(x * 1.6 + h * 0.87);
+        0.42 * sin(h * 0.14 + x * 0.28) +
+        0.16 * cos(h * 0.42 - x * 0.34) +
+        0.07 * sin(x * 1.6 + h * 0.87);
       const u = x + warp;
       const ripple =
         0.65 * sin(0.25 * x + 0.31 * h) +
         0.18 * cos(0.71 * x - 0.43 * h) +
         0.028 * x;
       const r2 = u * u + d * d;
-      const ring = (r2 * r2) / (r2 + cap + 1e-6);
       let k = 0;
-      while (k < layers.length && ring > edge[k] + slope[k] * ripple) k++;
+      while (k < layers.length && r2 > edge[k] + slope[k] * ripple) k++;
       if (k === layers.length) continue;
-      if (chlorophyll) {
-        // Illustrative chloroplasts in the inner tissue of a greened root.
-        // Sample the same 3D pattern at every magnification and stage position.
-        if (k > 5 || h < 62) continue;
-        const dx = sin((PI * (u + 2 * sin(h / 7 + d / 4))) / 7);
-        const dz = sin((PI * (h + 4 * cos(u / 6 + d / 5))) / 11);
-        const dy = sin((PI * (d + 2 * cos(h / 9 + u / 3))) / 6);
-        const density = 1.6 + 1.3 * sin(u / 4 + h / 5 + cos(d));
-        pixels[j * size + i] =
-          density * exp(-4 * (dx * dx + dz * dz + dy * dy));
-        continue;
-      }
-      const [width, b, , length] = layers[k];
-      const r = sqrt(r2),
-        t = Math.max(0, h - b + ripple);
-      const outer = (edge[k] + slope[k] * ripple - ring) * normal[k],
+      const [width, length, files, start] = layers[k];
+      const r = sqrt(r2);
+      const outer = (edge[k] + slope[k] * ripple - r2) * normal[k],
         inner = k
-          ? (ring - edge[k - 1] - slope[k - 1] * ripple) * normal[k - 1]
+          ? (r2 - edge[k - 1] - slope[k - 1] * ripple) * normal[k - 1]
           : 100;
       const radial = Math.min(outer, inner);
-      const angle = Math.atan2(d, u);
-      const files = Math.max(2, Math.round((PI * width) / length));
-      const sector = (angle * files) / PI + 0.5 + 0.19 * sin(t * 0.086 + k);
-      const side =
-        ((r * PI) / files) * abs(sector - Math.round(sector)) +
-        Math.max(0, width * 0.57 - r);
-      const file = (Math.floor(sector) + files * 2) % (files * 2);
-      // Uneven cross walls and a gradual increase in cell length away from the cap.
-      const v = width * 0.87 + (r - width * 0.87) * tilt;
-      const arc = sqrt(v * v + t * t) + (v * t * 0.31) / (v + t + 1);
+      const sector =
+        (Math.atan2(d, u) * files) / (2 * PI) + 0.5 + 0.06 * sin(h / 25 + k);
+      const file = (Math.floor(sector) + files) % files;
+      // Cross walls turn with the file as it curves around the apex.
+      const t = mature ? h : Math.max(0, h - start + ripple);
+      const arc = mature
+        ? h + ripple
+        : 240 * Math.log1p(t / 240) + (r - width) * exp(-t / 33);
       const row =
-        (145 * Math.log1p(arc / 145)) / length +
-        0.3 * sin(k * 7.9 + file * 1.8) +
-        0.14 * cos(arc * 0.19 + k * 1.6) +
-        warp * 0.035;
-      const cross = abs(row - Math.round(row)) * length * (1 + arc / 145);
-      let seam = Math.min(side, cross);
-      if (r < width * 0.48 || !k) {
-        // Near the root axis the cap has short columns, above it a narrow central file.
-        const column = (u + sin(k * 1.5) + 0.6 * warp) / (8 + 0.7 * k);
-        seam = k
-          ? abs(column - Math.round(column)) * (8 + 0.7 * k)
-          : abs(((t / 7) % 1) - 0.5) * 7;
-      }
+        arc / length +
+        0.32 * sin(k * 7.9 + file * 1.8) +
+        0.08 * cos((2 * arc) / length + k);
+      const side = ((2 * r * PI) / files) * distanceToBoundary(sector);
+      let seam = distanceToBoundary(row) * length * (mature ? 1 : 1 + t / 240);
+      if (!mature && h < 60 && r < Math.min(20, width * 0.52)) {
+        // Short columella columns below the quiescent center.
+        const spacing = 7 + 0.11 * (60 - h);
+        const column = (u + 0.6 * sin(k)) / spacing;
+        const depth = d / spacing + 0.45;
+        seam =
+          Math.min(distanceToBoundary(column), distanceToBoundary(depth)) *
+          spacing;
+      } else if (k) seam = Math.min(seam, side);
       const wall =
         Math.min(radial, seam) -
         Math.max(0, 1 - abs(radial - seam)) ** 2 * 0.28;
       const brightness =
-        (0.76 + 0.18 * sin(k * 7.3 + (k ? file : 0) + Math.floor(row) * 2.1)) *
-        (k > 7 ? 1.18 : 1);
-      const signal =
-        0.009 +
+        0.44 +
+        0.5 * (r / 70) +
+        0.12 * sin(k * 7.3 + file + Math.floor(row) * 2.1);
+      pixels[j * size + i] =
+        0.002 +
         (brightness * exp((-0.5 * wall * wall) / variance) * 0.4) / sigma;
-      pixels[j * size + i] = signal;
     }
   }
   return pixels;
@@ -143,6 +146,55 @@ for (let i = 0; i < 160; i++) {
     beads.every(([a, b, c, r]) => Math.hypot(x - a, y - b, z - c) > radius + r)
   )
     beads.push([x, y, z, radius]);
+}
+
+// A fixed 3D population in the outer stele of the light-exposed mature
+// root. Store by height so a scan row only visits nearby chloroplasts.
+seed = 59;
+const density = 7;
+const chloroplasts = Array.from(
+  { length: 2 * halfLength * density },
+  (_, i) => {
+    const angle = 2 * PI * random();
+    const r = steleRadius - 3 - 15 * random() ** 1.6;
+    return {
+      x: r * cos(angle),
+      depth: r * sin(angle),
+      z: (i + random()) / density - halfLength,
+      width: 1.1 + 1.1 * random(),
+      height: 1.4 + 1.6 * random(),
+      intensity: 0.9 + 1.8 * random(),
+    };
+  },
+);
+
+function chloroplastRow(
+  pixels: Float32Array,
+  j: number,
+  size: number,
+  pitch: number,
+  h: number,
+  d: number,
+  axis: number,
+) {
+  if (abs(d) > steleRadius) return;
+  const first = Math.max(0, Math.floor((h + halfLength - 3) * density));
+  const end = Math.min(chloroplasts.length, (h + halfLength + 3) * density);
+  for (let k = first; k < end; k++) {
+    const { x, depth, z, width, height, intensity } = chloroplasts[k];
+    const section = 1 - ((h - z) / height) ** 2 - ((d - depth) / width) ** 2;
+    if (section <= 0) continue;
+    const center = size / 2 + (axis + x) / pitch;
+    const radius = (width * sqrt(section)) / pitch;
+    for (
+      let i = Math.max(0, Math.ceil(center - radius));
+      i < Math.min(size, center + radius);
+      i++
+    )
+      pixels[j * size + i] +=
+        intensity *
+        sqrt(Math.max(0, section - (((i - center) * pitch) / width) ** 2));
+  }
 }
 
 function beadPlane(

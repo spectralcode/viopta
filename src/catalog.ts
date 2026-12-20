@@ -176,7 +176,8 @@ export const labels = {
 export const defaultLabel = 488;
 export type Label = keyof typeof labels;
 export const specimens = {
-  root: "Arabidopsis root",
+  root: "Arabidopsis root tip",
+  mature: "Mature Arabidopsis root",
   beads: "Fluorescent beads",
   points: "Point targets",
 };

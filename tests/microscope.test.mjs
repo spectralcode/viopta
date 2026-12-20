@@ -125,6 +125,7 @@ test("chlorophyll, the red filter, pinhole and detector can change independently
 
 test("a single unfiltered sensor adds both signals before display gain", () => {
   const items = confocal();
+  items[4].specimen = "mature";
   const [green] = readings(items);
   items[4].chlorophyll = true;
   assert.equal(readings(items)[0].signal, green.signal);
@@ -133,6 +134,7 @@ test("a single unfiltered sensor adds both signals before display gain", () => {
   assert.equal(red.wavelengthNm, 680);
   const [mixed] = readings(items.filter((a) => a.optic !== "Emission"));
   assert.match(mixed.status, /combined/);
+  assert.match(mixed.detail, /cell outlines \+ chlorophyll/);
   assert.equal(mixed.signal, green.signal + red.signal);
   assert(Math.abs(mixed.power * mixed.image[80200] - mixed.signal) < 1e-6);
 });
@@ -359,6 +361,28 @@ test("the root has distinct optical sections and tracks stage motion in micromet
   assert(count(section({ scanWidthUm: 50 })) > count(center));
 });
 
+test("mature root chloroplasts stay inside the stele and move with the cell outlines", () => {
+  const slide = { specimen: "mature" };
+  const red = (settings) => rootPlane(settings, 0, 200, true);
+  const center = red(slide);
+  const moved = red({ ...slide, stageYUm: 5, stageZUm: 4 });
+  const zoom = red({ ...slide, scanWidthUm: 100 });
+  assert(!red({ specimen: "root" }).some(Boolean));
+  assert(!red({ ...slide, focusUm: 45 }).some(Boolean));
+  assert(rootPlane({ ...slide, focusUm: 45 }, 0, 200).some(Boolean));
+  let spots = 0;
+  for (let j = 50; j < 150; j++)
+    for (let i = 50; i < 150; i++) {
+      const value = center[j * 200 + i];
+      assert.equal(moved[(j - 4) * 200 + i + 5], value);
+      assert.equal(zoom[(2 * j - 100) * 200 + 2 * i - 100], value);
+      if (!value) continue;
+      assert(Math.abs(i - 100) < 34 && Math.abs(i - 100) > 7);
+      spots++;
+    }
+  assert(spots > 100);
+});
+
 test("the root scan responds to aperture, focus and a blocked return", () => {
   const items = confocal(),
     original = scan(items);
@@ -401,7 +425,7 @@ test("the bead shell comes into focus at its pole and fills in with open detecti
   assert.match(scan(items).status, /Outside the fluorescent region/);
 });
 
-test("switching samples replaces cached slices and limits chlorophyll to the root", () => {
+test("switching samples replaces cached slices and limits chlorophyll to mature roots", () => {
   const items = confocal(),
     slide = items[4];
   const root = scan(items);
@@ -413,9 +437,17 @@ test("switching samples replaces cached slices and limits chlorophyll to the roo
     undefined,
   );
   const dual = secondChannel(items);
-  assert.equal(dual[4].specimen, "root");
+  assert.equal(dual[4].specimen, "mature");
   assert(readings(dual)[1].signal > 0);
+  dual[4].specimen = "root";
+  const [, red] = readings(dual);
+  assert.equal(red.signal, 0);
+  assert.match(red.status, /Negligible chlorophyll/);
   slide.specimen = "root";
+  assert.equal(
+    fluorescence(traceFree(items[0], items), items, true),
+    undefined,
+  );
   assert.deepEqual(scan(items).image, root.image);
 });
 

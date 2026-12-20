@@ -1212,7 +1212,8 @@ button("addChannel").onclick = () => {
     return;
   }
   addMenu(`<p>viopta will move the emission filter behind its lens and put a channel splitter in its place.</p>
-  <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole. This selects the root sample and turns on simulated chlorophyll.</p>
+  <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole.</p>
+  <p>This selects a mature, light-exposed Arabidopsis root. The first channel shows labeled cell outlines. The new channel shows chlorophyll in the central vascular tissue.</p>
   <button class="primary" id="confirmChannel">Add ${chlorophyllNm} nm channel</button>`);
   button("confirmChannel").onclick = () => {
     selected = next.findIndex((a) => a.optic === "Slide");
@@ -1234,7 +1235,8 @@ function xyzControls(a: Assembly) {
       <div class="control"><label for="labelNm">Fluorescent label</label><select id="labelNm">${labelOptions
         .map((n) => `<option value="${n}">${labelText(n)}</option>`)
         .join("")}</select></div>
-      ${kind === "root" ? `<label class="option"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Illustrative greened root · ${chlorophyllNm} nm</small>` : ""}
+      ${kind === "root" ? "<small>The label outlines cells. The rounded end is the root cap. Choose a mature root to see chlorophyll.</small>" : ""}
+      ${kind === "mature" ? `<label class="option"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Light-exposed root · Chloroplasts in the central vascular tissue (stele) emit at ${chlorophyllNm} nm.</small>` : ""}
       ${kind === "beads" ? "<small>Try X = 12 µm to see a ring shrink to a spot.</small>" : ""}
       <h3>XYZ stage · Ref. ${xyzStage.id}</h3>${controls}
       <small>Enter up to ±${xyzStage.limitUm} µm.</small>${knobTip}
@@ -1242,7 +1244,12 @@ function xyzControls(a: Assembly) {
   );
   const centered = { ...a, focusUm: 0, stageYUm: 0, stageZUm: 0 };
   bindSelect("specimen", kind, (value) =>
-    edit({ ...centered, focusUm: a.focusUm, specimen: value as Specimen }),
+    edit({
+      ...centered,
+      focusUm: a.focusUm,
+      specimen: value as Specimen,
+      chlorophyll: value === "mature" || undefined,
+    }),
   );
   bindSelect("labelNm", a.labelNm ?? defaultLabel, (value) =>
     edit({ ...a, labelNm: +value as Label }),
@@ -1251,7 +1258,7 @@ function xyzControls(a: Assembly) {
     bindSelect("scanWidthUm", scanWidthUm(a), (value) =>
       edit({ ...a, scanWidthUm: +value }),
     );
-  if (kind === "root")
+  if (kind === "mature")
     input("chlorophyll").onchange = () =>
       edit({ ...a, chlorophyll: input("chlorophyll").checked });
   for (const key of xyzAxes)

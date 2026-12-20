@@ -59,12 +59,14 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Working distance | `workingDistanceMm` | Distance from the objective face to the focused sample. |
 | System magnification | `magnification` | Transverse scale from sample to image. For a collimated relay, divide the tube lens focal length by the focusing optic's focal length. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
-| Sample | `specimen` | Simulated material on the slide. The default is an Arabidopsis root. |
+| Sample | `specimen` | Simulated material on the slide. The default is an Arabidopsis root tip. |
+| Arabidopsis root tip | `root` | Longitudinal section through the root cap and dividing cells, with labeled cell outlines. |
+| Mature Arabidopsis root | `mature` | Longitudinal section of a light-exposed root with elongated cells and a central vascular cylinder (stele). |
 | Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
 | Filter band | `bandNm` | Lower and upper edges in nm. A bandpass transmits between them. A dichroic changes between reflection and transmission across them. |
 | Channel splitter | `Channel` | Shortpass dichroic that reflects longer wavelengths into a separate detection path. |
 | Detection channel | `detectorScans` | Signal collected by one physical detector through the optics in its path. |
-| Chlorophyll autofluorescence | `chlorophyll` | Optional intrinsic red fluorescence in the synthetic greened root. |
+| Chlorophyll autofluorescence | `chlorophyll` | Optional red fluorescence from chloroplasts in the mature root stele. |
 | Sample focus | `focusUm` | Sample displacement along the stage X axis, in µm. |
 | Scan width | `scanWidthUm` | Width of a square optical section, in µm. |
 | Fluorescent beads | `beads` | Spheres with fluorescent shells at different depths for comparing optical sections. |

@@ -1058,8 +1058,7 @@ export function fluorescence(
     !slide ||
     beam.stop !== "Fluorescent sample" ||
     !output(beam.light) ||
-    (chlorophyll &&
-      (!slide.chlorophyll || (slide.specimen ?? "root") !== "root")) ||
+    (chlorophyll && (!slide.chlorophyll || slide.specimen !== "mature")) ||
     !beam.transverse.power
   )
     return;
