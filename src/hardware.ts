@@ -10,9 +10,9 @@ import {
   table,
   washer,
   type Assembly,
-} from "./catalog";
+} from "./catalog.ts";
 import lenses from "./lenses.json" with { type: "json" };
-import { lightFor, output, spectrum } from "./source";
+import { lightFor, output, spectrum } from "./source.ts";
 
 const turn = Math.PI * 2;
 
@@ -214,6 +214,34 @@ function ring(radius: number, inner: number, height: number, knurl = false) {
   return g.rotateX(Math.PI / 2);
 }
 
+// A single turned profile keeps the collar and body from sharing a top face.
+function holderBody(h: number, real: boolean) {
+  const profile = [
+    [6.45, 0],
+    [12.2, 0],
+    [12.5, 0.3],
+    [12.5, 1.7],
+    [12.15, 2],
+    [12.15, 2.4],
+    [12.35, 2.6],
+    [12.35, h - 2.6],
+    [12.15, h - 2.4],
+    [12.15, h - 2],
+    [12.45, h - 1.7],
+    [12.45, h - 0.3],
+    [12.15, h],
+    [12, h],
+    [6.9, h],
+    [6.75, h],
+    [6.45, h - 0.3],
+    [6.45, 0],
+  ];
+  return new T.LatheGeometry(
+    profile.map(([r, z]) => new T.Vector2(r, z)),
+    real ? 96 : 56,
+  ).rotateX(Math.PI / 2);
+}
+
 function marking(text: string, width: number) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -401,16 +429,12 @@ export function makeAssembly(a: Assembly, real: boolean) {
   }
   if (a.post) {
     const h = a.postHolder;
-    mesh(holder, ring(12.35, 6.45, h), anodized);
-    mesh(holder, ring(12.45, 6.55, 2), black, 0, 0, h - 2);
-    mesh(holder, ring(12.5, 6.5, 2), black);
+    mesh(holder, holderBody(h, real), anodized);
     if (real) {
       const label = marking("PH" + h + "/M", 13);
       label.rotation.x = Math.PI / 2;
       label.position.set(0, -12.4, h - 9);
       holder.add(label);
-      for (const z of [2.1, h - 2.8])
-        mesh(holder, ring(12.41, 12.05, 0.7), dark, 0, 0, z);
     }
     const knob = new T.Group();
     knob.position.set(10, 0, h - 10);

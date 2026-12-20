@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Vector3 } from "three";
+import { Raycaster, Vector3 } from "three";
+import { dispose, makeAssembly } from "../src/hardware.ts";
 import {
   bases,
+  holders,
   michelson,
   optics,
   overlaps,
@@ -32,6 +34,26 @@ test("every mounted optic reaches the standard beam height with each support", (
       assert.equal(travel(a).fits, true);
       assert.equal(travel(a).height, 105);
     }
+});
+test("each post holder has a single rim surface and an open bore", () => {
+  for (const postHolder of holders) {
+    const { root } = makeAssembly(
+      { ...standardAssembly("direct"), xMm: 0, yMm: 0, postHolder },
+      false,
+    );
+    root.updateMatrixWorld();
+    const holder = root.getObjectByName("postHolder");
+    const ray = new Raycaster(
+      new Vector3(9, 0.5, postHolder + 2),
+      new Vector3(0, 0, -1),
+    );
+    const hits = ray.intersectObject(holder);
+    assert.equal(hits.length, 1);
+    assert.ok(Math.abs(hits[0].point.z - postHolder) < 1e-6);
+    ray.ray.origin.x = 0;
+    assert.equal(ray.intersectObject(holder).length, 0);
+    dispose(root);
+  }
 });
 test("post replacements preserve height or expose the closest limit", () => {
   const a = standardAssembly("BA1/M", "PF10-03-P01", 105);
