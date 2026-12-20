@@ -588,7 +588,25 @@ export function makeAssembly(
       if (!onStage) anchors.push({ x, y, parts: [disk, shank, ...head] });
     };
   }
-  if (a.base !== "direct") {
+  const slide = new T.Group();
+  let drum: T.Group | undefined;
+  const drumLength = 51.5;
+  let polished: T.MeshStandardMaterial | undefined;
+  const tilting: T.Group[] = [];
+  if (a.base !== "direct") addBase();
+  if (stageOwner) addStage();
+  if (a.post) addPost();
+
+  if (a.optic === "Source") addSource();
+  else if (a.optic === "Photodiode" || a.role === "Sample" || isDetector(a))
+    addSensor();
+  else if (a.role === "Screen") addScreen();
+  else if (a.role === "Beam splitter" || a.role === "Recombiner") addSplitter();
+  else if (opticType(a.optic) === "Mirror") addMirror();
+  else if (isMicroscopy(a)) addMicroscopy();
+  else if (a.optic) addLens();
+
+  function addBase() {
     const fasten = baseFasteners();
     const w = bases[a.base].width;
     const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
@@ -634,10 +652,8 @@ export function makeAssembly(
       marking(base, a.base, 17, 0, -w / 2 - 0.02, 5);
     }
   }
-  const slide = new T.Group();
-  let drum: T.Group | undefined;
-  const drumLength = 51.5;
-  if (stageOwner) {
+
+  function addStage() {
     const stage = part("stage");
     const {
       lengthMm: l,
@@ -792,8 +808,8 @@ export function makeAssembly(
       marking(body, micrometer.id, 10, 56, 0, 16.35, "side");
     }
   }
-  let polished: T.MeshStandardMaterial | undefined;
-  if (a.post) {
+
+  function addPost() {
     const h = a.postHolder;
     mesh(holder, holderBody(h, real), anodized);
     if (real) marking(holder, "PH" + h + "/M", 13, 0, -12.4, h - 9);
@@ -839,545 +855,477 @@ export function makeAssembly(
       lip.rotation.x = Math.PI / 2;
     }
   }
-  const front = new T.Group();
-  mount.add(front);
-  if (
-    a.optic === "Source" ||
-    a.optic === "Photodiode" ||
-    (a.role && !a.optic)
-  ) {
-    if (a.optic === "Source") {
-      const light = lightFor(a);
-      function barrel(
-        x: number,
-        radius: number,
-        bore: number,
-        length: number,
-        material: T.Material,
-        grip = false,
-        parent = optic,
-      ) {
-        mesh(
-          parent,
-          ring(radius, bore, length, grip && real),
-          material,
-          x,
-          0,
-          0,
-        ).rotation.y = Math.PI / 2;
-      }
-      barrel(-57, 11.9, 0, 54, anodized);
-      barrel(-62, 9, 0, 5, black, true);
-      barrel(-65, 6, 0, 3, steel);
-      barrel(-67, 5.3, 3, 2, anodized);
-      barrel(-54, 12, 11, 1, steel);
-      barrel(-16, 15.2, 12, 11, black, false, mount);
-      barrel(-5, 12.15, 6.1, 4, anodized, true);
-      barrel(-1, 11, 6, 1, steel);
-      barrel(-2.9, 9, 6.1, 2.7, dark);
-      mesh(
-        optic,
-        new T.CircleGeometry(6.1, 48),
-        finish(0x121f25, 0.65, 0.16, real),
-        -2.85,
-      ).rotation.y = Math.PI / 2;
-      mesh(
-        optic,
-        new T.CircleGeometry(light.diameterMm / 2, 40),
-        new T.MeshBasicMaterial({
-          color: output(light) ? spectrum(light.wavelengthNm).color : 0x101419,
-        }),
-        -2.75,
-      ).rotation.y = Math.PI / 2;
-      mesh(
-        mount,
-        plate(rounded(-16, -8, 22, 16, 2), 13.5, edge),
-        black,
-        0,
-        0,
-        -25.4,
-      );
-      if (real) {
-        marking(
-          optic,
-          "viota   /   " + light.wavelengthNm + " nm",
-          27,
-          -35,
-          0,
-          11.96,
-          "top",
-        );
-        for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
-      }
-    } else if (
-      a.optic === "Photodiode" ||
-      a.role === "Sample" ||
-      isDetector(a)
-    ) {
-      const sample = a.role === "Sample";
-      const port = sample ? 12 : diodeRadiusMm;
-      mesh(
-        mount,
-        plate(rounded(-9, -5, 18, 16, 1.2), 12, edge),
-        black,
-        0,
-        0,
-        -25.4,
-      );
-      if (sample) {
-        mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x =
-          -Math.PI / 2;
-        mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
-          -Math.PI / 2;
-        mesh(
-          optic,
-          new T.CircleGeometry(port, 80),
-          finish(0x74b5b7, 0.42, 0.24, real),
-        ).rotation.x = Math.PI / 2;
-      } else {
-        // A matched pair of free-space heads feeds one differential receiver.
-        const {
-          widthMm: w,
-          heightMm: h,
-          depthMm,
-          frontMm,
-          collarRadiusMm,
-        } = detectorHead;
-        mesh(
-          mount,
-          plate(rounded(-w / 2, -h / 2, w, h, 3), depthMm, edge),
-          anodized,
-          0,
-          frontMm + depthMm,
-        ).rotation.x = Math.PI / 2;
-        mesh(
-          mount,
-          ring(collarRadiusMm, port, frontMm + 0.4, real),
-          black,
-        ).rotation.x = -Math.PI / 2;
-        mesh(mount, ring(6, port, 1.4), steel, 0, -0.5).rotation.x =
-          -Math.PI / 2;
-        mesh(
-          optic,
-          new T.CircleGeometry(port, 48),
-          finish(0x253361, 0.6, 0.1, real),
-        ).rotation.x = Math.PI / 2;
-        mesh(mount, ring(3.2, 1.6, 7), brass, -12, 18, 18);
-        if (real) {
-          marking(
-            mount,
-            "PD  " + (a.role?.slice(-1) ?? "Si"),
-            17,
-            4,
-            17,
-            18.05,
-            "top",
-          );
-          for (const x of [-15, 15])
-            for (const z of [-14, 14])
-              mesh(mount, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
-                -Math.PI / 2;
-        }
-      }
-    } else if (a.role === "Screen") {
-      mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
-      mesh(
-        optic,
-        new T.BoxGeometry(screenWidthMm, 1, screenWidthMm),
-        finish(0xffffff, 0, 0.8, false),
-        0,
-        -0.5,
-        0,
-      );
-    } else {
-      const cube = new T.MeshPhongMaterial({
-        color: 0xb9d7de,
-        shininess: 120,
-        transparent: true,
-        opacity: 0.26,
-        depthWrite: false,
-      });
-      mesh(optic, new T.BoxGeometry(25.4, 25.4, 25.4), cube);
-      mesh(
-        optic,
-        new T.BoxGeometry(35, 0.12, 25),
-        new T.MeshPhongMaterial({
-          color: 0x82acc2,
-          transparent: true,
-          opacity: 0.46,
-          depthWrite: false,
-        }),
-      ).rotation.z = Math.PI / 4;
-      for (const z of [-16, 16])
-        mesh(
-          mount,
-          plate(rounded(-17.7, -17.7, 35.4, 35.4, 2), 7, edge),
-          black,
-          0,
-          0,
-          z - 3.5,
-        );
-      for (const x of [-16, 16])
-        for (const y of [-16, 16]) {
-          mesh(mount, new T.BoxGeometry(4, 4, 26), black, x, y, 0);
-          if (real) bolt(mount, x * 0.88, y * 0.88, 19.5, 1.9, 1, steel);
-        }
-      if (real) marking(mount, "50 / 50", 16, 0, 0, 19.55, "top");
-      mesh(mount, ring(10, 0, 6), black, 0, 0, -25.4);
-    }
-  } else if (a.optic) {
-    const face = (
-      g: T.BufferGeometry,
-      m: T.Material,
+
+  function addSource() {
+    const light = lightFor(a);
+    function barrel(
       x: number,
-      y: number,
-      z: number,
-      parent = mount,
-    ) => {
-      const item = mesh(parent, g, m, x, y, z);
-      item.rotation.x = Math.PI / 2;
-      return item;
-    };
-    if (opticType(a.optic) === "Mirror") {
-      const outline = new T.Shape();
-      const corners = [
-        [-24.6, -21],
-        [-24.6, 15],
-        [-22, 18],
-        [-18, 18],
-        [-16, 15],
-        [-16, 11],
-        [-14, 10],
-        [-8, 16],
-        [7, 16],
-        [16, 7],
-        [16, -8],
-        [11, -14],
-        [11, -16],
-        [16, -16],
-        [18, -19],
-        [18, -22],
-        [15, -24.6],
-        [-21, -24.6],
-      ];
-      for (const [i, [x, z]] of corners.entries())
-        outline[i ? "lineTo" : "moveTo"](x, z);
-      outline.closePath();
-      outline.holes.push(bore(13.55));
-      const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
-      face(plate(outline, 8.4, edge), body ?? black, 0, -7.3, 0, front);
-      const back = rounded(-24.6, -25, 43.6, 44, 4);
-      back.holes.push(bore(13.2));
-      face(plate(back, 10.2, edge), body ?? anodized, 0, 5.1, 0);
-      for (const [x, z] of [
-        [-20, 13],
-        [13, -20],
-        [-20, -20],
-      ]) {
-        const adjustable = x > 0 || z > 0;
-        // The shaft passes through the collar and seats inside the knob at y = 11.
-        const end = adjustable ? 12 : 8;
-        face(ring(3.25, 0, end + 8), steel, x, end, z);
-        if (adjustable) {
-          face(ring(4.6, 3.2, 5), brass, x, 9, z);
-          const knob = addKnob(mount, z > 0 ? "pitchRad" : "yawRad", 0, 7);
-          knob.position.set(x, 20, z);
-          face(ring(7, 0, 9, real), black, 0, 0, 0, knob);
-          face(ring(5.8, 2, 1.2), anodized, 0, 1, 0, knob);
-          mesh(knob, new T.BoxGeometry(0.8, 2.4, 1.8), steel, 0, 0, 6);
-        }
-        face(ring(3.35, 1.6, 1), anodized, x, -15.6, z, front);
-        face(new T.CircleGeometry(1.7, 6), dark, x, -15.86, z, front);
-      }
-      face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
-      face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
-      if (real) {
-        marking(front, "KM100", 19, -1, -16.1, -20.3);
-        mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
-      }
-      const gold = a.optic === "PF10-03-M01";
-      face(ring(12.67, 0, 6), steel, 0, -9, 0, optic);
-      const coating = finish(gold ? 0xffc15b : 0xd0dfed, 0.94, 0.09, real);
-      // Only a live reflection needs a translucent coating. In previews the
-      // opaque face reflects the studio and hides the machined substrate.
-      if (real && view === "table") {
-        // Only the main perspective camera sees this layer. Reflections stop at one bounce.
-        const mirror = new Reflector(new T.CircleGeometry(12.45, 80), {
-          color: gold ? 0xf6b858 : 0xb9bdc1,
-          textureWidth: 768,
-          textureHeight: 768,
-          multisample: 0,
-        });
-        mirror.layers.set(1);
-        mirror.camera.layers.enable(2);
-        mirror.rotation.x = Math.PI / 2;
-        mirror.position.y = -mirrorOffsetMm;
-        optic.add(mirror);
-        coating.transparent = true;
-        coating.opacity = 0.24;
-      }
-      face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, optic);
-      // The reference mounts sit on offset plates with each face over its post.
-      if (foldMirror(a))
-        mesh(
-          mount,
-          plate(rounded(-10, -23, 20, 31, 2), 5, edge),
-          black,
-          0,
-          0,
-          -offset(a),
-        );
-    } else if (isMicroscopy(a)) {
-      const limits = band(a);
-      const glass = new T.MeshPhongMaterial({
-        color:
-          a.optic === "Dichroic"
-            ? 0xcb78cb
-            : limits
-              ? spectrum((limits[0] + limits[1]) / 2).color
-              : 0x49d5a5,
-        transparent: true,
-        opacity: a.optic === "Slide" ? 0.3 : 0.65,
-        shininess: 100,
-      });
-      const block = (w: number, d: number, h: number, z: number) =>
-        mesh(
-          mount,
-          plate(rounded(-w / 2, -d / 2, w, d, 1), h, edge),
-          black,
-          0,
-          0,
-          z,
-        );
-      if (a.optic !== "Slide") block(15, 12, 12, -offset(a));
-      if (isObjective(a.optic)) {
-        const { frontMm, lengthMm, workingDistanceMm, pupilMm, na, stripe } =
-          objectives[a.optic];
-        const rear = lengthMm - frontMm;
-        const clear = na * workingDistanceMm,
-          pupil = pupilMm / 2;
-        const shoulder = Math.min(14, frontMm - 8);
-        const nose = Math.min(8, frontMm - 12);
-        const band = frontMm - nose - 2;
-        face(
-          ring(16, pupil, rear - 9 + shoulder),
-          steel,
-          0,
-          rear - 9,
-          0,
-          optic,
-        );
-        face(ring(13, pupil, 9, real), anodized, 0, rear, 0, optic);
-        face(
-          ring(14, pupil, band - shoulder),
-          anodized,
-          0,
-          -shoulder,
-          0,
-          optic,
-        );
-        face(
-          ring(14.2, pupil, 2),
-          finish(stripe, 0.4, 0.3, real),
-          0,
-          -band,
-          0,
-          optic,
-        );
-        face(ring(11, clear, nose), steel, 0, nose - frontMm, 0, optic);
-        face(ring(clear, 0, nose), glass, 0, nose - frontMm, 0, optic);
-        face(ring(pupil, 0, 9), glass, 0, rear, 0, optic);
-        face(ring(19, 16, 14), black, 0, 7, 0);
-        mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
-      } else if (a.optic === "Dichroic" || a.optic === "Channel") {
-        const frame = rounded(-21, -16, 42, 32, 2);
-        frame.holes.push(rounded(-16.5, -11.5, 33, 23, 1));
-        face(plate(frame, 6, edge), black, 0, 3, 0);
-        mesh(optic, new T.BoxGeometry(35.6, 1.05, 25.2), glass);
-      } else if (a.optic === "Slide") {
-        // The deck center is the anchor. Two DRV3 drives point right and one faces the user.
-        const fasten = baseFasteners();
-        const foot = rounded(-30, -82, 112, 112, 4);
-        for (const [x, y] of [
-          [75, 0],
-          [75, -50],
-          [0, -75],
-          [50, -75],
-        ]) {
-          foot.holes.push(bore(4, 36, x, y));
-          fasten(x, y, 7.1);
-        }
-        for (const x of [-25, 76])
-          for (const y of [-76, 25]) foot.holes.push(bore(4, 36, x, y));
-        mesh(mount, plate(foot, 7.1, edge), anodized);
-        mesh(
-          mount,
-          plate(rounded(-30, -57, 87, 87, 3), 46, edge),
-          black,
-          0,
-          0,
-          7.1,
-        );
-        mesh(
-          mount,
-          plate(rounded(-30, -57, 87, 87, 3), 4.6, edge),
-          anodized,
-          0,
-          0,
-          53.3,
-        );
-        for (const x of [-26, 53])
-          for (const y of [-53, 26]) bolt(mount, x, y, 57.8, 2, 0.9, black);
-        const deck = new T.Group();
-        mount.add(deck);
-        const top = rounded(-30, -30, 60, 60, 0.6);
-        for (const x of [-20, -7.5, 7.5, 20])
-          for (const y of [-20, -7.5, 7.5, 20])
-            top.holes.push(bore(1.5, 20, x, y));
-        mesh(deck, plate(top, 4, edge), black, 0, 0, -4);
-        for (const angle of [0, Math.PI / 2])
-          mesh(deck, new T.BoxGeometry(60, 2, 0.1), dark).rotation.z = angle;
-        // A custom upright slide clamp keeps the sample normal to the horizontal objective.
-        const h = a.heightMm - xyzStage.deckMm - 12.5;
-        mesh(deck, plate(rounded(-7, -25, 18, 50, 2), h, edge), anodized);
-        mesh(
-          deck,
-          plate(rounded(-6, -39, 12, 78, 2), 5, edge),
-          black,
-          0,
-          0,
-          h - 4,
-        );
-        for (const y of [-34, 34]) {
-          mesh(deck, new T.BoxGeometry(6, 6, 16), anodized, 0, y, h + 6);
-          mesh(deck, ring(2, 0, 3), steel, -2, y, h + 9).rotation.y =
-            -Math.PI / 2;
-        }
-        mesh(optic, new T.BoxGeometry(1, 75, 25), glass);
-        mesh(
-          optic,
-          new T.BoxGeometry(0.2, 14, 14),
-          finish(0x348e70, 0.3, 0.24, real),
-          -0.55,
-        );
-        for (const x of [15, 30, 45]) {
-          for (const [z, r, m] of [
-            [17, 4.6, steel],
-            [30, 3, brass],
-          ] as const)
-            face(ring(r, 1.3, 7), m, x, -56, z);
-        }
-        if (real) marking(mount, xyzStage.id, 32, 30, -57.5, 44);
-        const drives = (
-          [
-            ["focusUm", 57, 19, 30, 0],
-            ["stageYUm", -9, -57, 32, -Math.PI / 2],
-            ["stageZUm", 57, -26, 30, 0],
-          ] as const
-        ).map(([name, x, y, z, angle]) => {
-          const guide = new T.Group(),
-            drum = addKnob(guide, name, 57.2, 10.3);
-          guide.position.set(x, y, z);
-          guide.rotation.set(0, Math.PI / 2, angle, "ZYX");
-          mount.add(guide);
-          mesh(guide, ring(11, 0, 7), steel);
-          mesh(guide, ring(12, 0, 5, real), steel, 0, 0, 7);
-          mesh(guide, ring(8, 0, 31), steel, 0, 0, 12);
-          mesh(guide, ring(8.5, 0, 12, real), steel, 0, 0, 22);
-          mesh(guide, ring(2, 0, 7), steel, -6, 0, 16).rotation.y =
-            -Math.PI / 2;
-          mesh(guide, ring(3.2, 0, 5, real), black, -11, 0, 16).rotation.y =
-            -Math.PI / 2;
-          mesh(drum, ring(9, 0, 18.5), steel, 0, 0, 26);
-          mesh(drum, ring(9.4, 0, 5, real), steel, 0, 0, 36);
-          mesh(drum, ring(10.3, 0, 12, real), anodized, 0, 0, 43);
-          mesh(drum, ring(9.6, 9, 2.2), steel, 0, 0, 55);
-          mesh(drum, new T.CircleGeometry(9, 56), steel, 0, 0, 57.2);
-          if (real)
-            for (let j = 0; j < 40; j++) {
-              const angle = (turn * j) / 40;
-              const line = mesh(
-                drum,
-                new T.BoxGeometry(0.15, 0.24, j % 5 ? 2.3 : 4),
-                dark,
-                9 * Math.cos(angle),
-                9 * Math.sin(angle),
-                28.3,
-              );
-              line.rotation.z = angle;
-            }
-          return drum;
-        });
-        moveSlide = ({
-          focusUm: x = 0,
-          stageYUm: y = 0,
-          stageZUm: z = 0,
-          heightMm,
-          baseRotationRad = 0,
-        }) => {
-          mount.position.z = 0;
-          mount.rotation.z = optic.rotation.z = baseRotationRad;
-          deck.position.set(x / 1000, y / 1000, xyzStage.deckMm + z / 1000);
-          optic.position.set(0, 0, heightMm + z / 1000);
-          optic.translateX(x / 1000);
-          optic.translateY(y / 1000);
-          [x, y, z].forEach((value, i) => {
-            drives[i].position.z = 14 + value / 1000;
-          });
-        };
-      } else if (a.optic === "Pinhole") {
-        face(ring(18, 10, 12), black, 0, 6, 0);
-        face(ring(11, 7, 4), steel, 0, 2, 0);
-        face(ring(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
-        for (const angle of [0, Math.PI / 2]) {
-          const knob = addKnob(mount, angle ? "offsetUm" : "verticalUm", 29, 5);
-          knob.rotation.y = angle;
-          mesh(knob, ring(3, 0, 7), brass, 0, 0, 16);
-          mesh(knob, ring(5, 0, 7, real), steel, 0, 0, 22);
-          mesh(knob, new T.BoxGeometry(0.6, 3, 0.2), dark, 0, 2.5, 29);
-        }
-      } else {
-        const t = a.optic === "Excitation" ? 5 : 3.5;
-        face(ring(16, 11.5, 9), black, 0, 4.5, 0);
-        face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
-        face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
-      }
-    } else {
-      face(
-        ring(lensMount.radiusMm, lensMount.clearRadiusMm, 10.2),
-        black,
-        0,
-        5.1,
-        0,
-      );
-      mesh(mount, new T.BoxGeometry(10, 10.2, 8), anodized, 0, 0, -18.1);
-      face(ring(12.7, 11.5, 1.6), anodized, 0, -3.8, 0);
-      const glass = real
-        ? new T.MeshPhysicalMaterial({
-            color: 0xb6e5fc,
-            roughness: 0.08,
-            transmission: 0.88,
-            ior: 1.52,
-            thickness: 5,
-          })
-        : new T.MeshPhongMaterial({
-            color: 0x95daff,
-            transparent: true,
-            opacity: 0.48,
-          });
-      if (real) marking(mount, "LMR1/M", 10, 0, -5.15, -18.5);
-      mesh(optic, lensGeometry(a), glass);
+      radius: number,
+      bore: number,
+      length: number,
+      material: T.Material,
+      grip = false,
+      parent = optic,
+    ) {
+      const profile = ring(radius, bore, length, grip && real);
+      mesh(parent, profile, material, x).rotation.y = Math.PI / 2;
+    }
+    barrel(-57, 11.9, 0, 54, anodized);
+    barrel(-62, 9, 0, 5, black, true);
+    barrel(-65, 6, 0, 3, steel);
+    barrel(-67, 5.3, 3, 2, anodized);
+    barrel(-54, 12, 11, 1, steel);
+    barrel(-16, 15.2, 12, 11, black, false, mount);
+    barrel(-5, 12.15, 6.1, 4, anodized, true);
+    barrel(-1, 11, 6, 1, steel);
+    barrel(-2.9, 9, 6.1, 2.7, dark);
+    mesh(
+      optic,
+      new T.CircleGeometry(6.1, 48),
+      finish(0x121f25, 0.65, 0.16, real),
+      -2.85,
+    ).rotation.y = Math.PI / 2;
+    mesh(
+      optic,
+      new T.CircleGeometry(light.diameterMm / 2, 40),
+      new T.MeshBasicMaterial({
+        color: output(light) ? spectrum(light.wavelengthNm).color : 0x101419,
+      }),
+      -2.75,
+    ).rotation.y = Math.PI / 2;
+    mesh(
+      mount,
+      plate(rounded(-16, -8, 22, 16, 2), 13.5, edge),
+      black,
+      0,
+      0,
+      -25.4,
+    );
+    if (real) {
+      const label = "viota   /   " + light.wavelengthNm + " nm";
+      marking(optic, label, 27, -35, 0, 11.96, "top");
+      for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
     }
   }
-  const glass = new T.Group();
-  if (opticType(a.optic) === "Mirror") {
-    glass.add(...optic.children.slice());
+
+  function addSensor() {
+    const sample = a.role === "Sample";
+    const port = sample ? 12 : diodeRadiusMm;
+    mesh(
+      mount,
+      plate(rounded(-9, -5, 18, 16, 1.2), 12, edge),
+      black,
+      0,
+      0,
+      -25.4,
+    );
+    if (sample) {
+      mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x = -Math.PI / 2;
+      mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
+        -Math.PI / 2;
+      mesh(
+        optic,
+        new T.CircleGeometry(port, 80),
+        finish(0x74b5b7, 0.42, 0.24, real),
+      ).rotation.x = Math.PI / 2;
+    } else {
+      // A matched pair of free-space heads feeds one differential receiver.
+      const {
+        widthMm: w,
+        heightMm: h,
+        depthMm,
+        frontMm,
+        collarRadiusMm,
+      } = detectorHead;
+      mesh(
+        mount,
+        plate(rounded(-w / 2, -h / 2, w, h, 3), depthMm, edge),
+        anodized,
+        0,
+        frontMm + depthMm,
+      ).rotation.x = Math.PI / 2;
+      mesh(
+        mount,
+        ring(collarRadiusMm, port, frontMm + 0.4, real),
+        black,
+      ).rotation.x = -Math.PI / 2;
+      mesh(mount, ring(6, port, 1.4), steel, 0, -0.5).rotation.x = -Math.PI / 2;
+      mesh(
+        optic,
+        new T.CircleGeometry(port, 48),
+        finish(0x253361, 0.6, 0.1, real),
+      ).rotation.x = Math.PI / 2;
+      mesh(mount, ring(3.2, 1.6, 7), brass, -12, 18, 18);
+      if (real) {
+        const label = "PD  " + (a.role?.slice(-1) ?? "Si");
+        marking(mount, label, 17, 4, 17, 18.05, "top");
+        for (const x of [-15, 15])
+          for (const z of [-14, 14])
+            mesh(mount, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
+              -Math.PI / 2;
+      }
+    }
+  }
+
+  function addScreen() {
+    mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
+    mesh(
+      optic,
+      new T.BoxGeometry(screenWidthMm, 1, screenWidthMm),
+      finish(0xffffff, 0, 0.8, false),
+      0,
+      -0.5,
+      0,
+    );
+  }
+
+  function addSplitter() {
+    const cube = new T.MeshPhongMaterial({
+      color: 0xb9d7de,
+      shininess: 120,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    });
+    mesh(optic, new T.BoxGeometry(25.4, 25.4, 25.4), cube);
+    mesh(
+      optic,
+      new T.BoxGeometry(35, 0.12, 25),
+      new T.MeshPhongMaterial({
+        color: 0x82acc2,
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false,
+      }),
+    ).rotation.z = Math.PI / 4;
+    for (const z of [-16, 16])
+      mesh(
+        mount,
+        plate(rounded(-17.7, -17.7, 35.4, 35.4, 2), 7, edge),
+        black,
+        0,
+        0,
+        z - 3.5,
+      );
+    for (const x of [-16, 16])
+      for (const y of [-16, 16]) {
+        mesh(mount, new T.BoxGeometry(4, 4, 26), black, x, y, 0);
+        if (real) bolt(mount, x * 0.88, y * 0.88, 19.5, 1.9, 1, steel);
+      }
+    if (real) marking(mount, "50 / 50", 16, 0, 0, 19.55, "top");
+    mesh(mount, ring(10, 0, 6), black, 0, 0, -25.4);
+  }
+
+  function face(
+    g: T.BufferGeometry,
+    m: T.Material,
+    x: number,
+    y: number,
+    z: number,
+    parent = mount,
+  ) {
+    const item = mesh(parent, g, m, x, y, z);
+    item.rotation.x = Math.PI / 2;
+    return item;
+  }
+
+  function addMirror() {
+    const front = new T.Group(),
+      glass = new T.Group();
+    mount.add(front);
     optic.add(glass);
-    for (const g of [front, glass]) {
+    tilting.push(front, glass);
+    const outline = new T.Shape();
+    const corners = [
+      [-24.6, -21],
+      [-24.6, 15],
+      [-22, 18],
+      [-18, 18],
+      [-16, 15],
+      [-16, 11],
+      [-14, 10],
+      [-8, 16],
+      [7, 16],
+      [16, 7],
+      [16, -8],
+      [11, -14],
+      [11, -16],
+      [16, -16],
+      [18, -19],
+      [18, -22],
+      [15, -24.6],
+      [-21, -24.6],
+    ];
+    for (const [i, [x, z]] of corners.entries())
+      outline[i ? "lineTo" : "moveTo"](x, z);
+    outline.closePath();
+    outline.holes.push(bore(13.55));
+    const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
+    face(plate(outline, 8.4, edge), body ?? black, 0, -7.3, 0, front);
+    const back = rounded(-24.6, -25, 43.6, 44, 4);
+    back.holes.push(bore(13.2));
+    face(plate(back, 10.2, edge), body ?? anodized, 0, 5.1, 0);
+    for (const [x, z] of [
+      [-20, 13],
+      [13, -20],
+      [-20, -20],
+    ]) {
+      const adjustable = x > 0 || z > 0;
+      // The shaft passes through the collar and seats inside the knob at y = 11.
+      const end = adjustable ? 12 : 8;
+      face(ring(3.25, 0, end + 8), steel, x, end, z);
+      if (adjustable) {
+        face(ring(4.6, 3.2, 5), brass, x, 9, z);
+        const knob = addKnob(mount, z > 0 ? "pitchRad" : "yawRad", 0, 7);
+        knob.position.set(x, 20, z);
+        face(ring(7, 0, 9, real), black, 0, 0, 0, knob);
+        face(ring(5.8, 2, 1.2), anodized, 0, 1, 0, knob);
+        mesh(knob, new T.BoxGeometry(0.8, 2.4, 1.8), steel, 0, 0, 6);
+      }
+      face(ring(3.35, 1.6, 1), anodized, x, -15.6, z, front);
+      face(new T.CircleGeometry(1.7, 6), dark, x, -15.86, z, front);
+    }
+    face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
+    face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
+    if (real) {
+      marking(front, "KM100", 19, -1, -16.1, -20.3);
+      mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
+    }
+    const gold = a.optic === "PF10-03-M01";
+    face(ring(12.67, 0, 6), steel, 0, -9, 0, glass);
+    const coating = finish(gold ? 0xffc15b : 0xd0dfed, 0.94, 0.09, real);
+    // Only a live reflection needs a translucent coating. In previews the
+    // opaque face reflects the studio and hides the machined substrate.
+    if (real && view === "table") {
+      // Only the main perspective camera sees this layer. Reflections stop at one bounce.
+      const mirror = new Reflector(new T.CircleGeometry(12.45, 80), {
+        color: gold ? 0xf6b858 : 0xb9bdc1,
+        textureWidth: 768,
+        textureHeight: 768,
+        multisample: 0,
+      });
+      mirror.layers.set(1);
+      mirror.camera.layers.enable(2);
+      mirror.rotation.x = Math.PI / 2;
+      mirror.position.y = -mirrorOffsetMm;
+      glass.add(mirror);
+      coating.transparent = true;
+      coating.opacity = 0.24;
+    }
+    face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, glass);
+    // The reference mounts sit on offset plates with each face over its post.
+    if (foldMirror(a))
+      mesh(
+        mount,
+        plate(rounded(-10, -23, 20, 31, 2), 5, edge),
+        black,
+        0,
+        0,
+        -offset(a),
+      );
+    for (const g of tilting) {
       for (const child of g.children) child.position.y += mirrorOffsetMm;
       g.position.y = -mirrorOffsetMm;
     }
   }
+
+  function addMicroscopy() {
+    const limits = band(a);
+    const glass = new T.MeshPhongMaterial({
+      color:
+        a.optic === "Dichroic"
+          ? 0xcb78cb
+          : limits
+            ? spectrum((limits[0] + limits[1]) / 2).color
+            : 0x49d5a5,
+      transparent: true,
+      opacity: a.optic === "Slide" ? 0.3 : 0.65,
+      shininess: 100,
+    });
+    if (a.optic === "Slide") return addSlide(glass);
+    const foot = rounded(-7.5, -6, 15, 12, 1);
+    mesh(mount, plate(foot, 12, edge), black, 0, 0, -offset(a));
+    if (isObjective(a.optic)) {
+      const { frontMm, lengthMm, workingDistanceMm, pupilMm, na, stripe } =
+        objectives[a.optic];
+      const rear = lengthMm - frontMm;
+      const clear = na * workingDistanceMm,
+        pupil = pupilMm / 2;
+      const shoulder = Math.min(14, frontMm - 8);
+      const nose = Math.min(8, frontMm - 12);
+      const band = frontMm - nose - 2;
+      const layer = (g: T.BufferGeometry, m: T.Material, y: number) =>
+        face(g, m, 0, y, 0, optic);
+      layer(ring(16, pupil, rear - 9 + shoulder), steel, rear - 9);
+      layer(ring(13, pupil, 9, real), anodized, rear);
+      layer(ring(14, pupil, band - shoulder), anodized, -shoulder);
+      layer(ring(14.2, pupil, 2), finish(stripe, 0.4, 0.3, real), -band);
+      layer(ring(11, clear, nose), steel, nose - frontMm);
+      layer(ring(clear, 0, nose), glass, nose - frontMm);
+      layer(ring(pupil, 0, 9), glass, rear);
+      face(ring(19, 16, 14), black, 0, 7, 0);
+      mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
+    } else if (a.optic === "Dichroic" || a.optic === "Channel") {
+      const frame = rounded(-21, -16, 42, 32, 2);
+      frame.holes.push(rounded(-16.5, -11.5, 33, 23, 1));
+      face(plate(frame, 6, edge), black, 0, 3, 0);
+      mesh(optic, new T.BoxGeometry(35.6, 1.05, 25.2), glass);
+    } else if (a.optic === "Pinhole") {
+      face(ring(18, 10, 12), black, 0, 6, 0);
+      face(ring(11, 7, 4), steel, 0, 2, 0);
+      face(ring(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
+      for (const angle of [0, Math.PI / 2]) {
+        const knob = addKnob(mount, angle ? "offsetUm" : "verticalUm", 29, 5);
+        knob.rotation.y = angle;
+        mesh(knob, ring(3, 0, 7), brass, 0, 0, 16);
+        mesh(knob, ring(5, 0, 7, real), steel, 0, 0, 22);
+        mesh(knob, new T.BoxGeometry(0.6, 3, 0.2), dark, 0, 2.5, 29);
+      }
+    } else {
+      const t = a.optic === "Excitation" ? 5 : 3.5;
+      face(ring(16, 11.5, 9), black, 0, 4.5, 0);
+      face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
+      face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
+    }
+  }
+
+  function addSlide(glass: T.Material) {
+    // The deck center is the anchor. Two DRV3 drives point right and one faces the user.
+    const fasten = baseFasteners();
+    const foot = rounded(-30, -82, 112, 112, 4);
+    for (const [x, y] of [
+      [75, 0],
+      [75, -50],
+      [0, -75],
+      [50, -75],
+    ]) {
+      foot.holes.push(bore(4, 36, x, y));
+      fasten(x, y, 7.1);
+    }
+    for (const x of [-25, 76])
+      for (const y of [-76, 25]) foot.holes.push(bore(4, 36, x, y));
+    mesh(mount, plate(foot, 7.1, edge), anodized);
+    const housing = rounded(-30, -57, 87, 87, 3);
+    mesh(mount, plate(housing, 46, edge), black, 0, 0, 7.1);
+    mesh(mount, plate(housing, 4.6, edge), anodized, 0, 0, 53.3);
+    for (const x of [-26, 53])
+      for (const y of [-53, 26]) bolt(mount, x, y, 57.8, 2, 0.9, black);
+    const deck = new T.Group();
+    mount.add(deck);
+    const top = rounded(-30, -30, 60, 60, 0.6);
+    for (const x of [-20, -7.5, 7.5, 20])
+      for (const y of [-20, -7.5, 7.5, 20]) top.holes.push(bore(1.5, 20, x, y));
+    mesh(deck, plate(top, 4, edge), black, 0, 0, -4);
+    for (const angle of [0, Math.PI / 2])
+      mesh(deck, new T.BoxGeometry(60, 2, 0.1), dark).rotation.z = angle;
+    // A custom upright slide clamp keeps the sample normal to the horizontal objective.
+    const h = a.heightMm - xyzStage.deckMm - 12.5;
+    mesh(deck, plate(rounded(-7, -25, 18, 50, 2), h, edge), anodized);
+    mesh(deck, plate(rounded(-6, -39, 12, 78, 2), 5, edge), black, 0, 0, h - 4);
+    for (const y of [-34, 34]) {
+      mesh(deck, new T.BoxGeometry(6, 6, 16), anodized, 0, y, h + 6);
+      mesh(deck, ring(2, 0, 3), steel, -2, y, h + 9).rotation.y = -Math.PI / 2;
+    }
+    mesh(optic, new T.BoxGeometry(1, 75, 25), glass);
+    mesh(
+      optic,
+      new T.BoxGeometry(0.2, 14, 14),
+      finish(0x348e70, 0.3, 0.24, real),
+      -0.55,
+    );
+    for (const x of [15, 30, 45]) {
+      for (const [z, r, m] of [
+        [17, 4.6, steel],
+        [30, 3, brass],
+      ] as const)
+        face(ring(r, 1.3, 7), m, x, -56, z);
+    }
+    if (real) marking(mount, xyzStage.id, 32, 30, -57.5, 44);
+    const drives = (
+      [
+        ["focusUm", 57, 19, 30, 0],
+        ["stageYUm", -9, -57, 32, -Math.PI / 2],
+        ["stageZUm", 57, -26, 30, 0],
+      ] as const
+    ).map(([name, x, y, z, angle]) => {
+      const guide = new T.Group(),
+        drum = addKnob(guide, name, 57.2, 10.3);
+      guide.position.set(x, y, z);
+      guide.rotation.set(0, Math.PI / 2, angle, "ZYX");
+      mount.add(guide);
+      mesh(guide, ring(11, 0, 7), steel);
+      mesh(guide, ring(12, 0, 5, real), steel, 0, 0, 7);
+      mesh(guide, ring(8, 0, 31), steel, 0, 0, 12);
+      mesh(guide, ring(8.5, 0, 12, real), steel, 0, 0, 22);
+      mesh(guide, ring(2, 0, 7), steel, -6, 0, 16).rotation.y = -Math.PI / 2;
+      mesh(guide, ring(3.2, 0, 5, real), black, -11, 0, 16).rotation.y =
+        -Math.PI / 2;
+      mesh(drum, ring(9, 0, 18.5), steel, 0, 0, 26);
+      mesh(drum, ring(9.4, 0, 5, real), steel, 0, 0, 36);
+      mesh(drum, ring(10.3, 0, 12, real), anodized, 0, 0, 43);
+      mesh(drum, ring(9.6, 9, 2.2), steel, 0, 0, 55);
+      mesh(drum, new T.CircleGeometry(9, 56), steel, 0, 0, 57.2);
+      if (real)
+        for (let j = 0; j < 40; j++) {
+          const angle = (turn * j) / 40;
+          const line = mesh(
+            drum,
+            new T.BoxGeometry(0.15, 0.24, j % 5 ? 2.3 : 4),
+            dark,
+            9 * Math.cos(angle),
+            9 * Math.sin(angle),
+            28.3,
+          );
+          line.rotation.z = angle;
+        }
+      return drum;
+    });
+    moveSlide = ({
+      focusUm: x = 0,
+      stageYUm: y = 0,
+      stageZUm: z = 0,
+      heightMm,
+      baseRotationRad = 0,
+    }) => {
+      mount.position.z = 0;
+      mount.rotation.z = optic.rotation.z = baseRotationRad;
+      deck.position.set(x / 1000, y / 1000, xyzStage.deckMm + z / 1000);
+      optic.position.set(0, 0, heightMm + z / 1000);
+      optic.translateX(x / 1000);
+      optic.translateY(y / 1000);
+      [x, y, z].forEach((value, i) => {
+        drives[i].position.z = 14 + value / 1000;
+      });
+    };
+  }
+
+  function addLens() {
+    face(
+      ring(lensMount.radiusMm, lensMount.clearRadiusMm, 10.2),
+      black,
+      0,
+      5.1,
+      0,
+    );
+    mesh(mount, new T.BoxGeometry(10, 10.2, 8), anodized, 0, 0, -18.1);
+    face(ring(12.7, 11.5, 1.6), anodized, 0, -3.8, 0);
+    const glass = real
+      ? new T.MeshPhysicalMaterial({
+          color: 0xb6e5fc,
+          roughness: 0.08,
+          transmission: 0.88,
+          ior: 1.52,
+          thickness: 5,
+        })
+      : new T.MeshPhongMaterial({
+          color: 0x95daff,
+          transparent: true,
+          opacity: 0.48,
+        });
+    if (real) marking(mount, "LMR1/M", 10, 0, -5.15, -18.5);
+    mesh(optic, lensGeometry(a), glass);
+  }
+
   function update(data: Assembly) {
     root.position.set(data.xMm, data.yMm, 0);
     for (const group of root.children)
@@ -1414,7 +1362,7 @@ export function makeAssembly(
         "ZYX",
       );
     const { pitchRad = 0, yawRad = 0 } = data;
-    for (const g of [front, glass]) g.rotation.set(pitchRad, 0, yawRad, "ZXY");
+    for (const g of tilting) g.rotation.set(pitchRad, 0, yawRad, "ZXY");
     for (const { key, group } of knobs) {
       const axis = key === "pitchRad" || key === "yawRad" ? "y" : "z";
       group.rotation[axis] = knobAngle(key, data[key] ?? 0);
