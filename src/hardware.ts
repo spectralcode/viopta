@@ -1157,8 +1157,9 @@ export function makeAssembly(a: Assembly, real: boolean) {
     }
     moveSlide?.(data);
     if (data.optic === "Pinhole") {
-      optic.position.set(0, 0, data.heightMm);
+      optic.position.set(0, 0, data.heightMm + (data.verticalUm ?? 0) / 1000);
       optic.translateX((data.offsetUm ?? 0) / 1000);
+      optic.translateY(-(data.axialUm ?? 0) / 1000);
     }
     if (data.role === "Sample") {
       optic.position.set(0, 0, data.heightMm);

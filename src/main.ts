@@ -202,10 +202,11 @@ function remove() {
     notice("Exit the demo to edit a free layout.");
     return;
   }
+  const keepView = current().optic === "Pinhole";
   const assemblies = others();
   selected = Math.min(selected, assemblies.length - 1);
   commit({ ...project, assemblies });
-  view.frame();
+  if (!keepView) view.frame();
 }
 
 const heading = (label: string, back = false) =>
@@ -1101,7 +1102,17 @@ function inspect() {
             -30,
             30,
             "µm",
-          )
+          ) +
+          slider(
+            "verticalUm",
+            "Vertical offset",
+            a.verticalUm ?? 0,
+            -30,
+            30,
+            "µm",
+          ) +
+          slider("axialUm", "Axial offset", a.axialUm ?? 0, -1000, 1000, "µm") +
+          '<button class="link" id="centerPinhole">Zero offsets</button><small>Move the assembly clear of the beam or delete it to see open detection.</small>'
         : "";
     panel
       .querySelector(".heading")!
@@ -1114,8 +1125,12 @@ function inspect() {
           '<button class="link" id="aimLens">Align to beam</button>',
       );
     if (a.optic === "Slide") xyzControls(a);
-    for (const key of ["pinholeUm", "offsetUm"])
-      if (input(key)) bindSlider(key, (value) => ({ ...a, [key]: value }));
+    if (a.optic === "Pinhole") {
+      button("centerPinhole").onclick = () =>
+        edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });
+      for (const key of ["pinholeUm", "offsetUm", "verticalUm", "axialUm"])
+        bindSlider(key, (value) => ({ ...a, [key]: value }));
+    }
   }
   if (a.role === "Sample") sampleControls(a);
   if (a.role === "Screen") {
@@ -1528,6 +1543,8 @@ button("theme").onclick = () => {
 };
 function example(name?: keyof typeof examples) {
   cancelPlacement();
+  if (name === "Confocal microscope")
+    (byId("scanGain") as HTMLSelectElement).value = "1";
   view.detector.reset();
   const workspace = project.workspace ?? project;
   const next = name

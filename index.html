@@ -190,6 +190,17 @@
               ></canvas>
             </button>
             <small id="scanLabel"></small>
+            <label class="gain"
+              >Display gain
+              <select id="scanGain" title="Changes image brightness only">
+                <option value="0.01">0.01×</option>
+                <option value="0.1">0.1×</option>
+                <option value="1" selected>1×</option>
+                <option value="10">10×</option>
+                <option value="100">100×</option>
+                <option value="1000">1000×</option>
+              </select>
+            </label>
             <div id="microSignal"></div>
           </div>
           <div id="microDetail"></div>
@@ -307,9 +318,11 @@
       <p>
         The confocal microscope scans a synthetic Arabidopsis root or a flat
         slide of point targets. Select XYZ stage to change samples, focus and
-        scan width. Click the scan to enlarge it. The signal is relative to a 5
-        mW beam focused to a 0.5 µm radius. The model uses a paraxial objective,
-        ideal filter bands and a Gaussian point response.
+        scan width. Click the scan to enlarge it. Slide the pinhole clear of the
+        beam or delete it to collect more out-of-focus light. Display gain
+        changes only the preview. The signal is relative to a 5 mW beam focused
+        to a 0.5 µm radius. The model uses a paraxial objective, ideal filter
+        bands and a circular detection aperture.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

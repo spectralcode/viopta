@@ -147,6 +147,8 @@ export type Assembly = {
   focalLengthMm?: number;
   pinholeUm?: number;
   offsetUm?: number;
+  verticalUm?: number;
+  axialUm?: number;
   focusUm?: number;
   stageYUm?: number;
   stageZUm?: number;

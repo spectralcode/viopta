@@ -240,14 +240,24 @@ function simulate() {
     if (!byId("microscope").hidden) {
       byId("microStatus").textContent = result.status;
       byId("microDetail").textContent = result.detail;
+      const sample = items.find((a) => a.optic === "Slide");
       byId("slideScan").hidden =
-        !result.detail || !items.some((a) => a.optic === "Photodiode");
+        !sample || !items.some((a) => a.optic === "Photodiode");
+      if (!result.image && sample && !sample.pointTargets)
+        result.span = sample.scanWidthUm ?? 200;
       byId("microSignal").textContent =
-        "Relative signal at center · " + result.signal.toFixed(3);
+        "Relative signal at center · " +
+        (result.signal > 0 && result.signal < 0.001
+          ? result.signal.toExponential(2)
+          : result.signal.toFixed(3));
       byId("scanLabel").textContent = result.span
         ? "Simulated Arabidopsis root · " + result.span + " µm"
         : "Point targets · 16 × 10 µm";
-      drawSlide(byId("slideImage") as HTMLCanvasElement, result);
+      const gain = byId("scanGain") as HTMLSelectElement;
+      const render = () =>
+        drawSlide(byId("slideImage") as HTMLCanvasElement, result, +gain.value);
+      gain.onchange = render;
+      render();
     }
     return;
   }

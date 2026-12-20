@@ -13,7 +13,8 @@ import {
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
 import { microscope } from "../src/microscope.ts";
-import { rootScan } from "../src/root.ts";
+import { rootPlane } from "../src/root.ts";
+import { response, transmission } from "../src/pinhole.ts";
 
 function scan(items) {
   const beam = traceFree(items[0], items);
@@ -43,7 +44,7 @@ test("a confocal microscope assembles from standard supports aligned to the two 
 });
 
 test("the root has distinct optical sections and tracks stage motion in micrometers", () => {
-  const section = (slide) => rootScan(slide, 0.44, 1.3, 200);
+  const section = (slide) => rootPlane(slide, 0, 200);
   const center = section({}),
     side = section({ focusUm: 55 });
   const count = (image) => image.filter((pixel) => pixel > 0).length;
@@ -69,7 +70,7 @@ test("the root scan responds to aperture, focus and a blocked return", () => {
   items[7].pinholeUm = 2;
   const small = scan(items);
   assert(small.peak < original.peak && small.radiusUm < original.radiusUm);
-  items[4].focusUm = 150;
+  items[4].focusUm = 300;
   assert.match(scan(items).status, /Outside the root/);
   items[4].focusUm = 0;
   items[8].yMm -= 25;
@@ -131,11 +132,13 @@ test("the return spot responds to focal length, pinhole alignment and diameter",
   pinhole.offsetUm = 20;
   assert(scan(items).signal < signal / 100);
 });
-test("a blocked beam, disabled source or missing component cannot produce a confocal scan", () => {
+test("a blocked beam, disabled source or missing required component gives no signal", () => {
   const items = confocal(),
     source = items[0];
-  for (let i = 1; i < items.length; i++)
+  for (let i = 1; i < items.length; i++) {
+    if (items[i].optic === "Pinhole") continue;
     assert.equal(scan(items.filter((_, j) => i !== j)).signal, 0);
+  }
   source.light.enabled = false;
   assert.equal(scan(items).signal, 0);
   source.light.enabled = true;
@@ -144,4 +147,70 @@ test("a blocked beam, disabled source or missing component cannot produce a conf
   assert.equal(scan(items).signal, 0);
   source.light.wavelengthNm = 490;
   assert.equal(traceFree(source, items).stop, "Dichroic mirror");
+});
+
+test("a one Airy unit stop transmits the first diffraction disk and rejects defocused emission", () => {
+  const aperture = {
+    radius: (0.61 * 0.52) / 0.4,
+    wavelength: 0.52,
+    defocus: 0,
+    y: 0,
+    z: 0,
+  };
+  const pass = transmission(aperture);
+  assert(Math.abs(pass(0) - 0.8378) < 0.001);
+  assert(transmission(aperture, 8)(0) < 0.08);
+  assert.equal(transmission()(100), 1);
+  const left = response({ ...aperture, y: -0.8 }, 0, 0.52);
+  const right = response({ ...aperture, y: 0.8 }, 0, 0.52);
+  assert(left.dy > 0 && right.dy < 0);
+  assert(Math.abs(left.fraction - right.fraction) < 1e-9);
+  assert(left.point(0.1, 0) > left.point(-0.1, 0));
+});
+
+test("removing the pinhole and moving it clear give the same unsectioned image", () => {
+  const items = confocal(),
+    original = scan(items);
+  items[7].pinholeUm = 100;
+  const wide = scan(items);
+  items[7].yMm += 100;
+  const clear = scan(items);
+  items.splice(7, 1);
+  const open = scan(items);
+  assert.match(open.detail, /No pinhole/);
+  assert.deepEqual(clear.image, open.image);
+  const mean = (r) =>
+    (r.power * r.image.reduce((a, b) => a + b)) / r.image.length;
+  const contrast = (r) =>
+    (Math.sqrt(r.image.reduce((a, b) => a + b * b, 0) / r.image.length) *
+      r.power) /
+    mean(r);
+  assert(mean(open) > mean(wide) && mean(wide) > mean(original));
+  assert(contrast(open) < contrast(original));
+  // The change is spatial, even after normalizing the emitted power.
+  assert(open.signal / mean(open) > original.signal / mean(original));
+  items.at(-1).yMm -= 25;
+  assert.equal(scan(items).signal, 0);
+});
+
+test("the image survives clipping, axial displacement and offset beyond the chief ray", () => {
+  const items = confocal(),
+    hole = items[7];
+  const centered = scan(items);
+  hole.offsetUm = 20;
+  const offset = scan(items);
+  assert(offset.signal > 0 && offset.peak < centered.peak / 10);
+  hole.offsetUm = 0;
+  hole.verticalUm = 20;
+  assert.notDeepEqual(
+    scan(items).image.subarray(79800, 80200),
+    offset.image.subarray(79800, 80200),
+  );
+  hole.verticalUm = 0;
+  hole.axialUm = 500;
+  const shifted = scan(items);
+  assert(shifted.peak > 0 && shifted.peak < centered.peak);
+  hole.axialUm = 0;
+  hole.xMm -= 25;
+  assert(scan(items).peak < shifted.peak / 100);
 });

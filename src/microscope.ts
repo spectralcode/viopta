@@ -9,6 +9,7 @@ import {
 import type { traceFree } from "./interference.ts";
 import { output } from "./source.ts";
 import { rootScan, scanPixels } from "./root.ts";
+import { response } from "./pinhole.ts";
 
 type Beam = ReturnType<typeof traceFree>;
 // Coordinates of the point targets on the test slide, in µm from its center.
@@ -32,7 +33,6 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     peak: 0,
     image: undefined,
     span: 0,
-    points: [] as number[][],
     radiusUm: 0,
     detail: "",
   });
@@ -76,158 +76,140 @@ export function microscope(excitation?: Beam, emission?: Beam) {
     );
   const f = focalLength(path[tube]),
     magnification = f / objective.focalLengthMm;
-  const hole = index(path, "Pinhole");
-  if (hole <= tube)
-    return dark("Place the pinhole about " + f + " mm beyond the tube lens.");
-  const radius = emission.spots[hole]?.radius ?? Infinity;
-  const diameter = pinholeUm(path[hole]);
+  const hole = emission.pinhole;
+  const stopIndex = index(path, "Pinhole");
+  const diameter = hole ? pinholeUm(path[stopIndex]) : 0;
   const airy =
     (((1.22 * emission.light.wavelengthNm) / 1000) * magnification) /
     objective.na;
   const detail =
     magnification +
     "× · " +
-    diameter +
-    " µm · " +
-    (diameter / airy).toFixed(2) +
-    " Airy units";
-  const problem =
-    Math.abs(path[hole].offsetUm ?? 0) > diameter / 2
-      ? "Center the pinhole on the beam."
-      : radius > 0.1
-        ? "Check focus. Place the pinhole about " +
-          f +
-          " mm beyond the tube lens."
-        : emission.stop !== "Photodetector"
-          ? "Place a photodetector just beyond the pinhole."
-          : "";
-  // The field includes pupil, pinhole and detector losses. Scale to a 5 mW reference.
-  const peak =
+    (hole
+      ? diameter + " µm · " + (diameter / airy).toFixed(2) + " Airy units"
+      : stopIndex < 0
+        ? "No pinhole in beam"
+        : "Pinhole outside image plane");
+  const slide = route.at(-1)!;
+  const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
+  // The trace supplies collection losses through the other optics, including
+  // the finite photodiode. Apply the pinhole once per emitting point.
+  const power =
     emission.stop === "Photodetector"
       ? (output(emission.light) * emission.transverse.power) / 5
       : 0;
-  const radiusUm =
-    1 /
-    Math.hypot(
-      1 / (excitation.wave.radius * 1000),
-      magnification / Math.hypot(radius * 1000, diameter / 2),
-    );
-  const slide = route.at(-1)!;
-  const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
-  const status =
-    problem || light.wavelengthNm + " → " + emission.light.wavelengthNm + " nm";
-  if (span) {
-    const rayleigh =
-      (Math.PI * (1000 * excitation.wave.radius) ** 2) /
-      (light.wavelengthNm / 1000);
-    const axial =
-      1 /
-      Math.hypot(
-        1 / rayleigh,
-        (magnification * objective.na) /
-          Math.hypot(radius * 1000, diameter / 2),
-      );
-    const image = peak
-      ? rootScan(slide, radiusUm, axial)
-      : new Float32Array(scanPixels ** 2);
-    const signal = peak * image[((scanPixels + 1) * scanPixels) / 2];
-    return {
-      ...dark(
-        peak && !image.some((value) => value > 0)
-          ? "Outside the root. Center the XYZ stage."
-          : status,
-      ),
-      span,
-      image,
-      peak,
-      signal,
-      radiusUm,
-      detail,
-    };
-  }
-  const points = targets.map(([x, z]) => [
-    x + (slide.stageYUm ?? 0),
-    z + (slide.stageZUm ?? 0),
-  ]);
-  const signal =
-    peak *
-    points.reduce(
-      (sum, [x, z]) => sum + Math.exp((-2 * (x * x + z * z)) / radiusUm ** 2),
-      0,
-    );
-  const visible = points.some(([x, z]) => Math.abs(x) <= 8 && Math.abs(z) <= 5);
+  const section = (depth: number) =>
+    response(hole, depth, 1000 * excitation.wave.radiusAt(depth / 1000));
+  const focus = section(0);
+  const peak = power * focus.point(0, 0);
+  const image = span
+    ? power
+      ? rootScan(slide, (z) => (z === 0 ? focus : section(z)))
+      : new Float32Array(scanPixels ** 2)
+    : pointScan(slide, focus.point, excitation.wave.radius * 1000);
+  const width = span ? scanPixels : 432;
+  const signal = power * image[(image.length + width) / 2];
+  let status = light.wavelengthNm + " → " + emission.light.wavelengthNm + " nm";
+  if (!power)
+    status = emission.stop
+      ? "Return beam blocked. Check the pinhole and detector."
+      : "Place a photodetector on the return beam.";
+  else if (!image.some((value) => value > 0) && (!hole || focus.fraction))
+    status = span
+      ? "Outside the root. Center the XYZ stage."
+      : "The targets are outside the scan. Center the XYZ stage.";
+  else if (stopIndex < 0) status = "Open detection · More out-of-focus light";
+  else if (!hole || Math.abs(hole.defocus) > 20)
+    status =
+      "Check focus. Place the pinhole about " + f + " mm beyond the tube lens.";
+  else if (Math.hypot(hole.y, hole.z) > hole.radius)
+    status = "Pinhole off center · Reduced in-focus light";
   return {
-    image: undefined,
-    span,
-    points,
-    peak,
     signal,
-    radiusUm,
+    peak,
+    power,
+    span,
+    image,
+    radiusUm: focus.radius,
     detail,
-    status:
-      problem ||
-      (!visible && "The targets are outside the scan. Center the XYZ stage.") ||
-      status,
+    status,
   };
 }
 
-// Approximate a 16 × 10 µm sample scan by convolving isolated points with a Gaussian response.
+// Evaluate the same displaced point response for the calibration slide.
+function pointScan(
+  slide: Assembly,
+  point: (y: number, z: number) => number,
+  waist: number,
+) {
+  const scale = 27,
+    width = 432,
+    height = 270;
+  const image = new Float32Array(width * height);
+  for (const [x, z] of targets) {
+    const u = (8 + x + (slide.stageYUm ?? 0)) * scale;
+    const v = (5 - z - (slide.stageZUm ?? 0)) * scale;
+    const limit = 2 * waist * scale;
+    for (
+      let j = Math.max(0, Math.floor(v - limit));
+      j < Math.min(height, v + limit);
+      j++
+    )
+      for (
+        let i = Math.max(0, Math.floor(u - limit));
+        i < Math.min(width, u + limit);
+        i++
+      )
+        image[j * width + i] += point((i - u) / scale, (v - j) / scale);
+  }
+  return image;
+}
+
 export function drawSlide(
   canvas: HTMLCanvasElement,
   result: ReturnType<typeof microscope>,
+  gain: number,
 ) {
-  canvas.width = result.image ? scanPixels : 432;
-  canvas.height = result.image ? scanPixels : 270;
-  const ctx = canvas.getContext("2d")!,
-    scale = canvas.width / 16;
-  if (result.image) {
-    const bitmap = ctx.createImageData(scanPixels, scanPixels);
-    const data = bitmap.data;
-    let seed = 1209;
-    for (let i = 0; i < result.image.length; i++) {
-      // Reproducible intensity texture, independent of the optical readout.
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const noise = seed / 4294967296;
-      const v = Math.sqrt(result.peak * result.image[i]) * (175 + noise * 150);
-      data[4 * i] = v * 0.14;
-      data[4 * i + 1] = v + noise * 6;
-      data[4 * i + 2] = v * 0.37 + noise * 4;
-      data[4 * i + 3] = 255;
-    }
-    ctx.putImageData(bitmap, 0, 0);
+  canvas.width = result.span ? scanPixels : 432;
+  canvas.height = result.span ? scanPixels : 270;
+  const ctx = canvas.getContext("2d")!;
+  if (!result.image) {
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  const bitmap = ctx.createImageData(canvas.width, canvas.height);
+  const data = bitmap.data;
+  let seed = 1209;
+  for (let i = 0; i < result.image.length; i++) {
+    // Fixed exposure with a soft highlight roll-off. Never renormalize a dim scan.
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const texture = result.span ? 0.86 + (0.28 * seed) / 4294967296 : 1;
+    const v =
+      255 *
+      (1 -
+        Math.exp(
+          -1.35 * Math.sqrt(gain * result.power * result.image[i]) * texture,
+        ));
+    data[4 * i] = v * 0.14;
+    data[4 * i + 1] = v;
+    data[4 * i + 2] = v * 0.37;
+    data[4 * i + 3] = 255;
+  }
+  ctx.putImageData(bitmap, 0, 0);
+  if (result.span) {
     ctx.fillStyle = "white";
     ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
     ctx.font = "bold 17px system-ui";
     ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
-    ctx.beginPath();
-    ctx.arc(scanPixels / 2, scanPixels / 2, 6, 0, Math.PI * 2);
-    ctx.strokeStyle = "#ffffffaa";
-    ctx.stroke();
-    return;
   }
-  ctx.fillStyle = "#030c11";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!result.peak) return;
-  const radius = 2 * result.radiusUm * scale;
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = Math.min(1, Math.sqrt(result.peak));
-  for (const [x, z] of result.points) {
-    const u = (8 + x) * scale,
-      v = (5 - z) * scale;
-    const spot = ctx.createRadialGradient(u, v, 0, u, v, radius);
-    for (let i = 0; i <= 16; i++)
-      spot.addColorStop(
-        i / 16,
-        "rgba(67,255,124," + Math.exp(-8 * (i / 16) ** 2) + ")",
-      );
-    ctx.fillStyle = spot;
-    ctx.fillRect(u - radius, v - radius, radius * 2, radius * 2);
-  }
-  ctx.restore();
   ctx.beginPath();
-  ctx.arc(canvas.width / 2, canvas.height / 2, 14, 0, Math.PI * 2);
-  ctx.lineWidth = 2;
+  ctx.arc(
+    canvas.width / 2,
+    canvas.height / 2,
+    result.span ? 6 : 14,
+    0,
+    Math.PI * 2,
+  );
   ctx.strokeStyle = "#ffffffaa";
   ctx.stroke();
 }

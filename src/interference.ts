@@ -1,5 +1,6 @@
 import { Line3, Quaternion, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
+import { transmission, type Aperture } from "./pinhole.ts";
 import {
   table,
   clamp,
@@ -36,6 +37,8 @@ function center(a: Assembly) {
   if (a.pointTargets && a.focusUm)
     c.addScaledVector(facing(a), a.focusUm / 1000);
   if (a.offsetUm) c.addScaledVector(facing(a).cross(axis), -a.offsetUm / 1000);
+  if (a.axialUm) c.addScaledVector(facing(a), a.axialUm / 1000);
+  if (a.verticalUm) c.z += a.verticalUm / 1000;
   return c;
 }
 const facing = (a: Assembly) =>
@@ -253,6 +256,7 @@ function beamPath(start: V, source: Assembly) {
     spots,
     wave,
     transverse,
+    pinhole: undefined as Aperture | undefined,
     right,
     up,
     aperture,
@@ -325,7 +329,7 @@ function nearest(
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
-        if (radial < (lens ? 15.25 : 22)) {
+        if (radial < (lens ? 15.25 : a.optic === "Pinhole" ? 18 : 22)) {
           kind = micro
             ? "microscopy"
             : lens
@@ -420,6 +424,28 @@ function flight(
             : hit.optic === "Photodiode"
               ? diodeRadiusMm
               : 11.5;
+      if (
+        beam &&
+        source.optic === "Slide" &&
+        hit.optic === "Pinhole" &&
+        beam.lensCount &&
+        !beam.pinhole
+      ) {
+        // Keep tracing the collection path to the detector. Each emitting
+        // point sees a different portion of this stop, including off-axis light.
+        const m = objective.na / Math.sqrt(beam.wave.slopeSquared);
+        const shift = point.sub(p).multiplyScalar(1000 / m);
+        const hole = (beam.pinhole = {
+          radius: ((radius * 1000) / m) * Math.sqrt(Math.abs(normal.dot(d))),
+          y: shift.dot(axis.clone().cross(d)),
+          z: -shift.z,
+          defocus: (-1000 * beam.wave.focus) / (m * m),
+          wavelength: nm / 1000,
+        });
+        // The beam overlay shows the on-axis point. The scan integrates the volume separately.
+        beam.attenuate(transmission(hole)(Math.hypot(hole.y, hole.z)));
+        continue;
+      }
       beam?.aperture(p, d, point, normal, radius);
       if (
         p.distanceTo(point) > radius &&
