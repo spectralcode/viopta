@@ -5,7 +5,9 @@ import {
   defaultObjective,
   foldMirror,
   isObjective,
-  optics,
+  isDetector,
+  isLens,
+  opticType,
   standardAssembly,
   title,
   type Assembly,
@@ -39,7 +41,7 @@ export const exampleLayout = (name: Example) =>
   measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
   if (items.some((a) => a.role === "Screen")) return "Interferogram";
-  if (items.some((a) => a.role?.startsWith("Detector"))) return "OCT signal";
+  if (items.some(isDetector)) return "OCT signal";
   if (
     items.some((a) => a.optic === "Slide") ||
     (items.some((a) => isObjective(a.optic)) &&
@@ -65,8 +67,7 @@ export const instrumentName = (id: Instrument) =>
     : id === "Sample"
       ? "Reflective sample"
       : id;
-export const uniquePart = (a: Assembly) =>
-  foldMirror(a) || !!a.role?.startsWith("Detector");
+export const uniquePart = (a: Assembly) => foldMirror(a) || isDetector(a);
 export const alignToBeam = (a: Assembly) =>
   !foldMirror(a) &&
   a.role !== "Beam splitter" &&
@@ -191,15 +192,14 @@ function kind(a: Assembly) {
   if (a.role) return a.role;
   if (isObjective(a.optic)) return "Objective";
   if (a.optic === "Source") return title(a);
-  if (a.optic && optics[a.optic].type !== "Microscopy")
-    return optics[a.optic].type;
-  return a.optic;
+  const type = opticType(a.optic);
+  return type === "Microscopy" ? a.optic : type;
 }
 export function stepName(a: Assembly) {
   if (foldMirror(a)) return instrumentName("Reference 1");
   if (a.stageMm !== undefined) return "Mirror on PT1";
   if (a.role === "Sample") return instrumentName(a.role);
-  if (a.optic && optics[a.optic].type === "Lens") return a.optic + " lens";
+  if (isLens(a)) return a.optic + " lens";
   return title(a);
 }
 

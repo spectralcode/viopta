@@ -30,7 +30,7 @@ function rotate(row: Float64Array, phase: Float64Array) {
 // Scaled Fresnel propagation is a fractional Fourier transform in the
 // Gaussian frame. Apply a phase, a convolution and a phase along each axis.
 // Transposing after each axis keeps all transforms contiguous.
-export function propagate(data: Float64Array, angle: number) {
+function propagate(data: Float64Array, angle: number) {
   const turns = Math.round(angle / Math.PI);
   const a = angle - turns * Math.PI;
   const before = phaseTable(

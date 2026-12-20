@@ -1,6 +1,6 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { dispose, makeAssembly, makeTable } from "./hardware";
+import { dispose, makeAssembly, makeTable, rounded } from "./hardware";
 import { measureDepth, releaseDepth, shadeAssembly } from "./contact-shadows";
 import { isKnob, type Knob } from "./knobs";
 import {
@@ -14,7 +14,8 @@ import {
   footprint,
   footprintOffset,
   offset,
-  optics,
+  opticType,
+  isDetector,
   screenWidthMm,
   scanWidthUm,
   specimens,
@@ -27,7 +28,7 @@ import {
   traceBranches,
   incident,
   type Fields,
-  type traceFree,
+  type Beam,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
 import {
@@ -71,7 +72,7 @@ let activeScreen = 0;
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
 function showPath(
-  beam: ReturnType<typeof traceFree> | ReturnType<typeof trace>["a"],
+  beam: Beam | ReturnType<typeof trace>["a"],
   light: Light,
   skip = 0,
 ) {
@@ -258,7 +259,7 @@ function buildMeters(previous: Assembly[]) {
           ? "Detector " + ++number
           : a.role === "Screen" && screens.length > 1
             ? "Screen " + (screens.indexOf(a) + 1)
-            : a.role === "Screen" || a.role?.startsWith("Detector")
+            : a.role === "Screen" || isDetector(a)
               ? a.role
               : "";
       return name
@@ -283,7 +284,7 @@ function reading(
   row.disabled = canvas.classList.contains("placing");
   row.querySelector("output")!.textContent = relative
     ? formatSignal(value)
-    : sensor.role?.startsWith("Detector")
+    : isDetector(sensor)
       ? value.toFixed(3) + " mW"
       : formatPower(value);
   row.querySelector("small")!.textContent = detail;
@@ -487,7 +488,7 @@ function showScreen(
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
 }
-function showInstruments(beams: ReturnType<typeof traceFree>[]) {
+function showInstruments(beams: Beam[]) {
   const losses = byId("losses");
   const screens = items.filter((a) => a.role === "Screen");
   if (activeScreen >= screens.length) activeScreen = 0;
@@ -521,7 +522,7 @@ function showInstruments(beams: ReturnType<typeof traceFree>[]) {
     if (a?.clipped || b?.clipped) losses.textContent += " Beam clipped.";
   }
   const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
-  const heads = items.filter((a) => a.role?.startsWith("Detector"));
+  const heads = items.filter(isDetector);
   const head = (role: string) => {
     const sensor = heads.find((a) => a.role === role);
     return sensor && incident(sensor, beams, swept);
@@ -1078,18 +1079,7 @@ export function select(
       items[index],
       items[index].baseRotationRad,
     );
-    const s = new T.Shape();
-    const x = w / 2,
-      y = d / 2;
-    s.moveTo(-x, -y - 2);
-    s.lineTo(x, -y - 2);
-    s.quadraticCurveTo(x + 2, -y - 2, x + 2, -y);
-    s.lineTo(x + 2, y);
-    s.quadraticCurveTo(x + 2, y + 2, x, y + 2);
-    s.lineTo(-x, y + 2);
-    s.quadraticCurveTo(-x - 2, y + 2, -x - 2, y);
-    s.lineTo(-x - 2, -y);
-    s.quadraticCurveTo(-x - 2, -y - 2, -x, -y - 2);
+    const s = rounded(-w / 2 - 2, -d / 2 - 2, w + 4, d + 4, 2);
     outline.geometry.dispose();
     outline.geometry = new T.BufferGeometry().setFromPoints(s.getPoints());
   }
@@ -1462,7 +1452,7 @@ export function zoom(factor: number) {
   controls.update();
   draw();
 }
-export function hit(e: PointerEvent) {
+function setPointerRay(e: PointerEvent) {
   const box = canvas.getBoundingClientRect();
   ray.setFromCamera(
     new T.Vector2(
@@ -1471,6 +1461,9 @@ export function hit(e: PointerEvent) {
     ),
     camera,
   );
+}
+export function hit(e: PointerEvent) {
+  setPointerRay(e);
   for (const { object } of ray.intersectObjects(models.map((m) => m.root))) {
     if (!object.visible) continue;
     let root = object;
@@ -1500,14 +1493,7 @@ export function recoverScrew() {
   draw();
 }
 export function point(e: PointerEvent, z = 0, axis?: Direction["axis"]) {
-  const box = canvas.getBoundingClientRect();
-  ray.setFromCamera(
-    new T.Vector2(
-      ((e.clientX - box.left) * 2) / width - 1,
-      1 - ((e.clientY - box.top) * 2) / height,
-    ),
-    camera,
-  );
+  setPointerRay(e);
   if (axis) {
     // The closest point on the screw row stays on that axis even in perspective.
     const { xMm, yMm } = items[selected];
@@ -1564,8 +1550,7 @@ export function renderThumbnail(a: Assembly, part = "") {
   const center = bounds.getCenter(new T.Vector3());
   const r = bounds.getSize(new T.Vector3()).length() * 0.53;
   // Parallel viewing rays would reflect a single color across a flat mirror.
-  const mirror =
-    a.optic && optics[a.optic].type === "Mirror" && (!part || part === "optic");
+  const mirror = opticType(a.optic) === "Mirror" && (!part || part === "optic");
   const cam = mirror
     ? new T.PerspectiveCamera(24, 1, 1, 2000)
     : new T.OrthographicCamera(-r, r, r, -r, 1, 1000);

@@ -4,17 +4,14 @@ import {
   incident,
   pattern,
   type Fields,
-  type traceFree,
+  type Beam,
 } from "./interference.ts";
 import { output } from "./source.ts";
 import { diodePower } from "./oct.ts";
 
 // Independent sources add in power. The trace has already applied the
 // photodiode's finite aperture to the field, including off-center hits.
-export function collectedPower(
-  sensor: Assembly,
-  beams: ReturnType<typeof traceFree>[],
-) {
+export function collectedPower(sensor: Assembly, beams: Beam[]) {
   let powerMw = 0,
     sourceMw = 0,
     swept = false;

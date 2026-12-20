@@ -5,6 +5,7 @@ import {
   foldMirror,
   focalLength,
   holders,
+  isDetector,
   isObjective,
   micrometer,
   optics,
@@ -50,7 +51,7 @@ export function partList(a: Assembly) {
         "Single reflector",
         "A single reflecting surface moves along the sample arm. Depth is measured in air.",
       );
-    else if (a.role.startsWith("Detector"))
+    else if (isDetector(a))
       head(
         `Balanced pair · Ø${2 * diodeRadiusMm} mm`,
         "The two matched heads feed a single balanced photodetector. The receiver subtracts the − channel from the + channel.",

@@ -10,12 +10,15 @@ import {
   diodeRadiusMm,
   screenWidthMm,
   lensData,
-  isPlano,
+  lensMount,
+  isDetector,
+  isLens,
+  wrapAngle,
   focalLength,
   isMicroscopy,
   labels,
   objectives,
-  optics,
+  opticType,
   defaultLabel,
   defaultObjective,
   isObjective,
@@ -29,6 +32,7 @@ import {
 } from "./catalog.ts";
 import {
   axis,
+  type Light,
   defaults,
   launch,
   lightFor,
@@ -39,6 +43,9 @@ import {
   visibility,
 } from "./source.ts";
 
+const splitterClearMm = 11.45;
+const splitterNormal = (a: Assembly) =>
+  new V(1, -1, 0).normalize().applyAxisAngle(axis, a.rotationRad);
 function center(a: Assembly) {
   const { x, y } = carriage(a);
   const c = new V(a.xMm + x, a.yMm + y, a.heightMm);
@@ -67,15 +74,15 @@ export function throughLens(
     p.addScaledVector(d, intersection(p, d, vertex, normalAxis));
     entry?.copy(p);
     const offset = p.clone().sub(vertex);
-    if (!reference && offset.length() > 11.45) return false;
+    if (!reference && offset.length() > lensMount.clearRadiusMm) return false;
     d.divideScalar(d.dot(normalAxis))
       .addScaledVector(offset, -1 / focalLength(a))
       .normalize();
     return true;
   }
-  const { radiusMm: r, thicknessMm: t } = lensData(a);
+  const { radiusMm: r, thicknessMm: t, plano } = lensData(a)!;
   for (const side of [1, -1]) {
-    const curved = !isPlano(a) || (side === 1) === forward;
+    const curved = !plano || (side === 1) === forward;
     const c = vertex.clone().addScaledVector(normalAxis, (-side * t) / 2);
     let distance = intersection(p, d, c, normalAxis);
     const sign = side * Math.sign(r);
@@ -94,7 +101,7 @@ export function throughLens(
     if (
       !reference &&
       radial.addScaledVector(normalAxis, -normalAxis.dot(radial)).length() >
-        11.45
+        lensMount.clearRadiusMm
     )
       return false;
     const normal = curved
@@ -111,7 +118,7 @@ export function throughLens(
   return true;
 }
 
-export function mirrorPlane(a: Assembly) {
+function mirrorPlane(a: Assembly) {
   const normal = new V(0, -1, 0)
     .applyAxisAngle(new V(1, 0, 0), a.pitchRad ?? 0)
     .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
@@ -142,14 +149,32 @@ function beamPath(start: V, source: Assembly) {
     right: V;
     up: V;
   }[] = [];
-  let weight = 1,
-    length = 0,
-    opticalLength = 0,
-    lensCount = 0;
+  const beam = {
+    path,
+    radii,
+    sections,
+    spots,
+    wave,
+    transverse,
+    receiver: undefined as Assembly | undefined,
+    pinhole: undefined as Aperture | undefined,
+    right,
+    up,
+    aperture,
+    reflect,
+    shadow,
+    advance,
+    inside,
+    lens,
+    weight: 1,
+    length: 0,
+    opticalLength: 0,
+    lensCount: 0,
+  };
   function add(p: V, medium: Medium = "air") {
-    const length = p.distanceTo(path[path.length - 1]);
+    const length = p.distanceTo(path.at(-1)!);
     sections.push({
-      weight,
+      weight: beam.weight,
       spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
       fraction: transverse.power,
       medium,
@@ -210,10 +235,10 @@ function beamPath(start: V, source: Assembly) {
     });
   }
   function advance(p: V, normal?: V) {
-    const last = path[path.length - 1],
+    const last = path.at(-1)!,
       distance = last.distanceTo(p);
-    length += distance;
-    opticalLength += distance;
+    beam.length += distance;
+    beam.opticalLength += distance;
     const focus = wave.focus;
     if (focus > 0.001 && focus < distance - 0.001) {
       wave.travel(focus);
@@ -231,71 +256,40 @@ function beamPath(start: V, source: Assembly) {
   }
   function inside(p: V, medium: Exclude<Medium, "air">, n = 1) {
     const distance = path.at(-1)!.distanceTo(p);
-    length += distance;
-    opticalLength += distance * n;
+    beam.length += distance;
+    beam.opticalLength += distance * n;
     add(p, medium);
   }
   function lens(a: Assembly, entry: V, p: V, n: number, incident: V, exit: V) {
-    advance(entry, facing(a));
     const normal = facing(a);
+    advance(entry, normal);
     const data = lensData(a);
     const forward = incident.dot(normal) > 0;
     const front = center(a).addScaledVector(
       normal,
       ((forward ? -1 : 1) * (data?.thicknessMm ?? 0)) / 2,
     );
-    aperture(entry, incident, front, normal, 11.45);
+    aperture(entry, incident, front, normal, lensMount.clearRadiusMm);
     const refraction = new Quaternion().setFromUnitVectors(incident, exit);
     right.applyQuaternion(refraction);
     up.applyQuaternion(refraction);
-    lensCount++;
+    beam.lensCount++;
     if (!data) {
-      wave.thinLens(focalLength(a));
-      opticalLength -= p.distanceToSquared(front) / (2 * focalLength(a));
+      const f = focalLength(a);
+      wave.thinLens(f);
+      beam.opticalLength -= p.distanceToSquared(front) / (2 * f);
       return;
     }
     wave.lens(
       data.radiusMm,
       data.thicknessMm,
       n,
-      forward || !isPlano(a),
-      !forward || !isPlano(a),
+      forward || !data.plano,
+      !forward || !data.plano,
     );
     inside(p, "glass", n);
   }
-  return {
-    path,
-    radii,
-    sections,
-    spots,
-    wave,
-    transverse,
-    receiver: undefined as Assembly | undefined,
-    pinhole: undefined as Aperture | undefined,
-    right,
-    up,
-    aperture,
-    reflect,
-    shadow,
-    advance,
-    inside,
-    lens,
-    attenuate(factor: number) {
-      weight *= factor;
-    },
-    get weight() {
-      return weight;
-    },
-    get length() {
-      return length;
-    },
-    get opticalLength() {
-      return opticalLength;
-    },
-    get lensCount() {
-      return lensCount;
-    },
-  };
+  return beam;
 }
 
 type Path = ReturnType<typeof beamPath>;
@@ -423,7 +417,7 @@ function nearest(
     ) {
       const splitter = a.role === "Beam splitter";
       const face = splitter
-        ? new V(1, -1, 0).normalize().applyAxisAngle(axis, a.rotationRad)
+        ? splitterNormal(a)
         : facing(a).multiplyScalar(a.role === "Screen" ? -1 : 1);
       const point = center(a).addScaledVector(face, -(a.depthMm ?? 0));
       const t = intersection(p, d, point, face);
@@ -444,7 +438,7 @@ function nearest(
         }
       }
     }
-    if (a.role?.startsWith("Detector")) {
+    if (isDetector(a)) {
       if (r > headReachMm) continue;
       const head = detectorHit(a, p, d);
       if (head.distance < distance) {
@@ -456,17 +450,19 @@ function nearest(
       if (h >= a.heightMm - heightMm / 2) continue;
     }
     if (a.optic && a.optic !== "Source") {
-      const lens = !!lensData(a) || a.optic === "Generic";
+      const lens = isLens(a);
       const micro = isMicroscopy(a);
       const plane = lens || micro ? opticPlane(a, d) : mirrorPlane(a);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
-        if (radial < (lens ? 15.25 : a.optic === "Pinhole" ? 18 : 22)) {
+        if (
+          radial < (lens ? lensMount.radiusMm : a.optic === "Pinhole" ? 18 : 22)
+        ) {
           kind = micro
             ? "microscopy"
             : lens
-              ? radial <= 11.45
+              ? radial <= lensMount.clearRadiusMm
                 ? "lens"
                 : "Lens mount"
               : radial <= 12 && d.dot(plane.normal) < 0
@@ -552,10 +548,10 @@ function flight(
     if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
       const cube = kind === "Beam splitter";
       const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
-      const clear = cube ? 11.45 : 12;
+      const clear = cube ? splitterClearMm : 12;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
       beam?.aperture(p, d, point, normal, clear, cube);
-      beam?.attenuate(cube ? 0.5 : hit.reflectivity!);
+      if (beam) beam.weight *= cube ? 0.5 : hit.reflectivity!;
       const reflect = cube ? split?.() : true;
       if (reflect === undefined) return "Split limit";
       if (reflect) {
@@ -609,7 +605,7 @@ function flight(
           wavelength: nm / 1000,
         });
         // The beam overlay shows the on-axis point. The scan integrates the volume separately.
-        beam.attenuate(transmission(hole)(Math.hypot(hole.y, hole.z)));
+        beam.weight *= transmission(hole)(Math.hypot(hole.y, hole.z));
         continue;
       }
       if (hit.optic === "Photodiode" && d.dot(normal) <= 0) return "Housing";
@@ -762,7 +758,7 @@ export function traceBranches(source: Assembly, items: Assembly[]) {
 
 // Represent the collected fluorescence by a Gaussian with the objective's acceptance angle.
 export function fluorescence(
-  beam: ReturnType<typeof traceFree>,
+  beam: Beam,
   items: Assembly[],
   chlorophyll = false,
 ) {
@@ -848,6 +844,12 @@ export function fluorescence(
   };
 }
 
+export function emissions(beam: Beam, items: Assembly[]) {
+  return [fluorescence(beam, items), fluorescence(beam, items, true)].filter(
+    (emission) => emission !== undefined,
+  );
+}
+
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[]) {
   const paths = fixedStations(items)
@@ -858,21 +860,16 @@ export function lensAlignment(items: Assembly[]) {
     : items
         .filter((a) => a.optic === "Source")
         .flatMap((a) => traceBranches(a, items))
-        .flatMap((beam) => {
-          const paths = [beam.path];
-          for (const red of [false, true]) {
-            const emission = fluorescence(beam, items, red);
-            if (emission) paths.push(emission.path);
-          }
-          return paths;
-        });
+        .flatMap((beam) =>
+          [beam, ...emissions(beam, items)].map((b) => b.path),
+        );
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
   );
   return (a: Assembly) => {
     const c = center(a),
       q = new V();
-    let best = 11.45,
+    let best = lensMount.clearRadiusMm,
       rotationRad = a.rotationRad;
     for (const line of lines) {
       const gap = line.closestPointToPoint(c, true, q).distanceTo(c);
@@ -882,8 +879,8 @@ export function lensAlignment(items: Assembly[]) {
       rotationRad = Math.atan2(d.x, -d.y);
       if (
         a.role === "Sample" ||
-        a.role?.startsWith("Detector") ||
-        (a.optic && optics[a.optic].type === "Mirror")
+        isDetector(a) ||
+        opticType(a.optic) === "Mirror"
       )
         rotationRad += Math.PI;
       if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
@@ -891,9 +888,8 @@ export function lensAlignment(items: Assembly[]) {
       if (rotationRad > Math.PI) rotationRad -= 2 * Math.PI;
       if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
       if (
-        a.optic &&
-        optics[a.optic].type === "Lens" &&
-        !isPlano(a) &&
+        isLens(a) &&
+        !lensData(a)?.plano &&
         Math.abs(rotationRad) > Math.PI / 2
       )
         rotationRad -= Math.sign(rotationRad) * Math.PI;
@@ -903,7 +899,7 @@ export function lensAlignment(items: Assembly[]) {
       return {
         ...a,
         rotationRad,
-        baseRotationRad: Math.atan2(Math.sin(angle), Math.cos(angle)),
+        baseRotationRad: wrapAngle(angle),
       };
     }
     return { ...a, rotationRad };
@@ -938,9 +934,24 @@ function detectorField(
   };
 }
 
-type Beam = ReturnType<typeof traceFree>;
-export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
+export type Beam = ReturnType<typeof traceFree>;
+
+function detectorPlane(detector: Assembly, light: Light) {
   const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
+  const analyzer = detector.analyzerDeg;
+  const transmission =
+    analyzer === undefined
+      ? 1
+      : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
+  return {
+    detector,
+    light,
+    screen: center(detector),
+    horizontal,
+    transmission,
+  };
+}
+export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
   const hits = beams.filter(
     (b) => b.receiver === detector && (!source || b.source === source),
   );
@@ -948,43 +959,27 @@ export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
   hits.sort((a, b) => strength(b) - strength(a));
   source ??= hits[0]?.source;
   const light = source ? lightFor(source) : defaults;
+  const plane = detectorPlane(detector, light);
   const arms = hits.filter((b) => b.source === source);
   // Keep the sample first for signed OCT delay. Each reflection at a
   // lossless symmetric cube adds a quarter cycle relative to transmission.
+  const fromSample = (beam: Beam) =>
+    beam.route.some((part) => part.role === "Sample");
   const [a, b] = arms
     .slice(0, 2)
-    .sort(
-      (a, b) =>
-        Number(b.route.some((p) => p.role === "Sample")) -
-        Number(a.route.some((p) => p.role === "Sample")),
-    )
+    .sort((a, b) => Number(fromSample(b)) - Number(fromSample(a)))
     .map((beam) => {
       const reflections = beam.branch.split("R").length - 1;
       const phase =
-        (reflections * Math.PI) / 2 +
-        (beam.route.some((p) => p.role === "Sample") ? Math.PI : 0);
+        (reflections * Math.PI) / 2 + (fromSample(beam) ? Math.PI : 0);
       return {
         ...beam,
         lost: beam.clipped,
         gouy: beam.wave.gouy - phase,
-        field: detectorField(beam, beam.spot, beam.exit, horizontal),
+        field: detectorField(beam, beam.spot, beam.exit, plane.horizontal),
       };
     });
-  const analyzer = detector.analyzerDeg;
-  const transmission =
-    analyzer === undefined
-      ? 1
-      : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
-  return {
-    a,
-    b,
-    count: hits.length,
-    light,
-    detector,
-    screen: center(detector),
-    horizontal,
-    transmission,
-  };
+  return { a, b, count: hits.length, ...plane };
 }
 
 // Follow both contributions to one detector port. A is the OCT sample path.
@@ -1000,9 +995,8 @@ export function trace(
     light = lightFor(source),
     start = center(source);
   const { direction } = launch(source);
-  const detector = station(port),
-    screen = center(detector);
-  const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
+  const plane = detectorPlane(station(port), light);
+  const { screen, horizontal, detector } = plane;
   const oct = port !== "Screen";
   const end = {
     point: screen,
@@ -1010,7 +1004,7 @@ export function trace(
   };
   const split = (cube: Assembly, reflect: boolean, name: string) => ({
     point: center(cube),
-    normal: new V(1, -1, 0).normalize().applyAxisAngle(axis, cube.rotationRad),
+    normal: splitterNormal(cube),
     reflect,
     name,
     splitter: true,
@@ -1056,9 +1050,7 @@ export function trace(
       last,
     ];
   }
-  const items = assemblies.filter(
-    (a) => !a.role || (oct && a.role.startsWith("Detector")),
-  );
+  const items = assemblies.filter((a) => !a.role || (oct && isDetector(a)));
   const n = glassIndex(light.wavelengthNm);
   function arm(id: "A" | "B") {
     const surfaces = route(id);
@@ -1075,13 +1067,13 @@ export function trace(
               (p.x - s.point.x) * s.normal.y - (p.y - s.point.y) * s.normal.x,
               p.z - s.point.z,
             );
-        const clear = s.splitter ? 11.45 : 12;
+        const clear = s.splitter ? splitterClearMm : 12;
         if (!beam && radius > clear) return s.name;
         beam?.aperture(p, d, s.point, s.normal, clear, s.splitter);
         if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
         if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
         if (beam && s === surfaces.at(-1)) returnIndex = beam.path.length - 1;
-        beam?.attenuate(s.power);
+        if (beam) beam.weight *= s.power;
         if (s.reflect) {
           beam?.reflect(s.normal);
           d.reflect(s.normal);
@@ -1139,14 +1131,7 @@ export function trace(
       ),
     };
   }
-  const a = arm("A"),
-    b = arm("B");
-  const analyzer = detector.analyzerDeg;
-  const transmission =
-    analyzer === undefined
-      ? 1
-      : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
-  return { a, b, light, detector, screen, horizontal, transmission };
+  return { a: arm("A"), b: arm("B"), ...plane };
 }
 
 export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };

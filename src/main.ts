@@ -12,7 +12,9 @@ import {
   rotate,
   gridCorrection,
   focalLength,
-  isPlano,
+  lensData,
+  defaultFocalLengthMm,
+  opticType,
   isMicroscopy,
   labels,
   specimens,
@@ -328,7 +330,7 @@ const thumbnail = (a: Assembly, part = "") =>
       a.optic &&
       (a.optic === "Photodiode" ||
         isObjective(a.optic) ||
-        optics[a.optic].type === "Mirror")
+        opticType(a.optic) === "Mirror")
       ? thumbnails[a.optic]
       : view.thumbnailUrl(a, part),
   );
@@ -586,7 +588,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
   );
   if (id === "Generic")
     addMenu(
-      control("newFocal", "Focal length", 100) +
+      control("newFocal", "Focal length", defaultFocalLengthMm) +
         "<small>Positive converges, negative diverges.</small>",
     );
   const choices = (
@@ -596,7 +598,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
         ? [current().base]
         : baseList
   ).map((base) => assemblyFor(id, base, target));
-  if (!attach && optic && optics[optic].type === "Mirror" && !interferometer())
+  if (!attach && opticType(optic) === "Mirror" && !interferometer())
     choices.push(standardAssembly("BA1/M", optic, target, { stageMm: 0 }));
   if (attach && current().post) {
     const { post, postHolder } = current();
@@ -1168,7 +1170,7 @@ function inspect() {
   }
   const parts = partList(a),
     range = travel(a);
-  const mirror = a.optic && optics[a.optic].type === "Mirror";
+  const mirror = opticType(a.optic) === "Mirror";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
   const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
   const offGrid =
@@ -1327,17 +1329,18 @@ function inspect() {
   }
   if (a.optic && optics[a.optic].type === "Lens") {
     const generic = a.optic === "Generic";
+    const plano = lensData(a)?.plano;
     const info = generic
       ? control("focalLengthMm", "Focal length", focalLength(a)) +
         "Ideal thin lens · Negative values diverge."
       : "N-BK7 · " +
         optics[a.optic].description +
         "<br>" +
-        (isPlano(a)
+        (plano
           ? "Thorlabs catalog dimensions"
           : "Profile from Thorlabs Zemax data");
     addControls(
-      `<div class="prescription">${info}</div><button class="link" id="aimLens">Align lens to beam</button>${isPlano(a) ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`,
+      `<div class="prescription">${info}</div><button class="link" id="aimLens">Align lens to beam</button>${plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`,
     );
     if (generic) {
       const field = input("focalLengthMm");
@@ -1347,7 +1350,7 @@ function inspect() {
         else field.value = String(focalLength(a));
       };
     }
-    if (isPlano(a))
+    if (plano)
       button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
   }
   if (button("aimLens")) {
@@ -1416,7 +1419,9 @@ function setHeight(n: number) {
     return;
   }
   if (a.optic === "Slide") {
-    notice("The slide adapter supports center heights from 85 to 125 mm.");
+    notice(
+      `The slide adapter supports center heights from ${r.min} to ${r.max} mm.`,
+    );
     return;
   }
   inspect();

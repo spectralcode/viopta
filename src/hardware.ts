@@ -10,7 +10,8 @@ import {
   diodeRadiusMm,
   screenWidthMm,
   lensData,
-  isPlano,
+  lensMount,
+  isDetector,
   isMicroscopy,
   objectives,
   isObjective,
@@ -23,7 +24,7 @@ import {
   micrometer,
   baseHeight,
   offset,
-  optics,
+  opticType,
   table,
   washer,
   type Assembly,
@@ -305,7 +306,7 @@ function grubScrew(real: boolean) {
   return screw;
 }
 
-function rounded(
+export function rounded(
   x: number,
   y: number,
   width: number,
@@ -405,7 +406,15 @@ function holderBody(h: number, real: boolean) {
   ).rotateX(Math.PI / 2);
 }
 
-function marking(text: string, width: number) {
+function marking(
+  parent: T.Group,
+  text: string,
+  width: number,
+  x: number,
+  y: number,
+  z: number,
+  face: "front" | "top" | "side" = "front",
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 96;
@@ -415,7 +424,7 @@ function marking(text: string, width: number) {
   ctx.fillStyle = "white";
   ctx.fillText(text, 256, 74, 500);
   const map = new T.CanvasTexture(canvas);
-  return new T.Mesh(
+  const label = new T.Mesh(
     new T.PlaneGeometry(width, (width * 96) / 512),
     new T.MeshBasicMaterial({
       map,
@@ -424,6 +433,10 @@ function marking(text: string, width: number) {
       depthWrite: false,
     }),
   );
+  label.position.set(x, y, z);
+  if (face === "front") label.rotation.x = Math.PI / 2;
+  if (face === "side") label.rotation.z = -Math.PI / 2;
+  parent.add(label);
 }
 
 function lensGeometry(a: Assembly) {
@@ -439,7 +452,9 @@ function lensGeometry(a: Assembly) {
     const x = (radius * i) / 24;
     return new T.Vector2(x, t / 2 - sag(x));
   });
-  const back = front.map((p) => new T.Vector2(p.x, isPlano(a) ? -t / 2 : -p.y));
+  const back = front.map(
+    (p) => new T.Vector2(p.x, data?.plano ? -t / 2 : -p.y),
+  );
   return new T.LatheGeometry([...back, ...front.reverse()], 72);
 }
 
@@ -481,10 +496,10 @@ export function makeAssembly(
   view: "table" | "preview" = "table",
 ) {
   const root = new T.Group();
-  function part(name: string) {
+  function part(name: string, parent = root) {
     const group = new T.Group();
     group.name = name;
-    root.add(group);
+    parent.add(group);
     return group;
   }
   const base = part("base"),
@@ -513,9 +528,7 @@ export function makeAssembly(
     endMm: number,
     radiusMm: number,
   ) {
-    const group = new T.Group();
-    group.name = key;
-    parent.add(group);
+    const group = part(key, parent);
     knobs.push({ key, group, endMm, radiusMm });
     return group;
   }
@@ -618,10 +631,7 @@ export function makeAssembly(
         0.07,
       );
       shadow.castShadow = shadow.receiveShadow = false;
-      const label = marking(a.base, 17);
-      label.rotation.x = Math.PI / 2;
-      label.position.set(0, -w / 2 - 0.02, 5);
-      base.add(label);
+      marking(base, a.base, 17, 0, -w / 2 - 0.02, 5);
     }
   }
   const slide = new T.Group();
@@ -779,22 +789,14 @@ export function makeAssembly(
       );
       marks.rotation.x = -Math.PI / 2;
       mesh(body, new T.BoxGeometry(27, 0.18, 0.12), dark, 75, 0, z + 6.7);
-      const label = marking(micrometer.id, 10);
-      label.position.set(56, 0, 16.35);
-      label.rotation.z = -Math.PI / 2;
-      body.add(label);
+      marking(body, micrometer.id, 10, 56, 0, 16.35, "side");
     }
   }
   let polished: T.MeshStandardMaterial | undefined;
   if (a.post) {
     const h = a.postHolder;
     mesh(holder, holderBody(h, real), anodized);
-    if (real) {
-      const label = marking("PH" + h + "/M", 13);
-      label.rotation.x = Math.PI / 2;
-      label.position.set(0, -12.4, h - 9);
-      holder.add(label);
-    }
+    if (real) marking(holder, "PH" + h + "/M", 13, 0, -12.4, h - 9);
     const knob = new T.Group();
     knob.position.set(10, 0, h - 10);
     knob.rotation.y = Math.PI / 2;
@@ -896,15 +898,21 @@ export function makeAssembly(
         -25.4,
       );
       if (real) {
-        const label = marking("viota   /   " + light.wavelengthNm + " nm", 27);
-        label.position.set(-35, 0, 11.96);
-        optic.add(label);
+        marking(
+          optic,
+          "viota   /   " + light.wavelengthNm + " nm",
+          27,
+          -35,
+          0,
+          11.96,
+          "top",
+        );
         for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
       }
     } else if (
       a.optic === "Photodiode" ||
       a.role === "Sample" ||
-      a.role?.startsWith("Detector")
+      isDetector(a)
     ) {
       const sample = a.role === "Sample";
       const port = sample ? 12 : diodeRadiusMm;
@@ -956,9 +964,15 @@ export function makeAssembly(
         ).rotation.x = Math.PI / 2;
         mesh(mount, ring(3.2, 1.6, 7), brass, -12, 18, 18);
         if (real) {
-          const label = marking("PD  " + (a.role?.slice(-1) ?? "Si"), 17);
-          label.position.set(4, 17, 18.05);
-          mount.add(label);
+          marking(
+            mount,
+            "PD  " + (a.role?.slice(-1) ?? "Si"),
+            17,
+            4,
+            17,
+            18.05,
+            "top",
+          );
           for (const x of [-15, 15])
             for (const z of [-14, 14])
               mesh(mount, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
@@ -1008,11 +1022,7 @@ export function makeAssembly(
           mesh(mount, new T.BoxGeometry(4, 4, 26), black, x, y, 0);
           if (real) bolt(mount, x * 0.88, y * 0.88, 19.5, 1.9, 1, steel);
         }
-      if (real) {
-        const label = marking("50 / 50", 16);
-        label.position.z = 19.55;
-        mount.add(label);
-      }
+      if (real) marking(mount, "50 / 50", 16, 0, 0, 19.55, "top");
       mesh(mount, ring(10, 0, 6), black, 0, 0, -25.4);
     }
   } else if (a.optic) {
@@ -1028,7 +1038,7 @@ export function makeAssembly(
       item.rotation.x = Math.PI / 2;
       return item;
     };
-    if (optics[a.optic].type === "Mirror") {
+    if (opticType(a.optic) === "Mirror") {
       const outline = new T.Shape();
       const corners = [
         [-24.6, -21],
@@ -1082,10 +1092,7 @@ export function makeAssembly(
       face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
       face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
       if (real) {
-        const label = marking("KM100", 19);
-        label.rotation.x = Math.PI / 2;
-        label.position.set(-1, -16.1, -20.3);
-        front.add(label);
+        marking(front, "KM100", 19, -1, -16.1, -20.3);
         mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
       }
       const gold = a.optic === "PF10-03-M01";
@@ -1260,12 +1267,7 @@ export function makeAssembly(
           ] as const)
             face(ring(r, 1.3, 7), m, x, -56, z);
         }
-        if (real) {
-          const label = marking(xyzStage.id, 32);
-          label.rotation.x = Math.PI / 2;
-          label.position.set(30, -57.5, 44);
-          mount.add(label);
-        }
+        if (real) marking(mount, xyzStage.id, 32, 30, -57.5, 44);
         const drives = (
           [
             ["focusUm", 57, 19, 30, 0],
@@ -1341,7 +1343,13 @@ export function makeAssembly(
         face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
       }
     } else {
-      face(ring(15.25, 11.45, 10.2), black, 0, 5.1, 0);
+      face(
+        ring(lensMount.radiusMm, lensMount.clearRadiusMm, 10.2),
+        black,
+        0,
+        5.1,
+        0,
+      );
       mesh(mount, new T.BoxGeometry(10, 10.2, 8), anodized, 0, 0, -18.1);
       face(ring(12.7, 11.5, 1.6), anodized, 0, -3.8, 0);
       const glass = real
@@ -1357,17 +1365,12 @@ export function makeAssembly(
             transparent: true,
             opacity: 0.48,
           });
-      if (real) {
-        const label = marking("LMR1/M", 10);
-        label.position.set(0, -5.15, -18.5);
-        label.rotation.x = Math.PI / 2;
-        mount.add(label);
-      }
+      if (real) marking(mount, "LMR1/M", 10, 0, -5.15, -18.5);
       mesh(optic, lensGeometry(a), glass);
     }
   }
   const glass = new T.Group();
-  if (a.optic && optics[a.optic].type === "Mirror") {
+  if (opticType(a.optic) === "Mirror") {
     glass.add(...optic.children.slice());
     optic.add(glass);
     for (const g of [front, glass]) {

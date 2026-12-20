@@ -14,10 +14,19 @@ export const directions = [
   { key: "ArrowDown", axis: "y", sign: -1 },
 ] as const;
 export type Direction = (typeof directions)[number];
-const lens = (name: string, focalLengthMm?: number) =>
+export const defaultFocalLengthMm = 100;
+export const lensMount = { radiusMm: 15.25, clearRadiusMm: 11.45 };
+type Profile = {
+  radiusMm: number;
+  thicknessMm: number;
+  diameterMm: number;
+  plano?: boolean;
+};
+const lens = (name: string, focalLengthMm?: number, profile?: Profile) =>
   ({
     name,
     type: "Lens",
+    profile,
     focalLengthMm,
     mount: "LMR1/M",
     offset: 22.1,
@@ -25,22 +34,13 @@ const lens = (name: string, focalLengthMm?: number) =>
       ? focalLengthMm + " mm focal length"
       : "Adjustable focal length",
   }) as const;
-const plano = (radiusMm: number, thicknessMm: number) => ({
-  radiusMm,
-  thicknessMm,
-  diameterMm: 25.4,
-});
-const prescriptions = {
-  ...zemax,
-  LA1422: plano(20.6, 6.4),
-  LA1131: plano(25.8, 5.3),
-  LA1608: plano(38.6, 4.1),
-  LA1509: plano(51.5, 3.6),
-  LA1433: plano(77.3, 3.1),
-  LA1708: plano(103, 2.8),
-  LC1715: plano(-25.7, 3.5),
-  LC1120: plano(-51.5, 4),
-};
+const plano = (focalMm: number, radiusMm: number, thicknessMm: number) =>
+  lens(focalMm > 0 ? "Plano-convex lens" : "Plano-concave lens", focalMm, {
+    radiusMm,
+    thicknessMm,
+    diameterMm: 25.4,
+    plano: true,
+  });
 const microscopy = (
   name: string,
   mount: string,
@@ -141,16 +141,16 @@ export const optics = {
     offset: 25.4,
     description: "Protected gold",
   },
-  LB1471: lens("Biconvex lens", 50),
-  LB1676: lens("Biconvex lens", 100),
-  LA1422: lens("Plano-convex lens", 40),
-  LA1131: lens("Plano-convex lens", 50),
-  LA1608: lens("Plano-convex lens", 75),
-  LA1509: lens("Plano-convex lens", 100),
-  LA1433: lens("Plano-convex lens", 150),
-  LA1708: lens("Plano-convex lens", 200),
-  LC1715: lens("Plano-concave lens", -50),
-  LC1120: lens("Plano-concave lens", -100),
+  LB1471: lens("Biconvex lens", 50, zemax.LB1471),
+  LB1676: lens("Biconvex lens", 100, zemax.LB1676),
+  LA1422: plano(40, 20.6, 6.4),
+  LA1131: plano(50, 25.8, 5.3),
+  LA1608: plano(75, 38.6, 4.1),
+  LA1509: plano(100, 51.5, 3.6),
+  LA1433: plano(150, 77.3, 3.1),
+  LA1708: plano(200, 103, 2.8),
+  LC1715: plano(-50, -25.7, 3.5),
+  LC1120: plano(-100, -51.5, 4),
   Generic: lens("Generic lens"),
   Excitation: microscopy(
     "Excitation filter",
@@ -253,20 +253,22 @@ export type Assembly = {
   light?: Light;
   analyzerDeg?: number;
 };
-export const lensData = (a: Assembly) =>
-  prescriptions[a.optic as keyof typeof prescriptions];
-export const isPlano = (a: Assembly) => !!lensData(a) && !(a.optic! in zemax);
-export function focalLength(a: Assembly) {
-  const o = a.optic && optics[a.optic];
-  return o?.type === "Lens" && o.focalLengthMm !== undefined
-    ? o.focalLengthMm
-    : (a.focalLengthMm ?? 100);
+export const opticType = (id?: Optic) => id && optics[id].type;
+export const isLens = (a: Assembly) => opticType(a.optic) === "Lens";
+export const isDetector = (a: Assembly) =>
+  a.role === "Detector +" || a.role === "Detector −";
+function lensFor(a: Assembly) {
+  const optic = a.optic && optics[a.optic];
+  return optic?.type === "Lens" ? optic : undefined;
 }
+export const lensData = (a: Assembly) => lensFor(a)?.profile;
+export const focalLength = (a: Assembly) =>
+  lensFor(a)?.focalLengthMm ?? a.focalLengthMm ?? defaultFocalLengthMm;
 export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
 export const scanWidthUm = (a: Assembly) =>
   a.specimen === "points" ? 0 : (a.scanWidthUm ?? 200);
 export const isMicroscopy = (a: Assembly) =>
-  !!a.optic && optics[a.optic].type === "Microscopy";
+  opticType(a.optic) === "Microscopy";
 export const fixedStations = (items: Assembly[]) =>
   items.some((a) => a.role === "Source");
 export const isOct = (items: Assembly[]) =>
@@ -322,16 +324,13 @@ export function replaceAssembly(
     if (!foldMirror(next) || !foldMirror(part)) return part;
     const turn = (next.baseRotationRad ?? 0) - (part.baseRotationRad ?? 0);
     const { xMm, yMm, baseRotationRad, stageMm } = next;
-    const angle = part.rotationRad + turn;
     return {
       ...part,
       xMm,
       yMm,
       baseRotationRad,
       stageMm,
-      rotationRad: turn
-        ? Math.atan2(Math.sin(angle), Math.cos(angle))
-        : part.rotationRad,
+      rotationRad: turn ? wrapAngle(part.rotationRad + turn) : part.rotationRad,
     };
   });
 }
@@ -344,16 +343,10 @@ export const clamp = (n: number, min: number, max: number) =>
 
 // Planning allowance: at least 15 mm engaged, 10 mm reserved at the bore floor.
 export function travel(a: Assembly) {
-  if (a.optic === "Slide")
-    return {
-      min: 85,
-      max: 125,
-      height: clamp(a.heightMm, 85, 125),
-      fits: a.heightMm >= 85 && a.heightMm <= 125,
-    };
   const top = baseHeight(a) + a.postHolder + offset(a);
-  const min = round(top + Math.max(2, a.post - a.postHolder + 10));
-  const max = round(top + a.post - 15);
+  const slide = a.optic === "Slide";
+  const min = slide ? 85 : round(top + Math.max(2, a.post - a.postHolder + 10));
+  const max = slide ? 125 : round(top + a.post - 15);
   return {
     min,
     max,
@@ -421,14 +414,13 @@ export function gridCorrection(a: Assembly) {
   const delta = Math.round(angle / quarter) * quarter - angle;
   return Math.abs(delta) < 1e-10 ? 0 : delta;
 }
+export const wrapAngle = (angle: number) =>
+  Math.atan2(Math.sin(angle), Math.cos(angle));
 export const degrees = (angleRad: number) =>
   Number(((angleRad * 180) / Math.PI).toFixed(2));
 export function rotate(a: Assembly, deltaRad: number, postOnly = false) {
   if (!deltaRad) return a;
-  const turn = (angle = 0) => {
-    const r = angle + deltaRad;
-    return Math.atan2(Math.sin(r), Math.cos(r));
-  };
+  const turn = (angle = 0) => wrapAngle(angle + deltaRad);
   return {
     ...a,
     rotationRad: turn(a.rotationRad),

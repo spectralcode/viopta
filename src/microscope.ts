@@ -3,20 +3,19 @@ import {
   focalLength,
   objectives,
   isObjective,
-  optics,
+  isLens,
   pinholeUm,
   scanWidthUm,
   round,
   type Assembly,
   type Optic,
 } from "./catalog.ts";
-import { fluorescence, type traceFree } from "./interference.ts";
+import { emissions, type fluorescence, type Beam } from "./interference.ts";
 import { output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
 import { volumeScan, scanPixels } from "./samples.ts";
 import { response } from "./pinhole.ts";
 
-type Beam = ReturnType<typeof traceFree>;
 // Coordinates of the point targets on the test slide, in µm from its center.
 const targets = [
   [0, 0],
@@ -98,9 +97,7 @@ export function microscope(
     return dark(
       "Align the objective and slide to return light through the dichroic mirror.",
     );
-  const tube = path.findIndex(
-    (a) => a.optic && optics[a.optic].type === "Lens",
-  );
+  const tube = path.findIndex(isLens);
   if (tube <= dichroic || focalLength(path[tube]) <= 0)
     return dark(
       "Add a positive tube lens on the return beam after the dichroic mirror. Try a 100 mm generic lens.",
@@ -208,9 +205,7 @@ export function detectorScans(beam: Beam, items: Assembly[]) {
   const paths = [];
   const readings = new Map<Assembly, ReturnType<typeof microscope>>();
   let blocked;
-  for (const red of [false, true]) {
-    const emission = fluorescence(beam, items, red);
-    if (!emission) continue;
+  for (const emission of emissions(beam, items)) {
     const result = microscope(beam, emission);
     if (!result.outside) paths.push(emission);
     const detector = emission.route.at(-1);

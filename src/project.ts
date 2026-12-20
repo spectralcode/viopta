@@ -5,6 +5,7 @@ import {
   holders,
   labels,
   optics,
+  opticType,
   overlaps,
   posts,
   specimens,
@@ -145,8 +146,7 @@ function validAssembly(
   } else {
     const pair = role === "Reference 1" || role === "Reference 2";
     if (pair && (v.stageMm === undefined || base !== "direct")) return false;
-    if (v.stageMm !== undefined && (!optic || optics[optic].type !== "Mirror"))
-      return false;
+    if (v.stageMm !== undefined && opticType(optic) !== "Mirror") return false;
     if (
       role !== undefined &&
       !pair &&
@@ -154,12 +154,7 @@ function validAssembly(
     )
       return false;
   }
-  if (
-    station &&
-    (optic && optics[optic].type) !==
-      (station.optic && optics[station.optic].type)
-  )
-    return false;
+  if (station && opticType(optic) !== opticType(station.optic)) return false;
   if (
     role === "Sample"
       ? !between(depthMm, 0, 2) || !between(reflectivity, 0, 1)
