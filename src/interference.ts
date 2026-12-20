@@ -1,5 +1,6 @@
 import { Line3, Quaternion, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
+import { band, chlorophyllNm } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
 import {
   table,
@@ -11,6 +12,7 @@ import {
   isPlano,
   focalLength,
   isMicroscopy,
+  labels,
   objective,
   pinholeUm,
   foldMirror,
@@ -459,17 +461,21 @@ function flight(
         return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
       switch (hit.optic) {
         case "Excitation":
-          if (nm < 473 || nm > 491) return "Excitation filter";
+        case "Emission": {
+          const [low, high] = band(hit)!;
+          if (nm < low || nm > high) return hit.optic + " filter";
           break;
-        case "Emission":
-          if (nm < 506 || nm > 534) return "Emission filter";
-          break;
+        }
         case "Dichroic":
-          if (nm >= 350 && nm <= 488) {
+        case "Channel": {
+          const [low, high] = band(hit)!;
+          if (nm > low && nm < high) return "Dichroic mirror";
+          if (hit.optic === "Dichroic" ? nm <= low : nm >= high) {
             beam?.reflect(normal);
             d.reflect(normal);
-          } else if (nm < 502 || nm > 950) return "Dichroic mirror";
+          }
           break;
+        }
         case "MY20X-824":
           d.divideScalar(Math.abs(d.dot(normal)))
             .addScaledVector(p.clone().sub(point), -1 / objective.focalLengthMm)
@@ -555,6 +561,7 @@ export function traceFree(source: Assembly, items: Assembly[]) {
 export function fluorescence(
   beam: ReturnType<typeof traceFree>,
   items: Assembly[],
+  chlorophyll = false,
 ) {
   const lens = beam.route.find((a) => a.optic === "MY20X-824");
   const slide = beam.route.at(-1);
@@ -563,13 +570,22 @@ export function fluorescence(
     !slide ||
     beam.stop !== "Fluorescent sample" ||
     !output(beam.light) ||
-    beam.light.wavelengthNm < 473 ||
-    beam.light.wavelengthNm > 491 ||
+    (chlorophyll && (!slide.chlorophyll || slide.pointTargets)) ||
     !beam.transverse.power
   )
     return;
   const direction = facing(lens).negate();
-  const wavelengthNm = 520;
+  const labelNm = slide.labelNm ?? 488;
+  const wavelengthNm = chlorophyll ? chlorophyllNm : labels[labelNm].emissionNm;
+  const nm = beam.light.wavelengthNm;
+  if (nm >= wavelengthNm) return;
+  // Illustrative excitation envelopes, independent of the installed filters.
+  const peak = (center: number, width: number) =>
+    Math.exp(-0.5 * ((nm - center) / width) ** 2);
+  const efficiency = chlorophyll
+    ? peak(450, 45) + 0.8 * peak(660, 25)
+    : peak(labelNm, 14);
+  if (efficiency < 0.001) return;
   // The scan follows the illuminated spot. Reference a volume to the beam
   // waist and a flat calibration slide to the actual intersection.
   const end = beam.path.at(-1)!;
@@ -581,6 +597,7 @@ export function fluorescence(
   // Relative brightness of a point on the slide, with a 0.5 µm reference waist.
   const powerMw =
     output(beam.light) *
+    efficiency *
     beam.transverse.power *
     (0.0005 / beam.wave.radiusAt(focusMm)) ** 2;
   if (!powerMw) return;
@@ -603,6 +620,7 @@ export function fluorescence(
       items.filter((a) => a !== slide),
     ),
     focusMm,
+    chlorophyll,
     sample: {
       ...slide,
       focusUm: offset.dot(normal),
@@ -623,8 +641,12 @@ export function lensAlignment(items: Assembly[]) {
         .filter((a) => a.optic === "Source")
         .flatMap((a) => {
           const beam = traceFree(a, items);
-          const emission = fluorescence(beam, items);
-          return emission ? [beam.path, emission.path] : [beam.path];
+          const paths = [beam.path];
+          for (const red of [false, true]) {
+            const emission = fluorescence(beam, items, red);
+            if (emission) paths.push(emission.path);
+          }
+          return paths;
         });
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
@@ -641,6 +663,8 @@ export function lensAlignment(items: Assembly[]) {
       best = gap;
       rotationRad = Math.atan2(d.x, -d.y);
       if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
+      if (a.optic === "Channel") rotationRad += Math.PI / 4;
+      if (rotationRad > Math.PI) rotationRad -= 2 * Math.PI;
       if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
       if (
         !isPlano(a) &&

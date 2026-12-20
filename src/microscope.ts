@@ -7,8 +7,9 @@ import {
   type Assembly,
   type Optic,
 } from "./catalog.ts";
-import type { fluorescence, traceFree } from "./interference.ts";
-import { output } from "./source.ts";
+import { fluorescence, type traceFree } from "./interference.ts";
+import { output, spectrum } from "./source.ts";
+import { band } from "./channels.ts";
 import { rootScan, scanPixels } from "./root.ts";
 import { response } from "./pinhole.ts";
 
@@ -27,25 +28,29 @@ const targets = [
   [0, -2.2],
   [0.6, -2.2],
 ];
+const dark = (status: string) => ({
+  status,
+  wavelengthNm: 0,
+  outside: false,
+  power: 0,
+  signal: 0,
+  peak: 0,
+  image: undefined,
+  span: 0,
+  radiusUm: 0,
+  detail: "",
+});
 export function microscope(
   excitation?: Beam,
   emission?: ReturnType<typeof fluorescence>,
 ) {
-  const dark = (status: string) => ({
-    status,
-    outside: false,
-    signal: 0,
-    peak: 0,
-    image: undefined,
-    span: 0,
-    radiusUm: 0,
-    detail: "",
-  });
   if (!excitation) return dark("Add a light source and set it to 488 nm.");
   const { light, route, stop } = excitation;
   if (!output(light)) return dark("Turn on the light source.");
-  if (light.wavelengthNm < 473 || light.wavelengthNm > 488)
-    return dark((stop ? stop + " · " : "") + "Set the source to 488 nm.");
+  if (stop === "Excitation filter" || stop === "Dichroic mirror")
+    return dark(
+      `${stop} blocks ${light.wavelengthNm} nm. Check the filter set.`,
+    );
   const index = (route: Assembly[], id: Optic) =>
     route.findIndex((a) => a.optic === id);
   if (stop === "Emission filter")
@@ -55,15 +60,29 @@ export function microscope(
   const splitter = index(route, "Dichroic");
   if (splitter < 0)
     return dark("Place a dichroic mirror on the excitation beam.");
+  if (light.wavelengthNm >= band(route[splitter])![1])
+    return dark(
+      `The dichroic transmits ${light.wavelengthNm} nm. Choose a matching filter set.`,
+    );
   if (index(route, "MY20X-824") < splitter)
     return dark(
       "Place the objective on the reflected beam. Try 75 mm from the dichroic mirror.",
     );
-  if (stop !== "Fluorescent sample" || !emission)
+  if (stop !== "Fluorescent sample")
     return dark(
       "Center the fluorescent sample 50 mm beyond the objective post.",
     );
+  if (!emission)
+    return dark("Sample not excited. Check the wavelength and label.");
   const path = emission.route;
+  const wavelengthNm = emission.light.wavelengthNm;
+  if (
+    emission.stop === "Emission filter" ||
+    emission.stop === "Dichroic mirror"
+  )
+    return dark(
+      `${emission.stop} blocks ${wavelengthNm} nm. Check the filter set.`,
+    );
   if (emission.stop === "Excitation filter")
     return dark(
       "Excitation filter blocks fluorescence. Move it before the dichroic mirror.",
@@ -114,7 +133,11 @@ export function microscope(
   const peak = power * focus.point(0, 0);
   const image = span
     ? power
-      ? rootScan(slide, (z) => (z === 0 ? focus : section(z)))
+      ? rootScan(
+          slide,
+          (z) => (z === 0 ? focus : section(z)),
+          emission.chlorophyll,
+        )
       : new Float32Array(scanPixels ** 2)
     : pointScan(slide, focus.point, excitation.wave.radius * 1000);
   const width = span ? scanPixels : 432;
@@ -137,7 +160,11 @@ export function microscope(
       step ? "XYZ"[i] + " by " + step + "\u00a0µm" : "",
     );
     status =
-      (span ? "Outside the root." : "The targets are outside the scan.") +
+      (emission.chlorophyll
+        ? "Outside the fluorescent region."
+        : span
+          ? "Outside the root."
+          : "The targets are outside the scan.") +
       " Move " +
       moves.filter(Boolean).join(", ") +
       ".";
@@ -148,6 +175,7 @@ export function microscope(
   else if (Math.hypot(hole.y, hole.z) > hole.radius)
     status = "Pinhole off center · Reduced in-focus light";
   return {
+    wavelengthNm,
     signal,
     outside,
     peak,
@@ -158,6 +186,46 @@ export function microscope(
     detail,
     status,
   };
+}
+
+// Each physical detector sums incident intensity. Only separate detectors
+// can distinguish the two contributions without changing filters.
+export function detectorScans(beam: Beam, items: Assembly[]) {
+  const paths = [];
+  const readings = new Map<Assembly, ReturnType<typeof microscope>>();
+  let blocked;
+  for (const red of [false, true]) {
+    const emission = fluorescence(beam, items, red);
+    if (!emission) continue;
+    const result = microscope(beam, emission);
+    if (!result.outside) paths.push(emission);
+    const detector = emission.route.at(-1);
+    if (detector?.optic !== "Photodiode" || !result.image) {
+      blocked ??= result;
+      continue;
+    }
+    const prior = readings.get(detector);
+    if (prior?.image) {
+      const pixels = result.image;
+      for (let i = 0; i < pixels.length; i++)
+        pixels[i] = pixels[i] * result.power + prior.image[i] * prior.power;
+      result.power = 1;
+      result.signal += prior.signal;
+      result.status = `${prior.wavelengthNm} + ${result.wavelengthNm} nm combined`;
+      result.wavelengthNm = 0;
+    }
+    readings.set(detector, result);
+  }
+  const missing =
+    blocked ??
+    (readings.size
+      ? dark("No light reaches this detector. Check the sample and splitter.")
+      : microscope(beam));
+  const scans = items
+    .filter((a) => a.optic === "Photodiode")
+    .map((a) => readings.get(a) ?? missing);
+  if (!scans.length) scans.push(missing);
+  return { scans, paths };
 }
 
 // Evaluate the same displaced point response for the calibration slide.
@@ -203,6 +271,12 @@ export function drawSlide(
   }
   const bitmap = ctx.createImageData(canvas.width, canvas.height);
   const data = bitmap.data;
+  const nm = result.wavelengthNm;
+  const tint = !nm
+    ? [1, 1, 1]
+    : nm === 520
+      ? [0.14, 1, 0.37]
+      : spectrum(nm).rgb.map((value) => Math.max(0.1, value / 255));
   let seed = 1209;
   for (let i = 0; i < result.image.length; i++) {
     // Fixed exposure with a soft highlight roll-off. Never renormalize a dim scan.
@@ -214,9 +288,9 @@ export function drawSlide(
         Math.exp(
           -1.35 * Math.sqrt(gain * result.power * result.image[i]) * texture,
         ));
-    data[4 * i] = v * 0.14;
-    data[4 * i + 1] = v;
-    data[4 * i + 2] = v * 0.37;
+    data[4 * i] = v * tint[0];
+    data[4 * i + 1] = v * tint[1];
+    data[4 * i + 2] = v * tint[2];
     data[4 * i + 3] = 255;
   }
   ctx.putImageData(bitmap, 0, 0);

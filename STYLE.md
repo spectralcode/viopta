@@ -37,6 +37,11 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
+| Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
+| Filter band | `bandNm` | Lower and upper edges in nm. A bandpass transmits between them. A dichroic changes between reflection and transmission across them. |
+| Channel splitter | `Channel` | Shortpass dichroic that reflects longer wavelengths into a separate detection path. |
+| Detection channel | `detectorScans` | Signal collected by one physical detector through the optics in its path. |
+| Chlorophyll autofluorescence | `chlorophyll` | Optional intrinsic red fluorescence in the synthetic greened root. |
 | Sample focus | `focusUm` | Sample displacement along the objective axis, in µm. |
 | Scan width | `scanWidthUm` | Width of the square optical section of the root, in µm. |
 | Point targets | `pointTargets` | Use a flat calibration slide in place of the simulated root. |

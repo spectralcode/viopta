@@ -20,7 +20,12 @@ const { sin, cos, exp, sqrt, abs, PI } = Math;
 export const scanPixels = 400;
 
 // Fluorophore density in a longitudinal slice, before optical blur.
-export function rootPlane(slide: Assembly, depthUm: number, size = scanPixels) {
+export function rootPlane(
+  slide: Assembly,
+  depthUm: number,
+  size = scanPixels,
+  chlorophyll = false,
+) {
   const pitch = (slide.scanWidthUm ?? 200) / size;
   const pixels = new Float32Array(size * size);
   const variance = 0.26 ** 2 + pitch ** 2 / 12;
@@ -62,6 +67,18 @@ export function rootPlane(slide: Assembly, depthUm: number, size = scanPixels) {
       let k = 0;
       while (k < layers.length && ring > edge[k] + slope[k] * ripple) k++;
       if (k === layers.length) continue;
+      if (chlorophyll) {
+        // Illustrative chloroplasts in the inner tissue of a greened root.
+        // Sample the same 3D pattern at every magnification and stage position.
+        if (k > 5 || h < 62) continue;
+        const dx = sin((PI * (u + 2 * sin(h / 7 + d / 4))) / 7);
+        const dz = sin((PI * (h + 4 * cos(u / 6 + d / 5))) / 11);
+        const dy = sin((PI * (d + 2 * cos(h / 9 + u / 3))) / 6);
+        const density = 1.6 + 1.3 * sin(u / 4 + h / 5 + cos(d));
+        pixels[j * size + i] =
+          density * exp(-4 * (dx * dx + dz * dz + dy * dy));
+        continue;
+      }
       const [width, b, , length] = layers[k];
       const r = sqrt(r2),
         t = Math.max(0, h - b + ripple);
@@ -143,6 +160,7 @@ const slices = new Map<number, Float32Array>();
 export function rootScan(
   slide: Assembly,
   section: (depth: number) => ReturnType<typeof response>,
+  chlorophyll = false,
 ) {
   const span = slide.scanWidthUm ?? 200;
   const view = [span, slide.focusUm, slide.stageYUm, slide.stageZUm].join();
@@ -160,8 +178,10 @@ export function rootScan(
     const stride = k < 2 ? 1 : k < 4 ? 2 : k < 7 ? 4 : 8,
       size = scanPixels / stride,
       pitch = span / size;
-    if (!slices.has(i)) slices.set(i, rootPlane(slide, depth, size));
-    const plane = blur(slices.get(i)!, size, radius / (2 * pitch));
+    const key = chlorophyll ? i + 35 : i;
+    if (!slices.has(key))
+      slices.set(key, rootPlane(slide, depth, size, chlorophyll));
+    const plane = blur(slices.get(key)!, size, radius / (2 * pitch));
     // Integrated Gaussian excitation is conserved across depth. Weight by
     // the collected fraction and slice thickness, with a 5 µm reference layer.
     const weight = (fraction * (k === 0 ? 1.5 : k + 1)) / 5;

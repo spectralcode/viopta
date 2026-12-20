@@ -35,7 +35,17 @@ Open **Confocal microscope** in the header or under **Examples** on a phone. **R
 
 The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode. The tube lens gives 10× magnification in this example. The objective's nominal 20× rating assumes a 200 mm tube lens.
 
-The default scan stays visible if you remove either filter. The model uses a single excitation wavelength and a single emission wavelength. Both pass their respective ideal filters. A filter in the wrong beam still blocks the light. The simulation omits stray light and unwanted laser lines that real filters suppress.
+**Source** changes the laser wavelength alone. **Filters** lists the installed filters and lets you match the source, fluorescent label and primary filters in one edit. Choose an excitation → emission pair in nm (405 → 450, 488 → 520, 532 → 580, 561 → 610 or 640 → 665). Select a filter to edit its edges independently. The default 488 nm scan survives removal of either bandpass filter because the ideal source and label each emit one wavelength. A mismatched filter can still block the light.
+
+### Two detection channels
+
+1. Choose **Add second channel** in the confocal example, then **Add 680 nm channel**. This switches to the root sample with **Chlorophyll autofluorescence** enabled. Undo restores the previous layout and sample.
+2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable. To build a branch manually, search **Add** for **Channel splitter** and place the second arm on the reflected return.
+3. Click the images to enlarge them or select a detector reading to locate its hardware. Under **XYZ stage**, turn chlorophyll off to compare the scans. Try changing the second filter's lower edge to 690 nm. Only its 680 nm signal should disappear.
+
+The default root tip has chlorophyll switched off. The optional greened root adds a synthetic distribution of fluorescent bodies in the inner tissue. When both wavelengths reach one detector, viota sums their intensities and displays a grayscale scan. The model uses one excitation source, ideal filter edges, approximate excitation curves and discrete emission lines. The generic filter sets and chlorophyll signal illustrate optical routing and cannot predict quantitative spectral overlap or background in a real specimen.
+
+### Focus and alignment
 
 - Select **XYZ stage**. Drag any of the three micrometers or type a position in µm. Hold **Shift** to drag slowly. X focuses along the optical axis. Y and Z move targets across the scan. The axes turn with the assembly. **Center stage** zeros all three.
 - Moving the entire stage also moves the sample. In the example, changing the table Y position by 0.05 mm shifts the image just like turning the Y micrometer by 50 µm. The default field is only 200 µm wide. The center signal can reach zero while part of the root is still visible. If the sample leaves the scan, the display suggests how far to move it back.
@@ -48,7 +58,7 @@ The default scan stays visible if you remove either filter. The model uses a sin
 
 Each emitting point contributes its Gaussian excitation intensity times the fraction of fluorescence that passes the aperture. The model integrates scalar diffraction from a uniform circular pupil and approximates the return by a geometric cone far from focus. With the pinhole out of the beam, excitation still defines the scanned spot. The other optics and finite photodiode still limit collection. The model traces those losses separately and neglects diffraction downstream of the pinhole.
 
-The target slide uses a single plane of points. For the synthetic root, the scan combines up to 35 depths, approximating each layer's response by a Gaussian with the calculated weight, position and width. Signal is relative to a 5 mW beam with a 0.5 µm reference radius and a 5 µm reference thickness for the root. The model assumes a paraxial objective, ideal filters and one emission wavelength. Brightness and texture are illustrative. The model omits fluorescence yield, detector noise and scan dynamics.
+The target slide uses a single plane of points. For the synthetic root, the scan combines up to 35 depths per wavelength, approximating each layer's response by a Gaussian with the calculated weight, position and width. Signal is relative to a 5 mW beam with a 0.5 µm reference radius and a 5 µm reference thickness for the root. The model assumes a paraxial objective. Brightness and texture are illustrative. The model omits fluorescence yield, stray light, detector noise and scan dynamics.
 
 The NanoMax MAX311D/M has a custom upright slide adapter for this horizontal layout. Its shape, screw motion and hardware clearances are approximate. Placement reserves the stage and adjuster envelope. The position refers to the moving deck center at mid-travel.
 

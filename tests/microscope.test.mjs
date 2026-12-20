@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Box3, Vector3 } from "three";
 import {
   confocal,
+  fitsTable,
+  labels,
   overlaps,
   snap,
   travel,
@@ -12,7 +14,8 @@ import {
 } from "../src/catalog.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
-import { microscope } from "../src/microscope.ts";
+import { detectorScans, microscope } from "../src/microscope.ts";
+import { band, matchLabel, secondChannel } from "../src/channels.ts";
 import { rootPlane } from "../src/root.ts";
 import { response, transmission } from "../src/pinhole.ts";
 
@@ -20,6 +23,102 @@ function scan(items) {
   const beam = traceFree(items[0], items);
   return microscope(beam, fluorescence(beam, items));
 }
+function readings(items) {
+  const source = items.find((a) => a.optic === "Source");
+  return detectorScans(traceFree(source, items), items).scans;
+}
+
+test("the source, excitation filter, dichroic and label have independent spectra", () => {
+  const items = confocal();
+  items[0].light.wavelengthNm = 532;
+  assert.match(scan(items).status, /Excitation filter blocks 532/);
+  items[1].bandNm = [510, 540];
+  assert.equal(scan(items).signal, 0);
+  items[2].bandNm = [545, 560];
+  assert.match(scan(items).status, /Sample not excited/);
+  items[4].labelNm = 532;
+  assert.match(scan(items).status, /Emission filter blocks 580/);
+  items[5].bandNm = [580, 610];
+  assert(scan(items).signal > 0);
+  items[5].bandNm = [581, 610];
+  assert.equal(scan(items).signal, 0);
+});
+
+test("the second channel routes two wavelengths to separate detectors for every filter set", () => {
+  const base = confocal();
+  const dual = secondChannel(base);
+  assert(!base[4].chlorophyll);
+  assert.equal(secondChannel(dual), undefined);
+  for (const a of dual) {
+    assert(fitsTable(a) && travel(a).fits);
+    assert(
+      !overlaps(
+        a,
+        dual.filter((b) => b !== a),
+      ),
+    );
+  }
+  for (const nm of Object.keys(labels)) {
+    const items = matchLabel(dual, +nm);
+    const [label, red] = readings(items);
+    assert.equal(label.wavelengthNm, labels[nm].emissionNm);
+    assert.equal(red.wavelengthNm, 680);
+    assert(label.signal > 0 && red.signal > 0);
+    assert.notDeepEqual(label.image, red.image);
+  }
+});
+
+test("chlorophyll, the red filter, pinhole and detector can change independently", () => {
+  const items = secondChannel(confocal());
+  const slide = items.find((a) => a.optic === "Slide");
+  const filter = items.findLast((a) => a.optic === "Emission");
+  const hole = items.findLast((a) => a.optic === "Pinhole");
+  const detector = items.findLast((a) => a.optic === "Photodiode");
+  const [green, red] = readings(items);
+  const redSignal = () => {
+    const [first, second] = readings(items);
+    assert.equal(first.signal, green.signal);
+    return second.signal;
+  };
+  slide.chlorophyll = false;
+  assert.equal(redSignal(), 0);
+  slide.chlorophyll = true;
+  filter.bandNm = [690, 710];
+  assert.equal(redSignal(), 0);
+  filter.bandNm = [660, 710];
+  hole.pinholeUm = 2;
+  assert(redSignal() < red.signal / 5);
+  hole.pinholeUm = 20;
+  detector.xMm -= 25;
+  assert.equal(redSignal(), 0);
+  detector.xMm += 25;
+  assert.equal(redSignal(), red.signal);
+  assert.deepEqual(
+    readings([...items].reverse()).map((r) => r.signal),
+    [red.signal, green.signal],
+  );
+  const noGreenFilter = items.filter(
+    (a) => a.optic !== "Emission" || a === filter,
+  );
+  assert.deepEqual(
+    band(matchLabel(noGreenFilter, 532).find((a) => a.optic === "Emission")),
+    [660, 710],
+  );
+});
+
+test("a single unfiltered sensor adds both signals before display gain", () => {
+  const items = confocal();
+  const [green] = readings(items);
+  items[4].chlorophyll = true;
+  assert.equal(readings(items)[0].signal, green.signal);
+  items[5].bandNm = [660, 710];
+  const [red] = readings(items);
+  assert.equal(red.wavelengthNm, 680);
+  const [mixed] = readings(items.filter((a) => a.optic !== "Emission"));
+  assert.match(mixed.status, /combined/);
+  assert.equal(mixed.signal, green.signal + red.signal);
+  assert(Math.abs(mixed.power * mixed.image[80200] - mixed.signal) < 1e-6);
+});
 test("a confocal microscope assembles from standard supports aligned to the two beams", () => {
   const items = [];
   for (const a of confocal()) {

@@ -398,7 +398,9 @@ button.dial:hover:enabled {
   font-size: 13px;
 }
 #enlargeScan {
-  display: block;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   padding: 0;
   margin: 8px 0 4px;
   width: 100%;
@@ -410,10 +412,27 @@ button.dial:hover:enabled {
 #microscope:has(#enlargeScan[aria-pressed="true"]) {
   width: min(430px, calc(100% - 40px));
 }
-#slideImage {
+#enlargeScan canvas {
   display: block;
   width: 100%;
   border-radius: var(--radius);
+}
+.reading {
+  padding: 4px 0;
+  width: 100%;
+  justify-content: space-between;
+  color: var(--link);
+  white-space: normal;
+}
+.reading + small {
+  display: block;
+}
+#microscope .detector-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#microscope .link {
+  margin: 0;
 }
 #microStatus,
 #microSignal {
@@ -502,6 +521,7 @@ button.dial:hover:enabled {
   margin: 8px 0;
 }
 .source select,
+#labelNm,
 #scanGain,
 #specimen,
 #scanWidthUm {
@@ -514,6 +534,20 @@ button.dial:hover:enabled {
 }
 .source input[type="checkbox"] {
   vertical-align: middle;
+}
+.chlorophyll {
+  display: block;
+  margin: 12px 0 4px;
+}
+.chlorophyll + small {
+  display: block;
+  margin-bottom: 16px;
+  color: var(--muted);
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
 }
 .source .segment button {
   min-height: 28px;

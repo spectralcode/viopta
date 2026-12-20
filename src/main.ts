@@ -10,6 +10,7 @@ import {
   isPlano,
   confocal,
   isMicroscopy,
+  labels,
   pinholeUm,
   xyzStage,
   degrees,
@@ -36,10 +37,12 @@ import {
   adapter,
   micrometer,
   type Assembly,
+  type Label,
   type Direction,
   type Base,
   type Optic,
 } from "./catalog";
+import { band, description, matchLabel, secondChannel } from "./channels";
 import { icon, decorate } from "./icons";
 import { lensAlignment } from "./interference";
 import {
@@ -96,6 +99,13 @@ function close() {
   popup.replaceChildren();
   view.highlight("");
 }
+function inspectPart(index: number) {
+  close();
+  selected = index;
+  view.select(index);
+  inspect();
+  panel.parentElement!.scrollTop = 0;
+}
 function refresh(moved?: Assembly) {
   const swept = isOct(project.assemblies);
   button("examples").hidden =
@@ -125,13 +135,12 @@ function refresh(moved?: Assembly) {
       (a) => a.optic === b.dataset.optic,
     );
     b.hidden = index < 0;
-    b.onclick = () => {
-      selected = index;
-      view.select(index);
-      inspect();
-      panel.parentElement!.scrollTop = 0;
-    };
+    b.onclick = () => inspectPart(index);
   });
+  button("addChannel").hidden =
+    !project.assemblies.some((a) => a.optic === "Slide") ||
+    project.assemblies.some((a) => a.optic === "Channel") ||
+    project.assemblies.filter((a) => a.optic === "Photodiode").length !== 1;
   if (interferometer()) {
     byId("michelsonDisplay").hidden = swept;
     byId("stageLabel").textContent = swept
@@ -210,8 +219,7 @@ function remove() {
     return;
   }
   const { optic } = current();
-  const keepView =
-    optic === "Pinhole" || optic === "Excitation" || optic === "Emission";
+  const keepView = optic === "Pinhole" || !!band(current());
   const assemblies = others();
   selected = Math.min(selected, assemblies.length - 1);
   commit({ ...project, assemblies });
@@ -431,7 +439,7 @@ function partList(a: Assembly) {
             : a.optic === "Generic"
               ? "Generic · " + focalLength(a) + " mm"
               : isMicroscopy(a) && a.optic !== "MY20X-824"
-                ? o.description
+                ? description(a)
                 : a.optic,
         key: "optic",
       },
@@ -543,7 +551,11 @@ function replacements(key: string) {
   if (key === "optic")
     for (const optic of opticList) {
       if (optics[optic].mount === optics[a.optic!].mount)
-        variants.push({ ...a, optic });
+        variants.push({
+          ...a,
+          optic,
+          bandNm: optic === a.optic ? a.bandNm : undefined,
+        });
     }
   if (key === "post" || key === "postHolder") {
     for (const length of [...(key === "post" ? posts : holders)].sort(
@@ -582,7 +594,9 @@ function replacements(key: string) {
       const conflict = placementProblem(b);
       const describe =
         key === "optic"
-          ? optics[b.optic!].description
+          ? band(b)
+            ? title(b)
+            : optics[b.optic!].description
           : key === "base"
             ? bases[b.base].name
             : key === "mount"
@@ -769,7 +783,9 @@ function sourceControls(a: Assembly) {
   );
   const presets = swept
     ? [850, 1060, 1310, 1550]
-    : [405, 488, 532, 632.8, 1064];
+    : !byId("microscope").hidden
+      ? labelOptions()
+      : [405, 488, 532, 632.8, 1064];
   panel.querySelector(".heading")!.insertAdjacentHTML(
     "afterend",
     `
@@ -778,6 +794,7 @@ function sourceControls(a: Assembly) {
       <div class="segment"><button id="gaussian" aria-pressed="${light.gaussian}">Gaussian</button><button id="uniform" aria-pressed="${!light.gaussian}">Uniform</button></div></div>
       ${controls[0]}
       <div class="presets">${presets.map((n) => `<button data-nm="${n}" aria-pressed="${n === light.wavelengthNm}" title="${n} nm"><i style="background:rgb(${spectrum(n).rgb})"></i>${n}</button>`).join("")}</div>
+      ${byId("microscope").hidden ? "" : '<button id="matchFilters" class="link">Match source, filters and label</button>'}
       ${spectrum(light.wavelengthNm).falseColor ? "<small>Outside visible range · false color</small>" : ""}
       ${controls.slice(1, visible).join("")}
       <details id="moreLight" ${advanced ? "open" : ""}><summary>${swept ? "Sweep, direction and spectrum" : "Direction and spectrum"}</summary>
@@ -794,6 +811,7 @@ function sourceControls(a: Assembly) {
       <button id="defaults" class="link">Reset source</button>
     </div>`,
   );
+  if (byId("matchFilters")) button("matchFilters").onclick = filterMenu;
   if (swept) {
     const law = byId("law") as HTMLSelectElement;
     const direction = byId("sweepDirection") as HTMLSelectElement;
@@ -877,6 +895,109 @@ function bindSlider(
     if (e.key === "Enter") field.blur();
   };
 }
+const labelOptions = () => Object.keys(labels).map(Number) as Label[];
+const labelText = (nm: Label) => nm + " → " + labels[nm].emissionNm + " nm";
+function filterMenu() {
+  menu("Source and filters");
+  const items = project.assemblies;
+  const slide = items.find((a) => a.optic === "Slide");
+  if (slide && items.some((a) => a.optic === "Source")) {
+    popup.insertAdjacentHTML(
+      "beforeend",
+      "<p>Choose an excitation → emission pair to match the source, label and installed filters.</p>",
+    );
+    rows(
+      labelOptions().map((nm) => ({
+        name: labelText(nm),
+        detail: nm === 488 ? "Green · MDF-GFP2 bands" : "Generic filter set",
+        image: `<i class="swatch" style="background:rgb(${spectrum(labels[nm].emissionNm).rgb})"></i>`,
+        action: () => commit({ ...project, assemblies: matchLabel(items, nm) }),
+      })),
+    );
+  }
+  popup.insertAdjacentHTML("beforeend", "<h3>Installed filters</h3>");
+  rows(
+    items.filter(band).map((a) => ({
+      name: title(a),
+      detail: description(a),
+      action: () => inspectPart(items.indexOf(a)),
+    })),
+  );
+  popup.insertAdjacentHTML(
+    "beforeend",
+    '<button class="link" id="moreFilters">Add a filter or splitter</button>',
+  );
+  button("moreFilters").onclick = () => {
+    catalog();
+    const search = input("catalogSearch");
+    search.value = "filter";
+    search.dispatchEvent(new Event("input"));
+  };
+}
+function filterControls(a: Assembly) {
+  const limits = band(a)!;
+  const fields =
+    a.optic === "Dichroic"
+      ? ["Reflect up to", "Transmit from"]
+      : a.optic === "Channel"
+        ? ["Transmit up to", "Reflect from"]
+        : ["Lower edge", "Upper edge"];
+  panel
+    .querySelector(".prescription")!
+    .insertAdjacentHTML(
+      "afterend",
+      fields
+        .map(
+          (name, i) =>
+            `<div class="control"><label for="edge${i}">${name}</label>${number("edge" + i, name, limits[i], "nm")}</div>`,
+        )
+        .join("") +
+        '<button class="link" id="filterSet">Source and filters</button>',
+    );
+  button("filterSet").onclick = filterMenu;
+  for (const id of ["edge0", "edge1"]) {
+    const field = input(id);
+    field.onchange = () => {
+      const low = input("edge0").valueAsNumber,
+        high = input("edge1").valueAsNumber;
+      if (!(low >= 350 && low < high && high <= 2000)) {
+        notice("Enter two increasing wavelengths from 350 to 2000 nm.");
+        inspect();
+      } else edit({ ...a, bandNm: [low, high] });
+    };
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") field.blur();
+    };
+  }
+}
+button("filters").onclick = filterMenu;
+byId("microDetail").onclick = (e) => {
+  const row = (e.target as Element).closest<HTMLElement>("[data-sensor]");
+  if (row) inspectPart(Number(row.dataset.sensor));
+};
+button("addChannel").onclick = () => {
+  const items = project.assemblies;
+  const next = secondChannel(items);
+  menu("Add second channel");
+  if (!next) {
+    popup.insertAdjacentHTML(
+      "beforeend",
+      "<p>Place an emission filter before the tube lens and leave 200 mm clear to one side. You can also add a channel splitter and detector manually.</p>",
+    );
+    return;
+  }
+  popup.insertAdjacentHTML(
+    "beforeend",
+    `<p>viota will move the emission filter behind its lens and put a channel splitter in its place.</p>
+  <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole. This selects the root sample and turns on simulated chlorophyll.</p>
+  <button class="primary" id="confirmChannel">Add 680 nm channel</button>`,
+  );
+  button("confirmChannel").onclick = () => {
+    selected = next.findIndex((a) => a.optic === "Slide");
+    commit({ ...project, assemblies: next });
+    view.frame("3D", true);
+  };
+};
 const xyzAxes = [
   ["focusUm", "X · Focus", xyzStage.limitUm],
   ["stageYUm", "Y · Horizontal", xyzStage.limitUm],
@@ -903,6 +1024,10 @@ function xyzControls(a: Assembly) {
     `<div class="control"><label for="specimen">Sample</label>
       <select id="specimen"><option value="root">Arabidopsis root</option><option value="points">Point targets</option></select></div>
       ${a.pointTargets ? "" : '<div class="control"><label for="scanWidthUm">Scan width</label><select id="scanWidthUm"><option value="200">200 µm</option><option value="100">100 µm</option><option value="50">50 µm</option></select></div>'}
+      <div class="control"><label for="labelNm">Fluorescent label</label><select id="labelNm">${labelOptions()
+        .map((n) => `<option value="${n}">${labelText(n)}</option>`)
+        .join("")}</select></div>
+      ${a.pointTargets ? "" : `<label class="chlorophyll"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Illustrative greened root · 680 nm</small>`}
       <h3>XYZ stage · ` +
       xyzStage.id +
       "</h3>" +
@@ -912,6 +1037,12 @@ function xyzControls(a: Assembly) {
   );
   const sample = byId("specimen") as HTMLSelectElement;
   sample.value = a.pointTargets ? "points" : "root";
+  const label = byId("labelNm") as HTMLSelectElement;
+  label.value = String(a.labelNm ?? 488);
+  label.onchange = () => edit({ ...a, labelNm: Number(label.value) as Label });
+  if (!a.pointTargets)
+    input("chlorophyll").onchange = () =>
+      edit({ ...a, chlorophyll: input("chlorophyll").checked });
   sample.onchange = () =>
     edit({
       ...a,
@@ -1131,12 +1262,13 @@ function inspect() {
       .insertAdjacentHTML(
         "afterend",
         '<div class="prescription">' +
-          optics[a.optic!].description +
+          description(a) +
           "</div>" +
           controls +
           '<button class="link" id="aimLens">Align to beam</button>',
       );
     if (a.optic === "Slide") xyzControls(a);
+    if (band(a)) filterControls(a);
     if (a.optic === "Pinhole") {
       button("centerPinhole").onclick = () =>
         edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });

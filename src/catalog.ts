@@ -46,6 +46,27 @@ const microscopy = (
   offset = 25.4,
 ) => ({ name, type: "Microscopy", mount, offset, description }) as const;
 export const objective = { focalLengthMm: 10, na: 0.4, sampleDistanceMm: 50 };
+export type Band = [number, number];
+// Ideal filter edges and representative emission lines, in nm.
+const filterSet = (
+  emissionNm: number,
+  excitation: Band,
+  dichroic: Band,
+  emission: Band,
+) => ({
+  emissionNm,
+  Excitation: excitation,
+  Dichroic: dichroic,
+  Emission: emission,
+});
+export const labels = {
+  405: filterSet(450, [395, 415], [415, 435], [435, 465]),
+  488: filterSet(520, [473, 491], [488, 502], [506, 534]),
+  532: filterSet(580, [522, 542], [542, 560], [565, 595]),
+  561: filterSet(610, [551, 571], [571, 590], [595, 625]),
+  640: filterSet(665, [630, 648], [648, 655], [655, 675]),
+};
+export type Label = keyof typeof labels;
 // The 60 mm deck is flush with one corner of the NanoMax base.
 export const xyzStage = {
   id: "MAX311D/M",
@@ -95,7 +116,7 @@ export const optics = {
   Dichroic: microscopy(
     "Dichroic mirror",
     "Plate holder",
-    "MDF-GFP2 · 45° beam splitter",
+    "MDF-GFP2 · 45° dichroic filter",
   ),
   "MY20X-824": microscopy(
     "Microscope objective",
@@ -105,13 +126,18 @@ export const optics = {
   Slide: microscopy(
     "Fluorescent sample",
     xyzStage.id,
-    "520 nm slide · XYZ stage · MAX311D/M",
+    "Fluorescent label · XYZ stage · MAX311D/M",
     0,
   ),
   Emission: microscopy(
     "Emission filter",
     "Filter holder",
     "MDF-GFP2 · 520/28 nm",
+  ),
+  Channel: microscopy(
+    "Channel splitter",
+    "Plate holder",
+    "Shortpass dichroic filter · 600 nm",
   ),
   Pinhole: microscopy("Pinhole", "XY mount", "Adjustable aperture"),
   Photodiode: microscopy(
@@ -163,6 +189,9 @@ export type Assembly = {
   stageYUm?: number;
   stageZUm?: number;
   pointTargets?: boolean;
+  labelNm?: Label;
+  chlorophyll?: boolean;
+  bandNm?: Band;
   scanWidthUm?: number;
   role?:
     | "Source"

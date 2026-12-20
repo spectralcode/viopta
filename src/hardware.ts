@@ -25,6 +25,7 @@ import {
   type Assembly,
 } from "./catalog.ts";
 import { lightFor, output, spectrum } from "./source.ts";
+import { band } from "./channels.ts";
 
 const turn = Math.PI * 2;
 
@@ -936,12 +937,13 @@ export function makeAssembly(a: Assembly, real: boolean) {
           -offset(a),
         );
     } else if (isMicroscopy(a)) {
+      const limits = band(a);
       const glass = new T.MeshPhongMaterial({
         color:
-          a.optic === "Excitation"
-            ? 0x3276ef
-            : a.optic === "Dichroic"
-              ? 0xcb78cb
+          a.optic === "Dichroic"
+            ? 0xcb78cb
+            : limits
+              ? spectrum((limits[0] + limits[1]) / 2).color
               : 0x49d5a5,
         transparent: true,
         opacity: a.optic === "Slide" ? 0.3 : 0.65,
@@ -973,7 +975,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
         face(ring(5, 0, 72), glass, 0, 43, 0, optic);
         face(ring(19, 16, 14), black, 0, 7, 0);
         mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
-      } else if (a.optic === "Dichroic") {
+      } else if (a.optic === "Dichroic" || a.optic === "Channel") {
         const frame = rounded(-21, -16, 42, 32, 2);
         frame.holes.push(rounded(-16.5, -11.5, 33, 23, 1));
         face(plate(frame, 6, edge), black, 0, 3, 0);

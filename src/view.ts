@@ -15,8 +15,8 @@ import {
   type Assembly,
   type Direction,
 } from "./catalog";
-import { fluorescence, trace, traceFree } from "./interference";
-import { drawSlide, microscope } from "./microscope";
+import { trace, traceFree } from "./interference";
+import { detectorScans, drawSlide, microscope } from "./microscope";
 import { createDetector, expose } from "./detector";
 import { scan } from "./oct";
 import { output, spectrum, type Light } from "./source";
@@ -215,17 +215,17 @@ function simulate() {
   paths.hidden = !sources.length;
   detector.show(undefined);
   if (!items.some((a) => a.role === "Beam splitter")) {
-    let result = microscope();
+    let results = [microscope()];
     let best = -1;
     for (const source of sources) {
       const beam = traceFree(source, items);
       showPath(beam, beam.light);
-      const emission = fluorescence(beam, items);
-      const scan = microscope(beam, emission);
-      if (emission && !scan.outside) showPath(emission, emission.light);
-      const score = beam.route.length + (emission?.route.length ?? 0);
+      const { scans, paths } = detectorScans(beam, items);
+      for (const emission of paths) showPath(emission, emission.light);
+      const score =
+        beam.route.length + Math.max(0, ...paths.map((p) => p.route.length));
       if (score > best) {
-        result = scan;
+        results = scans;
         best = score;
       }
       if (source === items[selected] && byId("beamStatus"))
@@ -240,24 +240,46 @@ function simulate() {
           : "Source off";
     }
     if (!byId("microscope").hidden) {
-      byId("microStatus").textContent = result.status;
-      byId("microDetail").textContent = result.detail;
       const sample = items.find((a) => a.optic === "Slide");
-      byId("slideScan").hidden =
-        !sample || !items.some((a) => a.optic === "Photodiode");
-      if (!result.image && sample && !sample.pointTargets)
-        result.span = sample.scanWidthUm ?? 200;
-      byId("microSignal").textContent =
-        "Relative signal at center · " +
-        (result.signal > 0 && result.signal < 0.001
-          ? result.signal.toExponential(2)
-          : result.signal.toFixed(3));
-      byId("scanLabel").textContent = result.span
-        ? "Simulated Arabidopsis root · " + result.span + " µm"
+      const sensors = items.filter((a) => a.optic === "Photodiode");
+      byId("slideScan").hidden = !sample || !sensors.length;
+      const multiple = sensors.length > 1;
+      const images = byId("enlargeScan");
+      while (images.childElementCount > Math.max(1, sensors.length))
+        images.lastChild!.remove();
+      while (images.childElementCount < sensors.length)
+        images.append(document.createElement("canvas"));
+      const signal = (n: number) =>
+        n > 0 && n < 0.001 ? n.toExponential(2) : n.toFixed(3);
+      const span =
+        sample && !sample.pointTargets ? (sample.scanWidthUm ?? 200) : 0;
+      byId("microStatus").textContent = multiple
+        ? "Detectors · left to right"
+        : results[0].status;
+      byId("microSignal").textContent = multiple
+        ? "Relative signal at center"
+        : "Relative signal at center · " + signal(results[0].signal);
+      byId("microDetail").innerHTML = multiple
+        ? sensors
+            .map((a, i) => {
+              const r = results[i] ?? results[0];
+              return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${signal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
+            })
+            .join("")
+        : results[0].detail;
+      byId("scanLabel").textContent = span
+        ? "Simulated Arabidopsis root · " + span + " µm"
         : "Point targets · 16 × 10 µm";
       const gain = byId("scanGain") as HTMLSelectElement;
       const render = () =>
-        drawSlide(byId("slideImage") as HTMLCanvasElement, result, +gain.value);
+        images.querySelectorAll("canvas").forEach((canvas, i) => {
+          const result = results[i] ?? results[0];
+          canvas.setAttribute(
+            "aria-label",
+            `Detector ${i + 1} · ${result.status}`,
+          );
+          drawSlide(canvas, { ...result, span }, +gain.value);
+        });
       gain.onchange = render;
       render();
     }
