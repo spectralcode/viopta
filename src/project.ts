@@ -1,5 +1,10 @@
 import {
   bases,
+  beamHeightLimits,
+  maxDepthMm,
+  scanWidths,
+  settingLimits,
+  validFocalLength,
   fitsTable,
   foldMirror,
   holders,
@@ -13,6 +18,7 @@ import {
   travel,
   type Assembly,
 } from "./catalog.ts";
+import { validBand } from "./channels.ts";
 import { isKnob, knobs } from "./knobs.ts";
 import {
   examples,
@@ -36,12 +42,8 @@ export type Project = {
 const version = 1;
 
 // A demo's workspace is the user's other table. Keep it out of shared files.
-export function serializeProject({
-  beamHeightMm,
-  example,
-  assemblies,
-  measurement,
-}: Project) {
+export function serializeProject(project: Project) {
+  const { beamHeightMm, example, measurement, assemblies } = project;
   const file = {
     format: "viota",
     version,
@@ -58,8 +60,10 @@ const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const keyOf = <T extends object>(obj: T, v: unknown): v is keyof T =>
   typeof v === "string" && Object.hasOwn(obj, v);
-const between = (v: unknown, min: number, max: number): v is number =>
-  typeof v === "number" && v >= min && v <= max;
+const between = (
+  v: unknown,
+  [min, max]: readonly [number, number],
+): v is number => typeof v === "number" && v >= min && v <= max;
 
 function validLight(v: unknown, swept: boolean) {
   if (!record(v) || Object.keys(v).length !== Object.keys(defaults).length)
@@ -70,43 +74,22 @@ function validLight(v: unknown, swept: boolean) {
     if (key === "samplesPerSweep")
       return typeof value === "number" && sweepSamples.includes(value);
     if (!keyOf(limits, key)) return typeof value === "boolean";
-    const [min, max] = limits[key];
-    return between(value, min, max);
+    return between(value, limits[key]);
   });
 }
 
 function validSetting(key: string, value: unknown) {
-  if (isKnob(key)) return between(value, -knobs[key].limit, knobs[key].limit);
-  switch (key) {
-    case "baseRotationRad":
-      return Number.isFinite(value);
-    case "focalLengthMm":
-      return Number.isFinite(value) && value !== 0;
-    case "pinholeUm":
-      return between(value, 1, 100);
-    case "axialUm":
-      return between(value, -1000, 1000);
-    case "analyzerDeg":
-      return between(value, -180, 180);
-    case "specimen":
-      return keyOf(specimens, value);
-    case "labelNm":
-      return typeof value === "number" && Object.hasOwn(labels, value);
-    case "chlorophyll":
-      return typeof value === "boolean";
-    case "scanWidthUm":
-      return value === 50 || value === 100 || value === 200;
-    case "bandNm":
-      return (
-        Array.isArray(value) &&
-        value.length === 2 &&
-        between(value[0], 350, 2000) &&
-        between(value[1], 350, 2000) &&
-        value[0] < value[1]
-      );
-    default:
-      return false;
-  }
+  if (isKnob(key)) return between(value, [-knobs[key].limit, knobs[key].limit]);
+  if (keyOf(settingLimits, key)) return between(value, settingLimits[key]);
+  if (key === "baseRotationRad") return Number.isFinite(value);
+  if (key === "focalLengthMm") return validFocalLength(value);
+  if (key === "specimen") return keyOf(specimens, value);
+  if (key === "labelNm")
+    return typeof value === "number" && Object.hasOwn(labels, value);
+  if (key === "chlorophyll") return typeof value === "boolean";
+  if (key === "scanWidthUm")
+    return typeof value === "number" && scanWidths.includes(value);
+  return key === "bandNm" && validBand(value);
 }
 
 function validAssembly(
@@ -157,7 +140,7 @@ function validAssembly(
   if (station && opticType(optic) !== opticType(station.optic)) return false;
   if (
     role === "Sample"
-      ? !between(depthMm, 0, 2) || !between(reflectivity, 0, 1)
+      ? !between(depthMm, [0, maxDepthMm]) || !between(reflectivity, [0, 1])
       : depthMm !== undefined || reflectivity !== undefined
   )
     return false;
@@ -199,7 +182,7 @@ export function parseProject(text: string): Project {
   )
     throw new Error("This project needs a different optical table.");
   if (
-    !between(beamHeightMm, 1, 300) ||
+    !between(beamHeightMm, beamHeightLimits) ||
     !Array.isArray(assemblies) ||
     (measurement !== undefined &&
       measurement !== "Off" &&
@@ -222,9 +205,7 @@ export function parseProject(text: string): Project {
       ((a.post || a.optic === "Slide") && !travel(a).fits)
     )
       throw new Error(
-        "Check assembly " +
-          (items.length + 1) +
-          " for invalid parts, settings or placement.",
+        `Check assembly ${items.length + 1} for invalid parts, settings or placement.`,
       );
     items.push(a);
   }

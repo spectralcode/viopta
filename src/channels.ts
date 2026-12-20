@@ -11,9 +11,20 @@ import {
   type Label,
   type Optic,
 } from "./catalog.ts";
-import { lightFor } from "./source.ts";
+import { lightFor, wavelengthLimits } from "./source.ts";
 
 export const chlorophyllNm = 680;
+export function validBand(value: unknown): value is Band {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+  const [low, high] = value;
+  return (
+    typeof low === "number" &&
+    typeof high === "number" &&
+    low >= wavelengthLimits[0] &&
+    low < high &&
+    high <= wavelengthLimits[1]
+  );
+}
 const splitBand = (nm: number): Band => {
   const edge = nm < 600 ? 600 : Math.round((nm + chlorophyllNm) / 2);
   return [edge - 5, edge + 5];

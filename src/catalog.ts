@@ -2,6 +2,14 @@ import type { Light } from "./source.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
 export const defaultHeightMm = 105;
+export const beamHeightLimits = [1, 300] as const;
+export const maxDepthMm = 2;
+export const settingLimits = {
+  pinholeUm: [1, 100],
+  axialUm: [-1000, 1000],
+  analyzerDeg: [-180, 180],
+} as const;
+export const scanWidths = [200, 100, 50];
 export const defaultMirror = "PF10-03-P01";
 export const table = { width: 600, depth: 450, pitch: 25 };
 export const cageScrew = { diameterMm: 4, pitchMm: 0.7, lengthMm: 5, hexMm: 2 };
@@ -166,7 +174,7 @@ export const optics = {
   Slide: microscopy(
     "Fluorescent sample",
     xyzStage.id,
-    "Fluorescent label · XYZ stage · MAX311D/M",
+    `Fluorescent label · XYZ stage · ${xyzStage.id}`,
     0,
   ),
   Emission: microscopy(
@@ -266,7 +274,7 @@ export const focalLength = (a: Assembly) =>
   lensFor(a)?.focalLengthMm ?? a.focalLengthMm ?? defaultFocalLengthMm;
 export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
 export const scanWidthUm = (a: Assembly) =>
-  a.specimen === "points" ? 0 : (a.scanWidthUm ?? 200);
+  a.specimen === "points" ? 0 : (a.scanWidthUm ?? scanWidths[0]);
 export const isMicroscopy = (a: Assembly) =>
   opticType(a.optic) === "Microscopy";
 export const fixedStations = (items: Assembly[]) =>
@@ -338,6 +346,7 @@ export const offset = (a: Assembly) =>
   (a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0) +
   (foldMirror(a) ? 5 : 0);
 export const round = (n: number) => Math.round(n * 10) / 10;
+export const validFocalLength = (n: unknown) => Number.isFinite(n) && n !== 0;
 export const clamp = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
 

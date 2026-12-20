@@ -26,16 +26,18 @@ export const sweptSource = {
 };
 export type Light = typeof defaults;
 export const sweepSamples = [512, 1024, 2048, 4096, 8192, 16384];
+export const wavelengthLimits = [350, 2000] as const;
+export const diameterLimits = [0.1, 12] as const;
 export const lightLimits = (swept: boolean) =>
   ({
-    wavelengthNm: swept ? [700, 1800] : [350, 2000],
+    wavelengthNm: swept ? ([700, 1800] as const) : wavelengthLimits,
     powerMw: [0, 1000],
-    diameterMm: [0.1, 12],
+    diameterMm: diameterLimits,
     divergenceMrad: [-100, 100],
     elevationDeg: [-30, 30],
     bandwidthNm: [0, 20],
     polarizationDeg: [-180, 180],
-    sweepNm: swept ? [1, 300] : [0, 0],
+    sweepNm: swept ? ([1, 300] as const) : ([0, 0] as const),
     sweepRateKhz: [0.1, 2000],
     dutyPercent: [1, 100],
   }) as const;
