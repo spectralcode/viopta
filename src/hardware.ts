@@ -5,6 +5,7 @@ import {
   bases,
   cageScrew,
   carriage,
+  detectorHead,
   diodeRadiusMm,
   screenWidthMm,
   lensData,
@@ -864,14 +865,25 @@ export function makeAssembly(a: Assembly, real: boolean) {
         ).rotation.x = Math.PI / 2;
       } else {
         // A matched pair of free-space heads feeds one differential receiver.
+        const {
+          widthMm: w,
+          heightMm: h,
+          depthMm,
+          frontMm,
+          collarRadiusMm,
+        } = detectorHead;
         mesh(
           mount,
-          plate(rounded(-19, -18, 38, 36, 3), 23, edge),
+          plate(rounded(-w / 2, -h / 2, w, h, 3), depthMm, edge),
           anodized,
           0,
-          29,
+          frontMm + depthMm,
         ).rotation.x = Math.PI / 2;
-        mesh(mount, ring(13, port, 6.4, real), black).rotation.x = -Math.PI / 2;
+        mesh(
+          mount,
+          ring(collarRadiusMm, port, frontMm + 0.4, real),
+          black,
+        ).rotation.x = -Math.PI / 2;
         mesh(mount, ring(6, port, 1.4), steel, 0, -0.5).rotation.x =
           -Math.PI / 2;
         mesh(

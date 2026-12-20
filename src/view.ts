@@ -476,8 +476,8 @@ function showScan() {
   showPath(a, light);
   if (b.splitIndex) showPath(b, light, b.splitIndex);
   // Both outputs share all flights up to the second cube.
-  for (const arm of [minus.a, minus.b])
-    if (arm.returnIndex) showPath(arm, light, arm.returnIndex);
+  const secondOutput = [minus.a, minus.b].filter((arm) => arm.returnIndex);
+  for (const arm of secondOutput) showPath(arm, light, arm.returnIndex);
   const depth = items.find((a) => a.role === "Sample")!.depthMm!;
   byId("sampleDepth").textContent = Math.round(depth * 1000) + " µm";
   byId("readout").textContent = "Balanced detector";
@@ -553,13 +553,28 @@ function showScan() {
   label("0", 201);
   label(((count - 1) * binMm).toFixed(2) + " mm", 201, true);
   const warnings = new Set<string>();
-  for (const arm of [a, b, minus.a, minus.b])
-    if (arm.lost)
+  for (const arm of [a, b, ...secondOutput]) {
+    if (!arm.lost) continue;
+    if (
+      !arm.returnIndex &&
+      arm.receiver &&
+      arm.losses.includes(arm.receiver.role!)
+    )
+      warnings.add("Intercepted by " + arm.receiver.role);
+    else if (
+      arm.returnIndex &&
+      arm.lost === arm.total &&
+      arm.losses.length === 1 &&
+      arm.losses[0] === "Missed path"
+    )
+      warnings.add("Output misses both detectors");
+    else
       warnings.add(
         (arm.lost === arm.total ? "Blocked" : "Clipped") +
           " · " +
           arm.losses.join(", "),
       );
+  }
   if (outOfRange)
     warnings.add("Increase samples per sweep or reduce the path difference.");
   byId("losses").innerHTML = !output(light)

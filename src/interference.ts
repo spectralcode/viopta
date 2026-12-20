@@ -1,4 +1,4 @@
-import { Line3, Quaternion, Vector3 as V } from "three";
+import { Box3, Line3, Quaternion, Ray, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
 import { band, chlorophyllNm } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
@@ -6,6 +6,7 @@ import {
   table,
   clamp,
   carriage,
+  detectorHead,
   diodeRadiusMm,
   screenWidthMm,
   lensData,
@@ -266,6 +267,7 @@ function beamPath(start: V, source: Assembly) {
     spots,
     wave,
     transverse,
+    receiver: undefined as Assembly | undefined,
     pinhole: undefined as Aperture | undefined,
     right,
     up,
@@ -352,6 +354,41 @@ function throughObjective(
   return true;
 }
 
+const { widthMm, heightMm, frontMm, depthMm, collarRadiusMm } = detectorHead;
+const headReachMm = Math.hypot(widthMm / 2, frontMm + depthMm);
+const housing = new Box3(
+  new V(-widthMm / 2, frontMm, -heightMm / 2),
+  new V(widthMm / 2, frontMm + depthMm, heightMm / 2),
+);
+
+// In head coordinates, +Y goes into the detector. A side or rear hit
+// stops at the casing, even when the ray is parallel to the active disk.
+function detectorHit(a: Assembly, p: V, d: V) {
+  const q = p.clone().sub(center(a)).applyAxisAngle(axis, -a.rotationRad);
+  const v = d.clone().applyAxisAngle(axis, -a.rotationRad);
+  const t = -q.y / v.y;
+  if (
+    v.y > 1e-9 &&
+    t > 0.001 &&
+    Math.hypot(q.x + t * v.x, q.z + t * v.z) <= collarRadiusMm
+  )
+    return { distance: t, normal: facing(a) };
+
+  const hit = new Ray(q, v).intersectBox(housing, new V());
+  let distance = hit ? q.distanceTo(hit) : Infinity;
+  // First intersection with the cylindrical collar between disk and case.
+  const b = q.x * v.x + q.z * v.z;
+  const k = v.x ** 2 + v.z ** 2;
+  const disc = b * b - k * (q.x ** 2 + q.z ** 2 - collarRadiusMm ** 2);
+  if (k > 0 && disc >= 0) {
+    const side = (-b - Math.sqrt(disc)) / k;
+    const y = q.y + side * v.y;
+    if (side > 0.001 && y >= -1e-8 && y <= frontMm)
+      distance = Math.min(distance, side);
+  }
+  return { distance, normal: undefined };
+}
+
 // Find the nearest additional optic or obstruction on a flight to the next plane.
 function nearest(
   p: V,
@@ -376,6 +413,17 @@ function nearest(
       ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,
       r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
+    if (a.role?.startsWith("Detector")) {
+      if (r > headReachMm) continue;
+      const head = detectorHit(a, p, d);
+      if (head.distance < distance) {
+        distance = head.distance;
+        normal = head.normal;
+        hit = a;
+        kind = normal ? "Detector" : a.role + " housing";
+      }
+      if (h >= a.heightMm - heightMm / 2) continue;
+    }
     if (a.optic && a.optic !== "Source") {
       const lens = !!lensData(a) || a.optic === "Generic";
       const micro = isMicroscopy(a);
@@ -419,7 +467,7 @@ function nearest(
 type Emitter = Assembly & { collectionNa?: number };
 type Flight = {
   beam?: Path;
-  target?: { point: V; normal: V };
+  target?: { point: V; normal: V } | "detector";
   route?: Assembly[];
   source?: Emitter;
 };
@@ -431,9 +479,10 @@ function flight(
   { beam, target, route, source }: Flight,
 ) {
   let previous = source;
+  const plane = target === "detector" ? undefined : target;
   for (let bounce = 0; bounce < 24; bounce++) {
-    const limit = target
-      ? intersection(p, d, target.point, target.normal)
+    const limit = plane
+      ? intersection(p, d, plane.point, plane.normal)
       : Infinity;
     const edge = (x: number, v: number, max: number) =>
       v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
@@ -466,8 +515,15 @@ function flight(
     p.addScaledVector(d, distance);
     beam?.advance(
       p,
-      normal ?? (kind === "clear" && !missed ? target?.normal : undefined),
+      normal ?? (kind === "clear" && !missed ? plane?.normal : undefined),
     );
+    if (kind === "Detector" && hit) {
+      // Integrate the whole field over the disk, even for an off-center beam.
+      if (beam) beam.receiver = hit;
+      else if (p.distanceTo(center(hit)) > diodeRadiusMm)
+        return hit.role + " housing";
+      return target === "detector" ? "" : hit.role!;
+    }
     if (kind === "microscopy" && hit && normal && source) {
       const nm = lightFor(source).wavelengthNm;
       const { point } = opticPlane(hit, d);
@@ -769,7 +825,7 @@ export function trace(
   const oct = port !== "Screen";
   const end = {
     point: screen,
-    normal: facing(detector).multiplyScalar(oct ? 1 : -1),
+    normal: facing(detector).negate(),
   };
   const split = (cube: Assembly, reflect: boolean, name: string) => ({
     point: center(cube),
@@ -819,7 +875,9 @@ export function trace(
       last,
     ];
   }
-  const items = assemblies.filter((a) => !a.role);
+  const items = assemblies.filter(
+    (a) => !a.role || (oct && a.role.startsWith("Detector")),
+  );
   const n = glassIndex(light.wavelengthNm);
   function arm(id: "A" | "B") {
     const surfaces = route(id);
@@ -848,18 +906,18 @@ export function trace(
           d.reflect(s.normal);
         }
       }
+      // The output direction belongs to the cube. Either head can receive it.
+      if (oct) return flight(p, d, items, n, { beam, target: "detector" });
       const fail = flight(p, d, items, n, { beam, target: end });
       if (fail) return fail;
       if (
         d.dot(end.normal) >= 0 ||
         (!beam &&
-          (oct
-            ? p.distanceTo(screen) > diodeRadiusMm
-            : Math.max(
-                Math.abs(p.clone().sub(screen).dot(horizontal)),
-                Math.abs(p.z - screen.z),
-              ) >
-              screenWidthMm / 2))
+          Math.max(
+            Math.abs(p.clone().sub(screen).dot(horizontal)),
+            Math.abs(p.z - screen.z),
+          ) >
+            screenWidthMm / 2)
       )
         return port;
       return "";
@@ -888,12 +946,13 @@ export function trace(
       delta.addScaledVector(exit, -axial);
       const r2 = delta.lengthSq();
       const path = beam.opticalLength + axial + (curvature * r2) / 2;
-      const { re, im } = stop
-        ? { re: 0, im: 0 }
-        : beam.transverse.at(
-            delta.dot(beam.right) / radius,
-            delta.dot(beam.up) / radius,
-          );
+      const { re, im } =
+        stop && !beam.receiver
+          ? { re: 0, im: 0 }
+          : beam.transverse.at(
+              delta.dot(beam.right) / radius,
+              delta.dot(beam.up) / radius,
+            );
       const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
       const dz = exit.z + curvature * delta.z;
       return { re: re / radius, im: im / radius, path, dx, dz };
@@ -920,7 +979,7 @@ export function trace(
     analyzer === undefined
       ? 1
       : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
-  return { a, b, light, screen, horizontal, transmission };
+  return { a, b, light, detector, screen, horizontal, transmission };
 }
 
 export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };

@@ -4,16 +4,36 @@ import { trace } from "./interference.ts";
 import { output, visibility } from "./source.ts";
 
 let fft: FFT;
+type Output = ReturnType<typeof trace>;
+type Arm = Output["a"];
 
-// Integrate the two fields over the active disk. Hold transverse modes and
+// Integrate the incident fields over the active disk. Hold transverse modes and
 // dispersion fixed at the center wavelength during the sweep.
 function diode(
-  { a, b, horizontal, screen, light }: ReturnType<typeof trace>,
-  sign: number,
+  { detector, horizontal, screen, light }: Output,
+  outputs: Output[],
 ) {
+  // Both outputs trace the same incoming arms. Count each interception once,
+  // including the single unsplit beam before the first cube.
+  const a = outputs.find(({ a }) => a.receiver === detector)?.a;
+  const b = outputs.find(({ b }) => b.splitIndex && b.receiver === detector)?.b;
+  // The interference sign follows the output of the recombiner, even if
+  // the user swaps the two heads. A direct hit contributes only DC power.
+  const pair = outputs.find((port) => port.a === a && port.b === b);
+  const mixed = pair && pair.a.returnIndex && pair.b.returnIndex;
+  const sign = !mixed ? 0 : pair === outputs[0] ? 1 : -1;
+  const dark = { re: 0, im: 0, path: 0 };
+  // Project the disk area perpendicular to the incoming ray.
+  const weight = (arm?: Arm) =>
+    arm
+      ? arm.weight *
+        Math.abs(arm.exit.x * horizontal.y - arm.exit.y * horizontal.x)
+      : 0;
+  const wa = weight(a),
+    wb = weight(b);
   const pitch = diodeRadiusMm / 24;
   const p = screen.clone();
-  const difference = a.opticalLength - b.opticalLength;
+  const difference = mixed ? pair.a.opticalLength - pair.b.opticalLength : 0;
   const delay = Math.abs(difference) < 1e-10 ? 0 : difference;
   const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
   let dc = 0,
@@ -26,10 +46,10 @@ function diode(
       if (Math.hypot(x, z) > diodeRadiusMm) continue;
       p.copy(screen).addScaledVector(horizontal, x);
       p.z += z;
-      const u = a.field(p),
-        v = b.field(p);
-      dc +=
-        a.weight * (u.re ** 2 + u.im ** 2) + b.weight * (v.re ** 2 + v.im ** 2);
+      const u = a?.field(p) ?? dark,
+        v = b?.field(p) ?? dark;
+      dc += wa * (u.re ** 2 + u.im ** 2) + wb * (v.re ** 2 + v.im ** 2);
+      if (!a || !b || !sign) continue;
       const phase = k * (u.path - v.path - delay) - a.gouy + b.gouy;
       const c = u.re * v.re + u.im * v.im,
         s = u.im * v.re - u.re * v.im;
@@ -37,12 +57,7 @@ function diode(
       im += s * Math.cos(phase) + c * Math.sin(phase);
     }
   const scale = (output(light) * 2 * pitch ** 2) / Math.PI;
-  const gain =
-    sign *
-    2 *
-    scale *
-    Math.sqrt(a.weight * b.weight) *
-    visibility(light, delay);
+  const gain = sign * 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
   return {
     background: dc * scale,
     delay,
@@ -65,8 +80,9 @@ export function scan(items: Assembly[]) {
   } = plus.light;
   const size = 4 * samples;
   if (fft?.size !== size) fft = new FFT(size);
-  const positive = diode(plus, 1),
-    negative = diode(minus, -1);
+  const outputs = [plus, minus];
+  const [positive, negative] = outputs.map((head) => diode(head, outputs));
+  const pathDifferenceMm = positive.delay || negative.delay;
   const tauNm = 2 * Math.PI * 1e6;
   const k = (nm: number) => tauNm / nm;
   const longest = wavelengthNm + sweepNm / 2,
@@ -75,18 +91,15 @@ export function scan(items: Assembly[]) {
     span = k(shortest) - start;
   const step = span / (samples - 1);
   const sweepUs = ((1000 / sweepRateKhz) * dutyPercent) / 100;
-  const cycles = (Math.abs(positive.delay) * span) / (2 * Math.PI);
+  const cycles = (Math.abs(pathDifferenceMm) * span) / (2 * Math.PI);
   const beatMhz = cycles / sweepUs;
   // A reflector at depth z contributes cos(2 k z). Reject aliased peaks.
   const binMm = Math.PI / (size * step);
   const maxStep = linearK
     ? step
     : k(shortest) - k(shortest + sweepNm / (samples - 1));
-  const outOfRange = [plus, minus].some(
-    ({ a, b }) =>
-      !a.centerLoss &&
-      !b.centerLoss &&
-      Math.abs(a.opticalLength - b.opticalLength) * maxStep >= Math.PI,
+  const outOfRange = [positive, negative].some(
+    ({ delay }) => Math.abs(delay) * maxStep >= Math.PI,
   );
   const signal = new Float64Array(samples),
     windowed = new Float64Array(size);
@@ -140,7 +153,7 @@ export function scan(items: Assembly[]) {
     sweepUs,
     cycles,
     beatMhz,
-    pathDifferenceMm: positive.delay,
+    pathDifferenceMm,
     peakMm:
       outOfRange || profile[peak] <= 1e-4 * output(plus.light)
         ? null

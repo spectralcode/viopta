@@ -47,6 +47,86 @@ test("two right-angle folds bring both arms to each balanced detector head", () 
   near(plus.b.exit.dot(minus.b.exit), 0);
 });
 
+test("a detector before the first splitter absorbs the input only once", () => {
+  const rig = oct();
+  Object.assign(rig[6], { xMm: 187.5, yMm: 237.5, rotationRad: -Math.PI / 2 });
+  const { plus, minus, plusMw, minusMw, peakMm } = scan(rig);
+  for (const arm of [plus.a, plus.b, minus.a, minus.b]) {
+    assert.equal(arm.path.length, 2);
+    near(arm.spot.x, 187.5);
+    assert.equal(arm.splitIndex, 0);
+  }
+  near(plusMw, rig[1].light.powerMw, 0.001);
+  near(minusMw, 0);
+  assert.equal(peakMm, null);
+});
+
+test("the side and back of a detector block the sample arm without collecting light", () => {
+  const rig = oct();
+  const head = rig[7];
+  head.yMm = 312.5;
+  for (const [rotationRad, y] of [
+    [Math.PI, 283.5],
+    [Math.PI / 2, 299.5],
+  ]) {
+    head.rotationRad = rotationRad;
+    const { plus, minus, plusMw, minusMw, peakMm } = scan(rig);
+    for (const arm of [plus.a, minus.a]) {
+      near(arm.spot.y, y);
+      assert.equal(arm.centerLoss, "Detector − housing");
+      assert.equal(arm.returnIndex, 0);
+    }
+    near(plusMw, 1.25, 0.001);
+    near(minusMw, 0);
+    assert.equal(peakMm, null);
+  }
+  head.rotationRad = 0;
+  const front = scan(rig);
+  near(front.plus.a.spot.y, head.yMm);
+  near(front.minusMw, 2.5, 0.001);
+  assert.equal(front.peakMm, null);
+  head.xMm += 2;
+  const partial = scan(rig);
+  assert.ok(partial.minusMw > 0 && partial.minusMw < front.minusMw);
+  head.xMm += 50;
+  const clear = scan(rig);
+  near(clear.peakMm, 0.2, 0.001);
+  near(clear.minusMw, 0);
+  near(clear.minus.a.spot.y, 0);
+});
+
+test("a detector body in the beam blocks it even when its disk is off the path", () => {
+  const rig = oct();
+  Object.assign(rig[6], { xMm: 282.5, yMm: 312.5 });
+  const { plus, plusMw, peakMm } = scan(rig);
+  near(plus.a.spot.y, 293.5);
+  assert.equal(plus.a.centerLoss, "Detector + housing");
+  near(plusMw, 0);
+  assert.equal(peakMm, null);
+});
+
+test("the reference arm stops at a moved head and swapped outputs reverse the difference", () => {
+  const rig = oct();
+  const initial = scan(rig);
+  const moved = {
+    ...rig[6],
+    xMm: 337.5,
+    yMm: 237.5,
+    rotationRad: -Math.PI / 2,
+  };
+  const blocked = scan(replaceAssembly(rig, 6, moved));
+  near(blocked.plus.b.spot.x, moved.xMm);
+  near(blocked.plusMw, 2.5, 0.001);
+  near(blocked.minusMw, 0.025, 0.001);
+  assert.equal(blocked.peakMm, null);
+  [rig[6].role, rig[7].role] = [rig[7].role, rig[6].role];
+  const swapped = scan(rig);
+  near(swapped.plusMw, initial.minusMw);
+  near(swapped.minusMw, initial.plusMw);
+  near(swapped.signal[0], -initial.signal[0]);
+  near(swapped.peakMm, initial.peakMm);
+});
+
 test("one PT1 drives both mirror posts and changes the reference length twice as fast", () => {
   const rig = oct();
   const models = rig.slice(3, 5).map((a) => makeAssembly(a, false));

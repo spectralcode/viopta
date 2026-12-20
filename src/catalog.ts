@@ -270,6 +270,14 @@ export const foldMirror = (a: Assembly) =>
 export const adapter = { width: 75, depth: 140, height: 10, spacing: 100 };
 export const mirrorOffsetMm = 15.04;
 export const diodeRadiusMm = 2;
+// The active disk is at the origin. The housing extends behind it.
+export const detectorHead = {
+  widthMm: 38,
+  heightMm: 36,
+  depthMm: 23,
+  frontMm: 6,
+  collarRadiusMm: 13,
+};
 export const screenWidthMm = 25.4;
 export function title(a: Assembly) {
   if (a.optic === "Source")
