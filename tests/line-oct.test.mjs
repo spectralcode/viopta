@@ -9,6 +9,7 @@ import {
 import { traceBranches, traceFree } from "../src/interference.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { lineImage, cameraPower } from "../src/line-oct.ts";
+import { leafSection } from "../src/leaf.ts";
 import { makeAssembly, dispose } from "../src/hardware.ts";
 import { sensor } from "../src/spectral.ts";
 import { standardAssembly } from "../src/catalog.ts";
@@ -46,6 +47,7 @@ test("a centered beam splits at the knife edge and retraces from a hollow roof",
 test("a guided line-field build fits the table and both arms reach the same 2D sensor", () => {
   const measurement = "Line-field OCT";
   let assemblies = [];
+  assert.equal(lineOct().length, 18);
   for (const _ of lineOct()) {
     const next = nextPart(measurement, assemblies, 105);
     const { root } = makeAssembly(next, false);
@@ -68,10 +70,9 @@ test("a guided line-field build fits the table and both arms reach the same 2D s
   assert.equal(hits.length, 2);
   for (const b of hits) {
     assert.equal(b.receiver, optic(assemblies, "Camera"));
-    assert.deepEqual(
-      b.route.slice(0, 4).map((a) => a.optic),
-      ["Knife", "Roof", "Roof", "Knife"],
-    );
+    assert.equal(b.route[0].optic, "Cylinder");
+    assert.equal(b.route[1].role, "Beam splitter");
+    assert(!b.route.some((a) => a.optic === "Knife" || a.optic === "Roof"));
     assert.equal(b.clipped, 0);
     assert.ok(b.vertical.radius > 50 * b.wave.radius);
     near(b.spot.x, b.receiver.xMm);
@@ -81,6 +82,47 @@ test("a guided line-field build fits the table and both arms reach the same 2D s
   assert.equal(depth.length, raw.length / 2);
   assert.ok(raw.some((v) => v > 0) && depth.some((v) => v > 0));
   assert.ok(lowNm < 830 && highNm > 870 && rangeMm > 1);
+});
+
+test("the return relay and camera set the field of view independently of beam diameter", () => {
+  const items = lineOct();
+  const initial = capture(items);
+  const magnification = (50 / 75) * (Math.hypot(25, 50) / 50);
+  near(initial.spanMm, (sensor.rows * 0.01) / magnification);
+  const source = optic(items, "Source");
+  for (const diameter of [0.1, 2, 8]) {
+    source.light.diameterMm = diameter;
+    const scan = capture(items);
+    near(scan.spanMm, initial.spanMm);
+    assert.notEqual(scan.illuminationMm, initial.illuminationMm);
+    if (diameter === 2)
+      near(scan.illuminationMm, initial.illuminationMm / 2, 0.001);
+  }
+  source.light.diameterMm = 4;
+  optic(items, "Camera").pixelUm = 6.5;
+  near(capture(items).spanMm, initial.spanMm * 0.65);
+  items.find((a) => a.focalLengthMm === 50).focalLengthMm = 60;
+  assert.ok(capture(items).spanMm < initial.spanMm * 0.65);
+});
+
+test("the same leaf section has a thicker vascular midrib and weaker deep interfaces", () => {
+  const blade = leafSection(0, 0);
+  const rib = leafSection(0, 0.21);
+  near(blade[0][0], 0);
+  near(blade.at(-1)[0], 0.25);
+  assert.ok(rib.at(-1)[0] - rib[0][0] > 0.4);
+  for (const echoes of [blade, rib]) {
+    near(
+      echoes.reduce((sum, [, a]) => sum + a * a, 0),
+      1,
+    );
+    assert.ok(Math.abs(echoes.at(-1)[1]) < echoes[0][1]);
+    assert.ok(
+      echoes.every(([z]) => z >= echoes[0][0] && z <= echoes.at(-1)[0]),
+    );
+  }
+  assert.notDeepEqual(leafSection(0.04, 0), blade);
+  assert.deepEqual(leafSection(0, 0), blade);
 });
 
 test("the camera samples a stationary broadband source and a mirror moves the recovered depth one for one", () => {
@@ -106,10 +148,13 @@ test("the galvo scans twice its mechanical angle and the return is descanned", (
   optic(items, "Galvo").scanDeg = 0.5;
   const moved = capture(items);
   near(Math.abs(moved.scanMm), 75 * Math.tan(Math.PI / 180));
+  near(moved.spanMm, start.spanMm);
   assert.notDeepEqual(moved.depth, start.depth);
   assert.equal(moved.status, "");
   const diffuser = alignmentDiffuser(items);
   const diffuse = capture([...items, diffuser]);
+  near(diffuse.spanMm, start.spanMm);
+  assert.ok(diffuse.beams.some((b) => b.receiver && b.route[0] === diffuser));
   assert.ok(diffuse.peak < moved.peak && diffuse.power < moved.power);
 });
 

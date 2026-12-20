@@ -102,7 +102,9 @@ test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter
   const initial = scan(items);
   near(initial.peakMm, 0.12, 0.001);
   const at = (result, z) => result.profile[Math.round(z / result.binMm)];
-  for (const z of [0.146, 0.225, 0.37]) assert.ok(at(initial, z) > 0.002);
+  const surface = at(initial, 0.12);
+  for (const z of [0.146, 0.225, 0.37])
+    assert.ok(at(initial, z) > 0.1 * surface && at(initial, z) < surface);
   const stage = items.findIndex((a) => a.role === "Reference 1");
   const moved = scan(
     replaceAssembly(items, stage, {
@@ -111,7 +113,7 @@ test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter
     }),
   );
   near(moved.peakMm, 0.07, 0.001);
-  assert.ok(at(moved, 0.32) > 0.002);
+  near(at(moved, 0.32) / at(initial, 0.37), 1, 0.1);
   const nd = items.find((a) => a.optic === "ND");
   nd.opticalDensity = 3.4;
   const dim = scan(items);

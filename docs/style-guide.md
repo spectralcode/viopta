@@ -34,7 +34,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
 | Line-field OCT | `Line-field OCT` | Spectral-domain OCT with simultaneous acquisition along a line on a 2D sensor. |
-| B-scan | `depth` | Section of optical depth versus lateral position along the illuminated line. |
+| B-scan | `depth` | Section of optical depth versus lateral position along the line. |
+| Field of view (FOV) | `spanMm` | Sample width imaged by the camera rows through the return optics. |
+| Illumination | `illuminationMm` | Full 1/e² width of the line at the sample. |
 | Galvo angle | `scanDeg` | Mechanical scanner angle in degrees relative to the mount. The reflected beam turns twice as far. |
 | Groove density | `grooves` | Grating lines per millimeter. |
 | Pixel pitch | `pixelUm` | Distance between neighboring camera pixel centers in µm. |

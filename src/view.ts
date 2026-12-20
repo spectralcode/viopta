@@ -588,11 +588,11 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
     const context = canvas.getContext("2d")!;
     const frame = context.createImageData(canvas.width, canvas.height);
     const max =
-      image.raw.reduce((a, b) => Math.max(a, b), 1e-10) * (log ? 0.12 : 1);
+      image.raw.reduce((a, b) => Math.max(a, b), 1e-10) * (log ? 0.1 : 1);
     for (let i = 0; i < data.length; i++) {
       const ratio = data[i] / max;
       const level = log
-        ? Math.max(0, 1 + Math.log10(ratio) / 2)
+        ? Math.max(0, 1 + Math.log10(ratio) / 2.5)
         : Math.sqrt(ratio);
       const j = i * 4;
       frame.data[j] = 6 + 249 * level;
@@ -611,9 +611,12 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
   byId("depthSpan").textContent = image.rangeMm
     ? "0–" + image.rangeMm.toFixed(2) + " mm ↓"
     : "";
+  byId("lineFov").textContent = image.spanMm
+    ? `FOV ${image.spanMm.toFixed(2)} mm ↔`
+    : "";
   const position = Math.abs(image.scanMm) < 0.005 ? 0 : image.scanMm;
   byId("lineStats").textContent = image.spanMm
-    ? `Line ${image.spanMm.toFixed(2)} mm · Scan ${position.toFixed(2)} mm` +
+    ? `Illumination ${image.illuminationMm.toFixed(2)} mm · Scan ${position.toFixed(2)} mm` +
       (image.peak > 1e-10
         ? ` · Peak ${Math.round(image.peakMm * 1000)} µm`
         : "")

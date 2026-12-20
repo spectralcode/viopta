@@ -107,16 +107,29 @@ export function envelope(light: Light) {
     y = 0,
     u = light.divergenceMrad / 1000;
   let v = (light.wavelengthNm * 1e-6) / (Math.PI * x);
+  // A parallel ray one unit above the sample axis measures the signed
+  // transverse magnification of the return optics independently of beam size.
+  let height = 0,
+    slope = 0;
   function travel(distance: number) {
     x += distance * u;
     y += distance * v;
+    height += distance * slope;
   }
   function refract(power: number) {
     u -= power * x;
     v -= power * y;
+    slope -= power * height;
   }
   return {
     travel,
+    startImage() {
+      height = 1;
+      slope = 0;
+    },
+    get magnification() {
+      return height;
+    },
     scatter(slope: number) {
       // Approximate a diffuser by adding angular variance to the beam.
       const scale = Math.hypot(u, v, slope) / Math.max(1e-12, Math.hypot(u, v));

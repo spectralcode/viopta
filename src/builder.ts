@@ -342,8 +342,6 @@ export function lineOct(heightMm = defaultHeightMm): Assembly[] {
     gratingAngle(broadband.wavelengthNm, spectralDefaults.grooves) - q;
   return [
     at("Broadband source", 62.5, 237.5),
-    at("Knife", 137.5, 237.5, Math.PI),
-    at("Roof", 137.5, 337.5),
     { ...at("Cylinder", 212.5, 237.5, q), focalLengthMm: 175 },
     at("Beam splitter", 287.5, 237.5),
     at("Window", 337.5, 237.5, q, q),
@@ -381,15 +379,18 @@ export function lineOct(heightMm = defaultHeightMm): Assembly[] {
 }
 
 export function alignmentDiffuser(items: Assembly[]) {
-  const knife = items.find((a) => a.optic === "Knife"),
-    roof = items.find((a) => a.optic === "Roof");
-  if (!knife || !roof || items.some((a) => a.optic === "Diffuser")) return;
+  const source = items.find(
+    (a) => a.optic === "Source" && a.light?.bandwidthNm && !a.light.sweepNm,
+  );
+  if (!source || items.some((a) => a.optic === "Diffuser")) return;
+  const first = traceFree(source, items, "", undefined, true).route[0];
+  if (first?.optic !== "Cylinder") return;
   return {
-    ...standardAssembly("BA1/M", "Diffuser", knife.heightMm),
+    ...standardAssembly("BA1/M", "Diffuser", source.heightMm),
     scatterDeg: 0.1,
-    xMm: (knife.xMm + roof.xMm) / 2,
-    yMm: (knife.yMm + roof.yMm) / 2,
-    rotationRad: roof.rotationRad,
+    xMm: (source.xMm + first.xMm) / 2,
+    yMm: (source.yMm + first.yMm) / 2,
+    rotationRad: first.rotationRad,
   };
 }
 

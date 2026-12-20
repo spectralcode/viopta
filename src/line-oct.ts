@@ -1,45 +1,24 @@
 import FFT from "fft.js";
 import { focalLength, isLens, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
+import { leafSection } from "./leaf.ts";
 import { sensor, spectralDefaults } from "./spectral.ts";
 import { output } from "./source.ts";
 
 const { columns: n, rows } = sensor;
 const fft = new FFT(n);
 const tau = 2 * Math.PI;
+// Quantize phase to within 0.1 mrad for the live galvo sweep. Each frame
+// sums over a million complex phasors at nonuniform wavenumbers.
+const period = 32768;
+const cosine = Float64Array.from({ length: period }, (_, i) =>
+  Math.cos((tau * i) / period),
+);
 const gaussian = (x: number) => Math.exp(-2 * x * x);
 const energy = (b?: Beam) =>
   b ? output(b.light) * b.weight * b.transverse.power : 0;
 export const cameraPower = (camera: Assembly, beams: Beam[]) =>
   beams.reduce((p, b) => p + (b.receiver === camera ? energy(b) : 0), 0);
-
-// A repeatable synthetic leaf section. The galvo moves perpendicular to the line.
-// Depths are one-way optical distances in air, in mm.
-function section(x: number, y: number) {
-  const vein = gaussian((y - 0.18 * Math.sin(x * 3)) / 0.21);
-  const surface =
-    0.018 * Math.sin(6 * y + 2 * x) +
-    0.01 * Math.sin(y * 12 - x) -
-    0.055 * vein;
-  const thickness = 0.226 + 0.08 * vein + 0.018 * Math.cos(y * 9 + x);
-  const layers = [
-    [surface, 0.65],
-    [surface + 0.026, 0.28],
-    [surface + thickness, 0.39],
-  ];
-  for (let i = 1; i <= 12; i++) {
-    const phase = i * 31 + y * (17 + 3 * i) + x * (8 + i);
-    const z =
-      surface +
-      thickness *
-        (0.08 +
-          0.064 * i +
-          0.07 * Math.sin(phase) +
-          0.05 * Math.cos(1.63 * phase));
-    layers.push([z, 0.09 + 0.085 * Math.sin(phase * 2.7)]);
-  }
-  return layers;
-}
 
 export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   const raw = new Float32Array(rows * n),
@@ -50,6 +29,7 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     rangeMm: 0,
     scanMm: 0,
     spanMm: 0,
+    illuminationMm: 0,
     lowNm: 0,
     highNm: 0,
     peakMm: 0,
@@ -121,12 +101,17 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   if (image.lowNm <= 0 || image.highNm <= image.lowNm)
     return warn("Check grating and camera alignment.");
   const k = Float64Array.from({ length: n }, (_, i) => (tau * 1e6) / lambda(i));
+  const phase = k.map((w) => (w * period) / tau);
   const dk = (k[0] - k[n - 1]) / (n - 1);
   const bin = Math.PI / (n * dk);
   image.rangeMm = (n / 2) * bin;
   image.scanMm = sample?.scanMm ?? 0;
-  const scale = sample ? sample.lineRadius / sample.vertical.radius : 1;
-  image.spanMm = rows * pitch * scale;
+  const magnification = sample?.vertical.magnification ?? 0;
+  if (sample && Math.abs(magnification) < 1e-8)
+    return warn("The camera cannot resolve the line. Check the relay lenses.");
+  const scale = sample ? 1 / magnification : 0;
+  image.spanMm = rows * pitch * Math.abs(scale);
+  image.illuminationMm = sample ? 2 * sample.lineRadius : 0;
   const envelope = k.map((v) =>
     gaussian(
       (Math.sqrt(2 * Math.LN2) * ((tau * 1e6) / v - light.wavelengthNm)) /
@@ -154,27 +139,44 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
         )
       : 0;
   const ac = new Float64Array(n),
+    quadrature = new Float64Array(n),
     line = new Float64Array(n),
     spectrum = new Float64Array(2 * n);
+  function addEcho(delay: number, strength: number) {
+    const rounding = delay < 0 ? -0.5 : 0.5;
+    for (let i = 0; i < n; i++) {
+      const angle = (phase[i] * delay + rounding) & (period - 1);
+      ac[i] += strength * cosine[angle];
+      quadrature[i] += strength * cosine[(angle - period / 4) & (period - 1)];
+    }
+  }
   for (let row = 0; row < rows; row++) {
     const y = yAt(row);
     const s = sample ? energy(sample) * vertical(sample, y) : 0;
     const r = ref ? energy(ref) * vertical(ref, y) : 0;
-    const base = s + r;
     const contrast = 2 * Math.sqrt(s * r) * overlap;
     ac.fill(0);
-    if (contrast > 0) {
-      const layers = sample?.leaf ? section(image.scanMm, y * scale) : [[0, 1]];
+    quadrature.fill(0);
+    let incoherent = 0;
+    if (s > 0) {
+      const layers = sample?.leaf
+        ? leafSection(
+            image.scanMm,
+            sample.lineCenterMm + (y + camera.heightMm - sample.spot.z) * scale,
+          )
+        : [[0, 1]];
       for (const [z, amplitude] of layers) {
         const delay = opd + 2 * z;
-        const strength =
-          contrast * amplitude * gaussian((sigma * dk * delay) / 2);
-        for (let i = 0; i < n; i++) ac[i] += strength * Math.cos(k[i] * delay);
+        const strength = amplitude * gaussian((sigma * dk * delay) / 2);
+        // Unresolved fringes lose contrast but still contribute mean power.
+        incoherent += amplitude ** 2 - strength ** 2;
+        addEcho(delay, strength);
       }
     }
     for (let i = 0; i < n; i++) {
-      raw[row * n + i] = envelope[i] * Math.max(0, base + ac[i]);
-      ac[i] = envelope[i] * Math.max(-base, ac[i]);
+      const base = r + s * (ac[i] ** 2 + quadrature[i] ** 2 + incoherent);
+      ac[i] *= envelope[i] * contrast;
+      raw[row * n + i] = envelope[i] * base + ac[i];
     }
     if (!contrast) continue;
     for (let i = 0; i < n; i++) {

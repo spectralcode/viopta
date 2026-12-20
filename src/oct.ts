@@ -1,4 +1,5 @@
 import FFT from "fft.js";
+import { leafSection } from "./leaf.ts";
 import {
   balancedReceiver,
   receiverFor,
@@ -15,31 +16,15 @@ import { output, visibility, type Light } from "./source.ts";
 
 let fft: FFT;
 
-// Synthetic axial section. Optical depths in air already include tissue index.
-// The two surfaces, palisade boundary and distributed mesophyll scatterers
-// return into the same collected mode, with repeatable speckle during a sweep.
-const leafDepthMm = 0.25;
-const scatterers = [
-  [0, 0.42],
-  [0.026, 0.09],
-  [0.105, 0.08],
-  [leafDepthMm, 0.12],
-  ...Array.from({ length: 28 }, (_, i) => {
-    const z = 0.03 + 0.216 * ((i * 0.61803398875 + 0.3) % 1);
-    return [z, (z < 0.105 ? 0.006 : 0.021) * Math.exp(-3 * z)];
-  }),
-];
-const totalReturn = scatterers.reduce((sum, [, power]) => sum + power, 0);
-const echoes = scatterers.map(([depth, power]) => ({
-  delay: 2 * depth,
-  amplitude: Math.sqrt(power / totalReturn),
-}));
+// The stationary spot samples the blade beside the midrib.
+const echoes = leafSection(0, 0);
+const leafDepthMm = Math.max(...echoes.map(([z]) => z));
 function leafField(k: number) {
   let re = 0,
     im = 0;
-  for (const echo of echoes) {
-    re += echo.amplitude * Math.cos(k * echo.delay);
-    im += echo.amplitude * Math.sin(k * echo.delay);
+  for (const [depth, amplitude] of echoes) {
+    re += amplitude * Math.cos(2 * k * depth);
+    im += amplitude * Math.sin(2 * k * depth);
   }
   return { re, im };
 }

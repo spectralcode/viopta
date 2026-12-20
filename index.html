@@ -277,7 +277,12 @@
               aria-label="Camera image, wavelength across and line position down"
             ></canvas>
             <div class="detector-actions">
-              <b>B-scan</b><span id="depthSpan"></span>
+              <b>B-scan</b
+              ><span
+                id="lineFov"
+                title="Camera height divided by the magnification from sample to sensor"
+              ></span
+              ><span id="depthSpan"></span>
             </div>
             <button
               id="lineZoom"
@@ -291,14 +296,18 @@
                 aria-label="OCT section, position across and optical depth down"
               ></canvas>
             </button>
-            <div class="detector-actions" id="lineStats"></div>
+            <div
+              class="detector-actions"
+              id="lineStats"
+              title="Illumination is the beam’s 1/e² width at the sample. Scan is the position across the leaf."
+            ></div>
             <div class="trapButtons">
               <button data-optic="Galvo">Galvo</button>
               <button data-optic="Grating">Grating</button>
               <button data-optic="Camera">Camera</button>
               <button
                 id="insertDiffuser"
-                title="Insert a weak diffuser between the knife edge and the roof mirror"
+                title="Insert a weak diffuser between the source and cylindrical lens"
               >
                 + Diffuser
               </button>

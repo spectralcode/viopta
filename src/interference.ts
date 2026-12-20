@@ -178,6 +178,7 @@ export function beamPath(start: V, source: Assembly) {
     dispersion: undefined as ReturnType<typeof diffract>,
     gratingIndex: 0,
     scanMm: 0,
+    lineCenterMm: 0,
     lineRadius: 0,
     slitWidth: 0,
     transverse,
@@ -661,7 +662,9 @@ function flight(
         } else {
           beam.leaf = !!hit.leaf;
           beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
+          beam.lineCenterMm = p.z - point.z;
           beam.lineRadius = beam.vertical.radius;
+          beam.vertical.startImage();
         }
         beam.weight *= cube ? 0.5 : hit.reflectivity!;
       }
