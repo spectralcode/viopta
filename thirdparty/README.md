@@ -25,4 +25,11 @@ The refractive index at each source wavelength is calculated from the Sellmeier 
 - [BelMetric M6 ISO 7089 flat washer drawing](https://belmetric.com/content/A-PDF_Drawings/WFHV-ISO7089-6-SS.pdf) supplies the nominal washer dimensions. The generic M6 × 20 mm screws are a planning choice.
 - The [Thorlabs PT1 drawing, 2824-E0W, revision K](https://media.thorlabs.com/globalassets/items/p/pt/pt1/pt1/2824-e0w.pdf) gives the nominal envelope, hole pattern and 25.4 mm travel. The [150-811ST micrometer specifications](https://www.thorlabs.com/catalogpages/obsolete/2016/150-801ST.PDF#page=1) give 0.025 in per turn and 0.001 in per division. viota treats the illustrated length as mid-travel. The rails, fasteners, scale and transverse BA1/M mounting arrangement are approximate.
 
+## Confocal microscope references
+
+- The [Thorlabs MDF-GFP2 table](https://www.thorlabs.com/catalogpages/Obsolete/2019/TLV-QFXL-GFP2.pdf#page=3) supplies nominal filter bands. The [MY20X-824 objective table](https://www.thorlabs.com/catalogpages/Obsolete/2024/MY5X-802.pdf#page=17) supplies the numerical aperture, magnification and working distance. The pinhole readout uses the [Airy disk diameter](https://www.microscopyu.com/tutorials/imageformation-airyna).
+- The [Thorlabs sample stage](https://www.thorlabs.com/catalogpages/Obsolete/2020/OTKB-FLS.pdf#page=4) pairs a MAX311D/M with a slide holder. The [NanoMax specifications](https://www.thorlabs.com/catalogpages/Obsolete/2018/MAX341.pdf#page=4) give 4 mm travel and a 62.5 mm deck height. The [MAX311D drawing](https://www.meetoptics.com/docs/webp/thorlabs/e3465e682d455d5d61d124f4e2c143fa_b9074b83_840_649_.webp), [metric NanoMax drawing](https://www.meetoptics.com/docs/webp/thorlabs/074066d521967cd02a0ebd82eeeb7639_a076ff9e_1920_1483_.webp) and [stage photo](https://azimp.ru/upload/iblock/266/8ittdh82kp9iiw40fit9ejzwyd7psjck.jpg) guided the original geometry. The upright slide adapter is a viota design.
+
+These are external references. No manufacturer drawing, photograph, CAD file or measured fluorescence data ships with viota.
+
 Document the source, version, license and shipped files here when adding any other dependency, data source or asset.

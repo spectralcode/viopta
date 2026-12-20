@@ -34,6 +34,12 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Assembly | `assembly` | Connected parts that move together and can be edited individually. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
+| XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
+| Sample focus | `focusUm` | Sample displacement along the objective axis, in µm. |
+| Transverse position | `stageYUm`, `stageZUm` | Horizontal and vertical positions across the test slide, in µm. |
+| Pinhole diameter | `pinholeUm` | Diameter of the detection aperture, in µm. |
+| Horizontal offset | `offsetUm` | Horizontal shift of the pinhole from its mount center, in µm. |
+| Airy unit | `airy` | Diameter of the first dark ring at the pinhole plane for the emission wavelength. |
 | Mount | `mount` | Holds an optic. A mirror mount may also adjust its tilt. |
 | Post | `post` | Supports a mount and sets its height. |
 | Post holder | `postHolder` | Grips the post at the chosen height and rotation. |

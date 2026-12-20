@@ -1,4 +1,4 @@
-import { sweptSource, type Light } from "./source.ts";
+import { defaults, sweptSource, type Light } from "./source.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
 export const table = { width: 600, depth: 450, pitch: 25 };
@@ -6,6 +6,7 @@ const lens = (name: string, focalLengthMm?: number) =>
   ({
     name,
     type: "Lens",
+    focalLengthMm,
     mount: "LMR1/M",
     offset: 22.1,
     description: focalLengthMm
@@ -23,6 +24,21 @@ const prescriptions = {
   LA1509: plano(51.5, 3.6),
   LC1715: plano(-25.7, 3.5),
   LC1120: plano(-51.5, 4),
+};
+const microscopy = (
+  name: string,
+  mount: string,
+  description: string,
+  offset = 25.4,
+) => ({ name, type: "Microscopy", mount, offset, description }) as const;
+export const objective = { focalLengthMm: 10, na: 0.4, sampleDistanceMm: 50 };
+// The 60 mm deck is flush with one corner of the NanoMax base.
+export const xyzStage = {
+  id: "MAX311D/M",
+  limitUm: 2000,
+  deckMm: 62.5,
+  driveMm: 158.2 - 30 + 2,
+  clampMm: 39 + 2 + 0.4,
 };
 export const optics = {
   Source: {
@@ -53,6 +69,38 @@ export const optics = {
   LC1715: lens("Plano-concave lens", -50),
   LC1120: lens("Plano-concave lens", -100),
   Generic: lens("Generic lens"),
+  Excitation: microscopy(
+    "Excitation filter",
+    "Filter holder",
+    "MDF-GFP2 · 482/18 nm",
+  ),
+  Dichroic: microscopy(
+    "Dichroic mirror",
+    "Plate holder",
+    "MDF-GFP2 · 45° beam splitter",
+  ),
+  "MY20X-824": microscopy(
+    "Microscope objective",
+    "Objective clamp",
+    "20× · NA 0.4 · 20 mm working distance",
+  ),
+  Slide: microscopy(
+    "Fluorescent sample",
+    xyzStage.id,
+    "520 nm slide · XYZ stage · MAX311D/M",
+    0,
+  ),
+  Emission: microscopy(
+    "Emission filter",
+    "Filter holder",
+    "MDF-GFP2 · 520/28 nm",
+  ),
+  Pinhole: microscopy("Pinhole", "XY mount", "Adjustable aperture"),
+  Photodiode: microscopy(
+    "Photodetector",
+    "Detector bracket",
+    "Silicon photodiode · Ø4 mm",
+  ),
 } as const;
 export type Optic = keyof typeof optics;
 export const bases = {
@@ -89,6 +137,11 @@ export type Assembly = {
   postHolder: number;
   optic?: Optic;
   focalLengthMm?: number;
+  pinholeUm?: number;
+  offsetUm?: number;
+  focusUm?: number;
+  stageYUm?: number;
+  stageZUm?: number;
   role?:
     | "Source"
     | "Beam splitter"
@@ -111,7 +164,15 @@ export type Assembly = {
 export const lensData = (a: Assembly) =>
   prescriptions[a.optic as keyof typeof prescriptions];
 export const isPlano = (a: Assembly) => !!lensData(a) && !(a.optic! in zemax);
-export const focalLength = (a: Assembly) => a.focalLengthMm ?? 100;
+export function focalLength(a: Assembly) {
+  const o = a.optic && optics[a.optic];
+  return o?.type === "Lens" && o.focalLengthMm !== undefined
+    ? o.focalLengthMm
+    : (a.focalLengthMm ?? 100);
+}
+export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
+export const isMicroscopy = (a: Assembly) =>
+  !!a.optic && optics[a.optic].type === "Microscopy";
 export const isOct = (items: Assembly[]) =>
   items.some((a) => a.role === "Recombiner");
 export const foldMirror = (a: Assembly) =>
@@ -126,6 +187,7 @@ export function title(a: Assembly) {
   if (foldMirror(a)) return "Reference mirror " + a.role!.slice(-1);
   if (a.role === "Recombiner") return "Recombining splitter";
   if (a.role) return a.optic ? "Mirror " + a.role : a.role;
+  if (isMicroscopy(a)) return optics[a.optic!].name;
   if (a.optic) return "Mounted " + optics[a.optic].type.toLowerCase();
   if (!a.post) return "Base";
   return a.base === "direct" ? "Post with holder" : "Post assembly";
@@ -178,6 +240,13 @@ export const clamp = (n: number, min: number, max: number) =>
 
 // Planning allowance: at least 15 mm engaged, 10 mm reserved at the bore floor.
 export function travel(a: Assembly) {
+  if (a.optic === "Slide")
+    return {
+      min: 85,
+      max: 125,
+      height: clamp(a.heightMm, 85, 125),
+      fits: a.heightMm >= 85 && a.heightMm <= 125,
+    };
   const top = baseHeight(a) + a.postHolder + offset(a);
   const min = round(top + Math.max(2, a.post - a.postHolder + 10));
   const max = round(top + a.post - 15);
@@ -202,6 +271,14 @@ export function standardAssembly(
     heightMm,
     rotationRad: 0,
   };
+  if (optic === "Slide")
+    return {
+      ...seed,
+      base: "direct",
+      post: 0,
+      postHolder: 0,
+      rotationRad: Math.PI / 2,
+    };
   // Prefer the common 50 mm holder and post, then the closest reachable height.
   const choices = holders.flatMap((postHolder) =>
     posts.map((post) => ({ ...seed, post, postHolder })),
@@ -217,7 +294,7 @@ export function turnAssembly(a: Assembly, steps: number) {
   return rotate(a, (steps * Math.PI) / 2);
 }
 const directMount = (a: Assembly) =>
-  a.base === "direct" && a.stageMm === undefined;
+  a.base === "direct" && a.stageMm === undefined && a.optic !== "Slide";
 export function gridCorrection(a: Assembly) {
   if (directMount(a)) return 0;
   const angle = a.baseRotationRad ?? 0;
@@ -242,12 +319,19 @@ export function rotate(a: Assembly, deltaRad: number, postOnly = false) {
 export function footprint(a: Assembly, axesRad = 0) {
   if (directMount(a)) return { width: 25, depth: 25 };
   const width =
-    a.stageMm !== undefined ? micrometer.totalMm + 2 * micrometer.limitMm : 75;
-  const depth = foldMirror(a)
-    ? adapter.depth
-    : a.stageMm === undefined
-      ? bases[a.base].width
-      : micrometer.widthMm;
+    a.optic === "Slide"
+      ? xyzStage.driveMm + 30
+      : a.stageMm !== undefined
+        ? micrometer.totalMm + 2 * micrometer.limitMm
+        : 75;
+  const depth =
+    a.optic === "Slide"
+      ? xyzStage.driveMm + xyzStage.clampMm
+      : foldMirror(a)
+        ? adapter.depth
+        : a.stageMm === undefined
+          ? bases[a.base].width
+          : micrometer.widthMm;
   const angle = (a.baseRotationRad ?? 0) - axesRad;
   const c = Math.abs(Math.cos(angle)),
     s = Math.abs(Math.sin(angle));
@@ -257,13 +341,19 @@ export function footprint(a: Assembly, axesRad = 0) {
 }
 // Reserve the barrel at full extension and the carriage at both travel limits.
 export const footprintOffset = (a: Assembly) =>
-  carriage(
-    a,
-    a.stageMm === undefined
-      ? 0
-      : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
-    0,
-  );
+  a.optic === "Slide"
+    ? carriage(
+        a,
+        (xyzStage.driveMm - 30) / 2,
+        (xyzStage.clampMm - xyzStage.driveMm) / 2,
+      )
+    : carriage(
+        a,
+        a.stageMm === undefined
+          ? 0
+          : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
+        0,
+      );
 export function snap(a: Assembly, xMm: number, yMm: number) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
@@ -305,6 +395,35 @@ export function overlaps(a: Assembly, others: Assembly[]) {
     });
   });
 }
+export function confocal(heightMm = 105): Assembly[] {
+  const place = (
+    optic: Optic,
+    xMm: number,
+    yMm = 212.5,
+    rotationRad = -Math.PI / 2,
+  ) => ({
+    ...standardAssembly("BA1/M", optic, heightMm),
+    xMm,
+    yMm,
+    rotationRad,
+    baseRotationRad: optic === "Slide" || xMm === 312.5 ? 0 : Math.PI / 2,
+  });
+  return [
+    {
+      ...place("Source", 312.5, 387.5),
+      light: { ...defaults, wavelengthNm: 488, diameterMm: 6 },
+    },
+    place("Excitation", 312.5, 287.5, 0),
+    place("Dichroic", 312.5, 212.5, -Math.PI / 4),
+    place("MY20X-824", 387.5, 212.5, Math.PI / 2),
+    place("Slide", 437.5, 212.5, Math.PI / 2),
+    place("Emission", 262.5),
+    place("Generic", 212.5),
+    place("Pinhole", 112.5),
+    place("Photodiode", 62.5),
+  ];
+}
+
 export function michelson(): Assembly[] {
   const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
   const station = { ...support, optic: undefined };

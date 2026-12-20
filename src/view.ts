@@ -14,7 +14,8 @@ import {
   table,
   type Assembly,
 } from "./catalog";
-import { trace, traceFree } from "./interference";
+import { fluorescence, trace, traceFree } from "./interference";
+import { drawSlide, microscope } from "./microscope";
 import { createDetector, expose } from "./detector";
 import { scan } from "./oct";
 import { output, spectrum, type Light } from "./source";
@@ -213,9 +214,18 @@ function simulate() {
   paths.hidden = !sources.length;
   detector.show(undefined);
   if (!items.some((a) => a.role === "Beam splitter")) {
+    let result = microscope();
+    let best = -1;
     for (const source of sources) {
       const beam = traceFree(source, items);
       showPath(beam, beam.light);
+      const emission = fluorescence(beam, items);
+      if (emission) showPath(emission, emission.light);
+      const score = beam.route.length + (emission?.route.length ?? 0);
+      if (score > best) {
+        result = microscope(beam, emission);
+        best = score;
+      }
       if (source === items[selected] && byId("beamStatus"))
         byId("beamStatus").textContent = output(beam.light)
           ? (beam.stop || "Table edge") +
@@ -226,6 +236,15 @@ function simulate() {
               ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
               : "")
           : "Source off";
+    }
+    if (!byId("microscope").hidden) {
+      byId("microStatus").textContent = result.status;
+      byId("microDetail").textContent = result.detail;
+      byId("slideScan").hidden =
+        !result.detail || !items.some((a) => a.optic === "Photodiode");
+      byId("microSignal").textContent =
+        "Relative signal at center · " + result.signal.toFixed(3);
+      drawSlide(byId("slideImage") as HTMLCanvasElement, result);
     }
     return;
   }
@@ -590,7 +609,9 @@ function resize() {
   orthographic.bottom = -100;
   orthographic.updateProjectionMatrix();
   if (changed && overview) {
-    if (width < 640) (byId("detector") as HTMLDetailsElement).open = false;
+    if (width < 640)
+      for (const id of ["detector", "microscope"])
+        (byId(id) as HTMLDetailsElement).open = false;
     frame("3D", true);
   } else draw();
 }
@@ -688,7 +709,15 @@ function rotationArrows(a: Assembly) {
   if (scale <= 0 || Math.abs(camera.getWorldDirection(vector).z) < 0.06) return;
   const radius = Math.max(
     34 / scale,
-    post ? 24 : a.stageMm !== undefined ? 82 : a.base === "direct" ? 29 : 47,
+    post
+      ? 24
+      : a.optic === "Slide"
+        ? 105
+        : a.stageMm !== undefined
+          ? 82
+          : a.base === "direct"
+            ? 29
+            : 47,
   );
   arcs.forEach((arc, side) => {
     let path = "";
@@ -802,10 +831,13 @@ export function frame(mode = "3D", all = false) {
   const a = items[selected];
   const full = all || !a;
   const z = full ? 0 : (a.heightMm + offset(a)) / 2;
-  const demo = full && !!items[0]?.role && mode === "3D";
+  const demo =
+    full && (!!items[0]?.role || !byId("microscope").hidden) && mode === "3D";
   overview = demo;
-  const stage = !full && a.stageMm !== undefined;
-  const detector = byId("detector") as HTMLDetailsElement;
+  const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");
+  const detector = byId(
+    byId("microscope").hidden ? "detector" : "microscope",
+  ) as HTMLDetailsElement;
   const inset =
     (((demo || stage) && mode === "3D") || (full && mode === "Top")) &&
     detector.open &&
@@ -950,7 +982,9 @@ export function thumbnail(a: Assembly, part = "") {
     const r = bounds.getSize(new T.Vector3()).length() * 0.53;
     const cam = new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
     cam.up.set(0, 0, 1);
-    cam.position.copy(center).add(new T.Vector3(100, -175, 112));
+    cam.position
+      .copy(center)
+      .add(new T.Vector3(100, a.optic === "Photodiode" ? 175 : -175, 112));
     cam.lookAt(center);
     const keyLight = new T.DirectionalLight(0xffffff, 3);
     keyLight.position.set(-50, -100, 130);

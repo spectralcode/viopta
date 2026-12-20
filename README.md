@@ -1,6 +1,6 @@
 # viota — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser and explore a Michelson interferometer or a free-space swept-source OCT system. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, a swept-source OCT system or a confocal fluorescence microscope. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
 
 ## Try it
 
@@ -22,6 +22,18 @@ At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round 
 Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Arrow keys move one grid step. Escape cancels placement. **Save image** downloads a PNG.
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
+
+## Confocal fluorescence microscope
+
+Open **Confocal microscope** in the header or under **Examples** on a phone. **Reset demo** restores the microscope. **Exit demo** brings back your table. The individual optics and the sample with its XYZ stage are available under **Add**.
+
+The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode. The tube lens gives 10× magnification in this example. The objective's nominal 20× rating assumes a 200 mm tube lens.
+
+- Select **XYZ stage**. Drag any of the three micrometers or type a position in µm. Hold **Shift** to drag slowly. X focuses along the optical axis. Y and Z move targets across the scan. The axes turn with the assembly. **Center stage** zeros all three.
+- Try Y = 3 µm and Z = −1 µm to bring a second target into the center circle. Try X = 5 µm to defocus. The relative signal is sampled at the circle center. **Pinhole** adjusts its diameter and horizontal alignment.
+- To build from scratch, use the 488 nm source with a 6 mm beam. Put the sample center 50 mm beyond the objective post. On the return beam, place the pinhole one focal length beyond the generic lens. Choose **Direct mount** where wide bases would overlap.
+
+The simulated scan uses point targets and a Gaussian response with a paraxial objective, ideal filter bands and one emission wavelength. Signal is relative to a 5 mW beam with a 0.5 µm reference radius. The model omits fluorescence yield, detector noise and scan dynamics. The NanoMax MAX311D/M has a custom upright slide adapter for this horizontal layout. Its shape, screw motion and hardware clearances are approximate. Placement reserves the stage and adjuster envelope. The position refers to the moving deck center at mid-travel.
 
 ## Swept-source OCT
 

@@ -9,6 +9,9 @@ import {
   lensData,
   isPlano,
   focalLength,
+  isMicroscopy,
+  objective,
+  pinholeUm,
   foldMirror,
   mirrorOffsetMm,
   isOct,
@@ -16,6 +19,7 @@ import {
 } from "./catalog.ts";
 import {
   axis,
+  defaults,
   launch,
   lightFor,
   output,
@@ -27,7 +31,10 @@ import {
 
 function center(a: Assembly) {
   const { x, y } = carriage(a);
-  return new V(a.xMm + x, a.yMm + y, a.heightMm);
+  const c = new V(a.xMm + x, a.yMm + y, a.heightMm);
+  if (a.focusUm) c.addScaledVector(facing(a), a.focusUm / 1000);
+  if (a.offsetUm) c.addScaledVector(facing(a).cross(axis), -a.offsetUm / 1000);
+  return c;
 }
 const facing = (a: Assembly) =>
   new V(0, -1, 0).applyAxisAngle(axis, a.rotationRad);
@@ -273,6 +280,18 @@ type Path = ReturnType<typeof beamPath>;
 const intersection = (p: V, d: V, point: V, normal: V) =>
   (point.dot(normal) - p.dot(normal)) / d.dot(normal);
 
+// The objective's effective principal plane sits one focal length before the sample.
+function opticPlane(a: Assembly) {
+  const point = center(a),
+    normal = facing(a);
+  if (a.optic === "MY20X-824")
+    point.addScaledVector(
+      normal,
+      objective.sampleDistanceMm - objective.focalLengthMm,
+    );
+  return { point, normal };
+}
+
 // Find the nearest additional optic or obstruction on a flight to the next plane.
 function nearest(
   p: V,
@@ -299,20 +318,21 @@ function nearest(
       r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
     if (a.optic && a.optic !== "Source") {
       const lens = !!lensData(a) || a.optic === "Generic";
-      const plane = lens
-        ? { point: center(a), normal: facing(a) }
-        : mirrorPlane(a);
+      const micro = isMicroscopy(a);
+      const plane = lens || micro ? opticPlane(a) : mirrorPlane(a);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
         if (radial < (lens ? 15.25 : 22)) {
-          kind = lens
-            ? radial <= 11.45
-              ? "lens"
-              : "Lens mount"
-            : radial <= 12 && d.dot(plane.normal) < 0
-              ? "mirror"
-              : "Mirror mount";
+          kind = micro
+            ? "microscopy"
+            : lens
+              ? radial <= 11.45
+                ? "lens"
+                : "Lens mount"
+              : radial <= 12 && d.dot(plane.normal) < 0
+                ? "mirror"
+                : "Mirror mount";
           distance = t;
           hit = a;
           normal = plane.normal;
@@ -387,6 +407,49 @@ function flight(
       p,
       normal ?? (kind === "clear" && !missed ? target?.normal : undefined),
     );
+    if (kind === "microscopy" && hit && normal && source) {
+      const nm = lightFor(source).wavelengthNm;
+      const { point } = opticPlane(hit);
+      const radius =
+        hit.optic === "MY20X-824"
+          ? objective.na * objective.focalLengthMm
+          : hit.optic === "Pinhole"
+            ? pinholeUm(hit) / 2000
+            : hit.optic === "Photodiode"
+              ? diodeRadiusMm
+              : 11.5;
+      beam?.aperture(p, d, point, normal, radius);
+      if (
+        p.distanceTo(point) > radius &&
+        !(beam && hit.optic === "Pinhole" && beam.transverse.power > 0)
+      )
+        return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
+      switch (hit.optic) {
+        case "Excitation":
+          if (nm < 473 || nm > 491) return "Excitation filter";
+          break;
+        case "Emission":
+          if (nm < 506 || nm > 534) return "Emission filter";
+          break;
+        case "Dichroic":
+          if (nm >= 350 && nm <= 488) {
+            beam?.reflect(normal);
+            d.reflect(normal);
+          } else if (nm < 502 || nm > 950) return "Dichroic mirror";
+          break;
+        case "MY20X-824":
+          d.divideScalar(Math.abs(d.dot(normal)))
+            .addScaledVector(p.clone().sub(point), -1 / objective.focalLengthMm)
+            .normalize();
+          beam?.wave.thinLens(objective.focalLengthMm);
+          break;
+        case "Slide":
+          return "Fluorescent sample";
+        case "Photodiode":
+          return "Photodetector";
+      }
+      continue;
+    }
     if (kind === "shadow") {
       beam!.shadow(p, d, hit!);
       if (beam!.transverse.power < 1e-10) return "Post in path";
@@ -418,7 +481,10 @@ function sample(source: Assembly, walk: (p: V, d: V) => void) {
       const p = center(source).addScaledVector(offset, light.diameterMm / 2);
       const d = direction
         .clone()
-        .addScaledVector(offset, light.divergenceMrad / 1000)
+        .addScaledVector(
+          offset,
+          source.optic === "Slide" ? objective.na : light.divergenceMrad / 1000,
+        )
         .normalize();
       walk(p, d);
       total++;
@@ -449,7 +515,54 @@ export function traceFree(source: Assembly, items: Assembly[]) {
     )
       clipped++;
   });
-  return { ...beam, stop, light, clipped, total };
+  return { ...beam, route, stop, light, clipped, total };
+}
+
+// Represent the collected fluorescence by a Gaussian with the objective's acceptance angle.
+export function fluorescence(
+  beam: ReturnType<typeof traceFree>,
+  items: Assembly[],
+) {
+  const lens = beam.route.find((a) => a.optic === "MY20X-824");
+  const slide = beam.route.at(-1);
+  if (
+    !lens ||
+    !slide ||
+    beam.stop !== "Fluorescent sample" ||
+    !output(beam.light) ||
+    beam.light.wavelengthNm < 473 ||
+    beam.light.wavelengthNm > 491 ||
+    !beam.transverse.power
+  )
+    return;
+  const direction = facing(lens).negate();
+  const wavelengthNm = 520;
+  const start = center(slide);
+  const offset = beam.path.at(-1)!.distanceTo(start);
+  // Relative brightness of a point on the slide, with a 0.5 µm reference waist.
+  const powerMw =
+    output(beam.light) *
+    beam.transverse.power *
+    (0.0005 / beam.wave.radius) ** 2 *
+    Math.exp(-2 * (offset / beam.wave.radius) ** 2);
+  if (!powerMw) return;
+  const emitter: Assembly = {
+    ...slide,
+    xMm: start.x,
+    yMm: start.y,
+    focusUm: 0,
+    rotationRad: Math.atan2(direction.y, direction.x),
+    light: {
+      ...defaults,
+      powerMw,
+      wavelengthNm,
+      diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * objective.na),
+    },
+  };
+  return traceFree(
+    emitter,
+    items.filter((a) => a !== slide),
+  );
 }
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
@@ -461,7 +574,11 @@ export function lensAlignment(items: Assembly[]) {
       ).flatMap(({ a, b }) => [a.path, b.path])
     : items
         .filter((a) => a.optic === "Source")
-        .map((a) => traceFree(a, items).path);
+        .flatMap((a) => {
+          const beam = traceFree(a, items);
+          const emission = fluorescence(beam, items);
+          return emission ? [beam.path, emission.path] : [beam.path];
+        });
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
   );
@@ -476,8 +593,22 @@ export function lensAlignment(items: Assembly[]) {
       const d = line.delta(q);
       best = gap;
       rotationRad = Math.atan2(d.x, -d.y);
-      if (!isPlano(a) && Math.abs(rotationRad) > Math.PI / 2)
+      if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
+      if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
+      if (
+        !isPlano(a) &&
+        !isMicroscopy(a) &&
+        Math.abs(rotationRad) > Math.PI / 2
+      )
         rotationRad -= Math.sign(rotationRad) * Math.PI;
+    }
+    if (a.optic === "Slide") {
+      const angle = rotationRad - Math.PI / 2;
+      return {
+        ...a,
+        rotationRad,
+        baseRotationRad: Math.atan2(Math.sin(angle), Math.cos(angle)),
+      };
     }
     return { ...a, rotationRad };
   };

@@ -49,6 +49,13 @@
       <button id="oct" title="Open the free-space swept-source OCT example">
         <span>Swept-source </span>OCT
       </button>
+      <button
+        id="confocal"
+        title="Open the confocal fluorescence microscope example"
+      >
+        Confocal<span> microscope</span>
+      </button>
+      <button id="examples">Examples</button>
       <div class="segment" id="mode" aria-label="Rendering mode">
         <button id="realistic" data-icon="sun">Realistic</button>
         <button id="fast" data-icon="bolt">Fast</button>
@@ -165,6 +172,27 @@
             <button class="link" id="resetDemo">Reset demo</button>
           </div>
         </details>
+        <details id="microscope" class="float" hidden open>
+          <summary>Confocal microscope</summary>
+          <div id="microStatus" role="status"></div>
+          <div id="slideScan" hidden>
+            <canvas
+              id="slideImage"
+              width="432"
+              height="270"
+              aria-label="Simulated point scan of the fluorescent test slide"
+            ></canvas>
+            <small>Simulated scan · 16 × 10 µm</small>
+            <div id="microSignal"></div>
+          </div>
+          <div id="microDetail"></div>
+          <div class="detector-actions">
+            <button class="link" data-optic="Source">Source</button>
+            <button class="link" data-optic="Slide">XYZ stage</button>
+            <button class="link" data-optic="Pinhole">Pinhole</button>
+          </div>
+          <button class="link" id="resetMicroscope">Reset demo</button>
+        </details>
         <div id="popup" class="float" hidden></div>
         <p id="message" role="status" hidden></p>
         <div id="navigation" class="float">
@@ -268,6 +296,12 @@
         complementary outputs. The A-scan shows absolute depth in air for a
         single reflector, relative to equal paths. Beam geometry and spatial
         overlap use the center wavelength.
+      </p>
+      <p>
+        The confocal microscope scans a simulated fluorescent test slide. Select
+        XYZ stage or Pinhole to change the scan. The signal is relative to a 5
+        mW beam focused to a 0.5 µm radius. The model uses a paraxial objective,
+        ideal filter bands and a Gaussian point response.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

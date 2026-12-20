@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Box3, Vector3 } from "three";
+import {
+  confocal,
+  overlaps,
+  snap,
+  travel,
+  footprint,
+  rotate,
+  xyzStage,
+} from "../src/catalog.ts";
+import { dispose, makeAssembly } from "../src/hardware.ts";
+import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
+import { microscope } from "../src/microscope.ts";
+
+function scan(items) {
+  const beam = traceFree(items[0], items);
+  return microscope(beam, fluorescence(beam, items));
+}
+test("a confocal microscope assembles from standard supports aligned to the two beams", () => {
+  const items = [];
+  for (const a of confocal()) {
+    assert(travel(a).fits);
+    assert.deepEqual(snap(a, a.xMm, a.yMm), a);
+    assert(!overlaps(a, items));
+    items.push(
+      a.optic === "Source" ? a : lensAlignment(items)({ ...a, rotationRad: 0 }),
+    );
+  }
+  const beam = traceFree(items[0], items);
+  assert.equal(beam.stop, "Fluorescent sample");
+  const emission = fluorescence(beam, items);
+  assert.deepEqual(
+    emission.route.map((a) => a.optic),
+    ["MY20X-824", "Dichroic", "Emission", "Generic", "Pinhole", "Photodiode"],
+  );
+  assert.equal(emission.stop, "Photodetector");
+  assert.equal(emission.light.wavelengthNm, 520);
+  assert(emission.spots[4].radius < 0.005);
+  assert.match(scan(items).detail, /10×.*0.95 Airy/);
+});
+
+test("sample translation changes the scanned target and focus independently", () => {
+  const items = confocal(),
+    slide = items[4];
+  const initial = scan(items);
+  assert(initial.signal > 0.5);
+  slide.stageYUm = 3;
+  assert(scan(items).signal < 0.001);
+  slide.stageZUm = -1;
+  assert(scan(items).signal > 0.95 * initial.signal);
+  slide.focusUm = 5;
+  assert(scan(items).signal < 0.1 * initial.signal);
+  assert(scan(items).radiusUm > initial.radiusUm);
+  const { root, update } = makeAssembly(slide, false);
+  const optic = root.getObjectByName("optic"),
+    mount = root.getObjectByName("mount");
+  const relative = () => optic.position.clone().sub(mount.position);
+  assert(relative().distanceTo(new Vector3(0.005, 0.003, 104.999)) < 1e-10);
+  update({ ...slide, stageYUm: 0, focusUm: 0, stageZUm: 0 });
+  assert.deepEqual(relative().toArray(), [0, 0, 105]);
+  dispose(root);
+});
+test("the NanoMax envelope includes the extended drives and rotates about the slide", () => {
+  const items = confocal(),
+    slide = items[4];
+  const limit = xyzStage.limitUm;
+  const model = makeAssembly(
+    { ...slide, focusUm: limit, stageYUm: limit, stageZUm: limit },
+    false,
+  );
+  const size = new Box3().setFromObject(model.root).getSize(new Vector3());
+  assert(Math.abs(size.x - footprint(slide).width) < 0.1);
+  assert(
+    size.y <= footprint(slide).depth && footprint(slide).depth - size.y < 0.5,
+  );
+  assert(overlaps(rotate(slide, Math.PI), [items[3]]));
+  assert(snap(slide, 600, 0).xMm < 475);
+  dispose(model.root);
+});
+test("the return spot responds to focal length, pinhole alignment and diameter", () => {
+  const items = confocal(),
+    lens = items[6],
+    pinhole = items[7];
+  const { signal } = scan(items);
+  lens.focalLengthMm = 125;
+  assert(scan(items).signal < signal / 20);
+  assert.match(scan(items).status, /125 mm/);
+  pinhole.xMm -= 25;
+  assert(scan(items).signal > signal / 2);
+  pinhole.pinholeUm = 2;
+  assert(scan(items).signal < signal / 4);
+  pinhole.offsetUm = 20;
+  assert(scan(items).signal < signal / 100);
+});
+test("a blocked beam, disabled source or missing component cannot produce a confocal scan", () => {
+  const items = confocal(),
+    source = items[0];
+  for (let i = 1; i < items.length; i++)
+    assert.equal(scan(items.filter((_, j) => i !== j)).signal, 0);
+  source.light.enabled = false;
+  assert.equal(scan(items).signal, 0);
+  source.light.enabled = true;
+  source.light.wavelengthNm = 532;
+  assert.equal(traceFree(source, items).stop, "Excitation filter");
+  assert.equal(scan(items).signal, 0);
+  source.light.wavelengthNm = 490;
+  assert.equal(traceFree(source, items).stop, "Dichroic mirror");
+});

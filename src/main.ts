@@ -8,6 +8,10 @@ import {
   gridCorrection,
   focalLength,
   isPlano,
+  confocal,
+  isMicroscopy,
+  pinholeUm,
+  xyzStage,
   degrees,
   round,
   clamp,
@@ -51,10 +55,20 @@ const current = () => project.assemblies[selected];
 const baseList = Object.keys(bases) as Base[];
 const opticList = Object.keys(optics) as Optic[];
 const first = standardAssembly("BA1/M", "PF10-03-P01", 105);
-let project = { beamHeightMm: first.heightMm, assemblies: [first] };
-let workspace = project;
-const isDemo = () => !!project.assemblies[0]?.role;
-type Project = typeof project;
+const examples = {
+  Michelson: michelson,
+  "Swept-source OCT": oct,
+  "Confocal microscope": confocal,
+};
+type Project = {
+  beamHeightMm: number;
+  assemblies: Assembly[];
+  example?: keyof typeof examples;
+  workspace?: Project;
+};
+let project: Project = { beamHeightMm: first.heightMm, assemblies: [first] };
+const isDemo = () => !!project.example;
+const interferometer = () => !!project.assemblies[0]?.role;
 const past: Project[] = [],
   future: Project[] = [];
 let selected = 0;
@@ -76,18 +90,41 @@ function close() {
 }
 function refresh() {
   const swept = isOct(project.assemblies);
-  button("oct").hidden = isDemo();
+  button("examples").hidden =
+    button("confocal").hidden =
+    button("oct").hidden =
+      isDemo();
   button("demo").title = isDemo()
     ? "Return to your table"
     : "Open the Michelson interferometer";
-  document.querySelector(".name")!.textContent = swept
-    ? "Swept-source OCT"
-    : "Optical table";
+  document.querySelector(".name")!.textContent =
+    project.example ?? "Optical table";
   button("demo").setAttribute("aria-pressed", String(isDemo()));
   button("demo").innerHTML =
     icon(isDemo() ? "back" : "orbit") + (isDemo() ? "Exit demo" : "Michelson");
-  byId("detector").hidden = !isDemo();
-  if (isDemo()) {
+  byId("detector").hidden = !interferometer();
+  byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
+  byId("microscope").hidden =
+    button("resetMicroscope").hidden &&
+    !project.assemblies.some(
+      (a) =>
+        a.optic === "Slide" ||
+        (a.optic === "MY20X-824" &&
+          project.assemblies.some((b) => b.optic === "Dichroic")),
+    );
+  document.querySelectorAll<HTMLButtonElement>("[data-optic]").forEach((b) => {
+    const index = project.assemblies.findIndex(
+      (a) => a.optic === b.dataset.optic,
+    );
+    b.hidden = index < 0;
+    b.onclick = () => {
+      selected = index;
+      view.select(index);
+      inspect();
+      panel.parentElement!.scrollTop = 0;
+    };
+  });
+  if (interferometer()) {
     byId("michelsonDisplay").hidden = swept;
     byId("stageLabel").textContent = swept
       ? "Reference · PT1"
@@ -203,7 +240,7 @@ function catalog(attach = false) {
   menu(attach ? "Add to assembly" : "Add to table");
   popup.insertAdjacentHTML(
     "beforeend",
-    '<input id="catalogSearch" type="search" placeholder="Search parts or part numbers" aria-label="Search catalog">',
+    '<input id="catalogSearch" type="search" placeholder="Search parts or part numbers" aria-label="Search catalog"><p id="noMatch" hidden>No matches. Try a part name or number.</p>',
   );
   const search = input("catalogSearch");
   search.oninput = () => {
@@ -211,6 +248,7 @@ function catalog(attach = false) {
     popup.querySelectorAll<HTMLButtonElement>(".row").forEach((row) => {
       row.hidden = !row.textContent!.toLowerCase().includes(query);
     });
+    byId("noMatch").hidden = !!popup.querySelector(".row:not([hidden])");
     popup.querySelectorAll<HTMLElement>("h3").forEach((h) => {
       let next = h.nextElementSibling as HTMLElement | null;
       while (next?.hidden && next.tagName !== "H3")
@@ -218,16 +256,26 @@ function catalog(attach = false) {
       h.hidden = !next || next.tagName === "H3";
     });
   };
+
   popup.insertAdjacentHTML("beforeend", "<h3>Optics</h3>");
   rows(
     opticList
-      .filter((id) => !isDemo() || id !== "Source")
+      .filter(
+        (id) =>
+          !(attach && id === "Slide") &&
+          (!interferometer() ||
+            (id !== "Source" && optics[id].type !== "Microscopy")),
+      )
       .map((id) => ({
         name: optics[id].name,
         detail:
-          (id === "Source" ? "350–2000 nm" : id) +
-          " · " +
-          (optics[id].type === "Mirror" ? "Ø25.4 mm" : optics[id].description),
+          optics[id].type === "Microscopy" && id !== "MY20X-824"
+            ? optics[id].description
+            : (id === "Source" ? "350–2000 nm" : id) +
+              " · " +
+              (optics[id].type === "Mirror"
+                ? "Ø25.4 mm"
+                : optics[id].description),
         image: thumbnail(standardAssembly("BA1/M", id), "optic"),
         action: () => assemblies(id, attach),
       })),
@@ -264,9 +312,9 @@ function assemblies(id: Optic, attach: boolean) {
         number("newFocal", "Focal length", 100) +
         "</div><small>Positive converges, negative diverges.</small>",
     );
-  const choices = (attach ? [current().base] : baseList).map((b) =>
-    standardAssembly(b, id, target),
-  );
+  const choices = (
+    id === "Slide" ? ["direct" as Base] : attach ? [current().base] : baseList
+  ).map((b) => standardAssembly(b, id, target));
   if (attach && current().post) {
     const keep = { ...current(), optic: id, heightMm: target };
     if (
@@ -284,11 +332,19 @@ function assemblies(id: Optic, attach: boolean) {
         current().post === a.post &&
         current().postHolder === a.postHolder;
       return {
-        name: existing ? "Keep current support" : bases[a.base].name,
-        detail: partList(a)
-          .slice(2)
-          .map((p) => p.id)
-          .join(" · "),
+        name:
+          id === "Slide"
+            ? "NanoMax XYZ stage"
+            : existing
+              ? "Keep current support"
+              : bases[a.base].name,
+        detail:
+          id === "Slide"
+            ? xyzStage.id + " · Upright slide adapter"
+            : partList(a)
+                .slice(2)
+                .map((p) => p.id)
+                .join(" · "),
         image: thumbnail({ ...a, heightMm: travel(a).height }),
         note: fits
           ? `Matches · ${min}–${max} mm`
@@ -303,7 +359,7 @@ function assemblies(id: Optic, attach: boolean) {
                 const { xMm, yMm, rotationRad, baseRotationRad } = current();
                 const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
                 edit(
-                  optics[id].type === "Lens"
+                  optics[id].type === "Lens" || isMicroscopy(next)
                     ? lensAlignment(others())(next)
                     : next,
                 );
@@ -358,17 +414,24 @@ function partList(a: Assembly) {
     const o = optics[a.optic];
     parts.push(
       {
-        name: o.type,
+        name: isMicroscopy(a) ? o.name : o.type,
         id:
           a.optic === "Source"
             ? lightFor(a).wavelengthNm + " nm"
             : a.optic === "Generic"
               ? "Generic · " + focalLength(a) + " mm"
-              : a.optic,
+              : isMicroscopy(a) && a.optic !== "MY20X-824"
+                ? o.description
+                : a.optic,
         key: "optic",
       },
       {
-        name: o.type + " mount",
+        name:
+          a.optic === "Slide"
+            ? "XYZ stage"
+            : isMicroscopy(a)
+              ? "Mount"
+              : o.type + " mount",
         id: foldMirror(a) ? "KM100 · Offset plate" : o.mount,
         key: "mount",
       },
@@ -390,16 +453,18 @@ function partList(a: Assembly) {
       id: `${micrometer.id} · ${2 * micrometer.limitMm} mm travel`,
       key: "stage",
     });
-  if (a.base !== "direct")
+  if (a.base !== "direct" || a.optic === "Slide")
     parts.push(
-      { name: "Base", id: a.base, key: "base" },
+      ...(a.optic === "Slide"
+        ? []
+        : [{ name: "Base", id: a.base, key: "base" }]),
       {
-        name: "Flat washers × 2",
+        name: a.optic === "Slide" ? "Flat washers × 4" : "Flat washers × 2",
         id: onStage ? "1/4 in" : "M6 · ISO 7089",
         key: "washers",
       },
       {
-        name: "Socket screws × 2",
+        name: a.optic === "Slide" ? "Socket screws × 4" : "Socket screws × 2",
         id: onStage ? "1/4-20 × 3/4 in" : "M6 × 20 mm",
         key: "screws",
       },
@@ -408,6 +473,11 @@ function partList(a: Assembly) {
 }
 function replacements(key: string) {
   const a = current();
+  if (key === "mount" && a.optic === "Slide") {
+    close();
+    input("focusUm").select();
+    return;
+  }
   if (key === "head") {
     menu(title(a));
     popup.insertAdjacentHTML(
@@ -550,11 +620,12 @@ function place(a: Assembly) {
   close();
   notice();
   alignLens =
-    a.optic && optics[a.optic].type === "Lens"
+    a.optic && (optics[a.optic].type === "Lens" || isMicroscopy(a))
       ? lensAlignment(project.assemblies)
       : undefined;
   placing = alignLens?.(a) ?? a;
   byId("detector").hidden = true;
+  byId("microscope").hidden = true;
   view.sync([...project.assemblies, placing], project.assemblies.length);
   view.frame("Top", true);
   panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
@@ -562,7 +633,12 @@ function place(a: Assembly) {
   if (alignLens)
     panel
       .querySelector("p")!
-      .append(" The lens faces the nearest beam. Rotate manually to override.");
+      .append(
+        " The optic aligns to the nearest beam. Rotate manually to override.",
+      );
+  panel
+    .querySelector("p")!
+    .insertAdjacentHTML("afterend", '<p id="coordinates"></p>');
   button("cancel").onclick = cancelPlacement;
   canvas.classList.add("placing");
   canvas.focus();
@@ -579,8 +655,15 @@ function position(e: PointerEvent, confirm = false) {
   const point = view.point(e);
   if (!placing || !point) return;
   placing = snap(placing, point.x, point.y);
-  if (alignLens) placing = alignLens(placing);
+  if (alignLens) placing = snap(alignLens(placing), point.x, point.y);
   const blocked = overlaps(placing, project.assemblies);
+  byId("coordinates").textContent =
+    "X " +
+    placing.xMm +
+    " mm · Y " +
+    placing.yMm +
+    " mm" +
+    (blocked ? " · Bases overlap" : "");
   view.update(placing);
   canvas.style.cursor = blocked ? "not-allowed" : "crosshair";
   if (!confirm) return;
@@ -699,7 +782,7 @@ function sourceControls(a: Assembly) {
           : ""
       }
       <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
-      ${isDemo() ? "" : '<small id="beamStatus"></small>'}
+      ${interferometer() ? "" : '<small id="beamStatus"></small>'}
       <button id="defaults" class="link">Reset source</button>
     </div>`,
   );
@@ -752,35 +835,75 @@ function sampleControls(a: Assembly) {
     ${slider("reflection", "Reflectivity", round(a.reflectivity! * 100), 0, 100, "%")}
   `,
   );
-  for (const id of ["depth", "reflection"]) {
-    const field = input(id),
-      range = input(id + "Range");
-    field.min = range.min;
-    field.max = range.max;
-    if (id === "depth") field.step = range.step = "1";
-    const next = () =>
-      id === "depth"
-        ? { ...a, depthMm: +range.value / 1000 }
-        : { ...a, reflectivity: +range.value / 100 };
+  bindSlider("depth", (v) => ({ ...a, depthMm: v / 1000 }), "1");
+  bindSlider("reflection", (v) => ({ ...a, reflectivity: v / 100 }));
+}
+function bindSlider(
+  id: string,
+  change: (n: number) => Assembly,
+  step = "0.1",
+  travelUm?: number,
+) {
+  const field = input(id),
+    range = input(id + "Range");
+  field.min = travelUm ? String(-travelUm) : range.min;
+  field.max = travelUm ? String(travelUm) : range.max;
+  field.step = range.step = step;
+  const next = () => change(+range.value);
+  fill(range);
+  range.oninput = () => {
+    field.value = range.value;
     fill(range);
-    range.oninput = () => {
-      field.value = range.value;
-      fill(range);
-      view.update(next());
-    };
-    range.onchange = () => edit(next());
-    field.onchange = () => {
-      if (!field.validity.valid || !field.value) {
-        inspect();
-        return;
-      }
-      range.value = field.value;
-      edit(next());
-    };
-    field.onkeydown = (e) => {
-      if (e.key === "Enter") field.blur();
-    };
-  }
+    view.update(next());
+  };
+  range.onchange = () => edit(next());
+  field.onchange = () => {
+    if (!field.validity.valid || !field.value) {
+      notice("Enter a value between " + field.min + " and " + field.max + ".");
+      inspect();
+      return;
+    }
+    edit(change(field.valueAsNumber));
+  };
+  field.onkeydown = (e) => {
+    if (e.key === "Enter") field.blur();
+  };
+}
+const xyzAxes = [
+  ["focusUm", "X · Focus", xyzStage.limitUm],
+  ["stageYUm", "Y · Horizontal", xyzStage.limitUm],
+  ["stageZUm", "Z · Vertical", xyzStage.limitUm],
+] as const;
+function xyzControls(a: Assembly) {
+  const controls = xyzAxes
+    .map(([key, label, limit]) => {
+      const value = a[key] ?? 0;
+      const center = clamp(value, -limit + 12, limit - 12);
+      return slider(
+        key,
+        label,
+        value,
+        round(center - 12),
+        round(center + 12),
+        "µm",
+      );
+    })
+    .join("");
+  panel
+    .querySelector(".prescription")!
+    .insertAdjacentHTML(
+      "afterend",
+      "<h3>XYZ stage · " +
+        xyzStage.id +
+        "</h3>" +
+        controls +
+        `<small>Drag a micrometer or type up to ±${xyzStage.limitUm} µm. Hold Shift to drag slowly.</small>` +
+        '<button class="link" id="centerXYZ">Center stage</button>',
+    );
+  for (const [key, , limit] of xyzAxes)
+    bindSlider(key, (value) => ({ ...a, [key]: value }), "0.1", limit);
+  button("centerXYZ").onclick = () =>
+    edit({ ...a, stageYUm: 0, focusUm: 0, stageZUm: 0 });
 }
 function stageReading(mm: number) {
   return String(Number((mm * 1000).toFixed(5)));
@@ -950,6 +1073,33 @@ function inspect() {
     button("attach").onclick = () => catalog(true);
   }
   if (a.optic === "Source") sourceControls(a);
+  if (isMicroscopy(a)) {
+    const controls =
+      a.optic === "Pinhole"
+        ? slider("pinholeUm", "Pinhole diameter", pinholeUm(a), 1, 100, "µm") +
+          slider(
+            "offsetUm",
+            "Horizontal offset",
+            a.offsetUm ?? 0,
+            -30,
+            30,
+            "µm",
+          )
+        : "";
+    panel
+      .querySelector(".heading")!
+      .insertAdjacentHTML(
+        "afterend",
+        '<div class="prescription">' +
+          optics[a.optic!].description +
+          "</div>" +
+          controls +
+          '<button class="link" id="aimLens">Align to beam</button>',
+      );
+    if (a.optic === "Slide") xyzControls(a);
+    for (const key of ["pinholeUm", "offsetUm"])
+      if (input(key)) bindSlider(key, (value) => ({ ...a, [key]: value }));
+  }
   if (a.role === "Sample") sampleControls(a);
   if (a.role === "Screen") {
     panel
@@ -1001,10 +1151,12 @@ function inspect() {
     }
     if (isPlano(a))
       button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
+  }
+  if (button("aimLens")) {
     button("aimLens").onclick = () => {
       const next = lensAlignment(others())(a);
       if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)
-        notice("No change. Place the lens center on a beam to align it.");
+        notice("No change. Place the optic center on a beam to align it.");
       else edit(next);
     };
   }
@@ -1093,6 +1245,10 @@ function setHeight(n: number) {
     r = travel(b);
   if (r.fits) {
     edit(b);
+    return;
+  }
+  if (a.optic === "Slide") {
+    notice("The slide adapter supports center heights from 85 to 125 mm.");
     return;
   }
   inspect();
@@ -1205,6 +1361,24 @@ canvas.addEventListener(
     canvas.focus();
     const a = current(),
       p = view.point(e);
+    const axis = xyzAxes.find(([key]) => key === knob);
+    if (axis) {
+      const [key, , limit] = axis;
+      drag(e, a, (event) => {
+        const distance = event.clientX - e.clientX + e.clientY - event.clientY;
+        const value = round(
+          clamp(
+            (a[key] ?? 0) + distance * 0.1 * sensitivity(event),
+            -limit,
+            limit,
+          ),
+        );
+        input(key).value = input(key + "Range").value = String(value);
+        fill(input(key + "Range"));
+        return { ...a, [key]: value };
+      });
+      return;
+    }
     if (knob === "stageMm") {
       drag(e, a, (event) => {
         const distance = event.clientX - e.clientX + e.clientY - event.clientY;
@@ -1236,14 +1410,16 @@ canvas.addEventListener("pointermove", (e) => {
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob } = view.hit(e);
-    canvas.title =
-      knob === "post"
+    const axis = xyzAxes.find(([key]) => key === knob);
+    canvas.title = axis
+      ? axis[1] + " · Drag to adjust. Hold Shift for fine adjustment."
+      : knob === "post"
         ? "Click to rotate the post"
         : index >= 0
           ? title(project.assemblies[index])
           : "";
     canvas.style.cursor =
-      knob?.endsWith("Rad") || knob === "stageMm"
+      axis || knob?.endsWith("Rad") || knob === "stageMm"
         ? "ns-resize"
         : index >= 0
           ? "move"
@@ -1333,22 +1509,50 @@ button("theme").onclick = () => {
     localStorage.setItem("viota.theme", root.dataset.theme);
   } catch {}
 };
-function example(assemblies?: Assembly[]) {
+function example(name?: keyof typeof examples) {
   cancelPlacement();
   view.detector.reset();
-  if (!isDemo()) workspace = project;
+  const workspace = project.workspace ?? project;
+  const next = name
+    ? {
+        beamHeightMm: 105,
+        assemblies: examples[name](),
+        example: name,
+        workspace,
+      }
+    : workspace;
   selected =
-    assemblies && isOct(assemblies) ? assemblies.findIndex(foldMirror) : 0;
-  commit(assemblies ? { beamHeightMm: 105, assemblies } : workspace);
+    name === "Swept-source OCT"
+      ? next.assemblies.findIndex(foldMirror)
+      : name === "Confocal microscope"
+        ? next.assemblies.findIndex((a) => a.optic === "Slide")
+        : next.assemblies.length
+          ? 0
+          : -1;
+  commit(next);
   panel.parentElement!.scrollTop = 0;
   if (isDemo())
-    (byId("detector") as HTMLDetailsElement).open = canvas.clientWidth >= 640;
+    (
+      byId(interferometer() ? "detector" : "microscope") as HTMLDetailsElement
+    ).open = canvas.clientWidth >= 640;
   view.frame("3D", isDemo());
 }
-button("demo").onclick = () => example(isDemo() ? undefined : michelson());
-button("oct").onclick = () => example(oct());
-button("resetDemo").onclick = () =>
-  example(isOct(project.assemblies) ? oct() : michelson());
+button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
+button("oct").onclick = () => example("Swept-source OCT");
+button("confocal").onclick = () => example("Confocal microscope");
+button("resetMicroscope").onclick = button("resetDemo").onclick = () =>
+  example(project.example);
+button("examples").onclick = () => {
+  cancelPlacement();
+  menu("Examples");
+  rows(
+    (Object.keys(examples) as (keyof typeof examples)[]).map((name) => ({
+      name,
+      detail: "",
+      action: () => example(name),
+    })),
+  );
+};
 for (const id of ["editSource", "editStage", "editSample"])
   button(id).onclick = () => {
     selected = project.assemblies.findIndex((a) =>
