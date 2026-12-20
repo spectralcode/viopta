@@ -1,6 +1,6 @@
 # viota — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser and explore a Michelson interferometer. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser and explore a Michelson interferometer or a free-space swept-source OCT system. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
 
 ## Try it
 
@@ -17,6 +17,14 @@ At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round 
 
 Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Arrow keys move one grid step. Escape cancels placement. Switch between **Realistic** and **Fast** at any time. **Save image** downloads a PNG. Only the rendering mode persists across reloads.
 
+## Swept-source OCT
+
+Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cube sends light toward a sample and a folded reference arm. The sample return passes through that cube. Two mirrors turn the reference beam through 90° each. A second cube recombines the fields. Two matched detector heads feed one balanced receiver.
+
+- **Reference · PT1** moves both mirrors together. Each mirror retains its own pitch and yaw. Try **+200 µm** with the default sample. The reference path grows by 400 µm and the A-scan peak moves to zero. At **+1000 µm** the peak appears at 800 µm. The path difference keeps its sign while the A-scan shows absolute depth.
+- **Edit source** starts at 850 nm, 30 nm span (835–865 nm) and 20 kHz. At 100% active sweep each record takes 50 µs. Doubling the rate doubles the mean beat frequency at a fixed path difference. Open **Sweep, direction and spectrum** to change the instantaneous linewidth, active fraction, sweep law, direction and samples per sweep.
+- **Sample depth** adjusts a single reflector in air. The initial depth is 200 µm and reflectivity is 4%. The detector shows optical powers at the center wavelength, the power difference over time and the A-scan. The time axis zooms into the start of dense fringes. The depth calculation uses the entire sweep.
+
 ## Run locally
 
 Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run dev`. Run `npm test` for the mechanical and optical checks. `npm run build` type-checks and writes a static site to `dist/`. Use `npm run preview` to test that build. The relative asset URLs support a GitHub Pages project path.
@@ -25,7 +33,9 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 - The table has a 25 mm grid and a 12.5 mm border. Slotted bases bolted directly to the table use two M6 × 20 mm screws with ISO 7089 flat washers. Collision checks cover base footprints and the full travel of the PT1 carriage and drum. Check hardware fit, thread engagement and hand clearance separately.
 - Mirror A uses the standard Thorlabs PT1 with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse BA1/M base fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.
-- The free table traces each source independently through spherical lenses and plane mirrors, up to 24 encounters. A source reports rays that meet different parts or end differently from the center ray. Only the Michelson detector combines fields. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
+- The OCT reference uses one PT1 with a proposed 75 × 140 × 10 mm adapter plate and four 1/4-20 screws with washers. Two posts 100 mm apart support KM100 mounts on offset plates. The coordinates refer to the inner table screw. Verify load, clearances and fastener engagement before using real hardware.
+- The OCT model integrates the fields over two ideal 4 mm detector disks. It assumes constant power during a sweep, Gaussian instantaneous linewidth and fixed beam geometry, dispersion and spatial overlap at the center wavelength. It omits sample scattering, detector electronics, noise and polarization-dependent losses. A wavelength-linear sweep is resampled uniformly in wavenumber. The A-scan uses background subtraction, a Hann window, a zero-padded Fourier transform and peak interpolation. The peak readout suppresses signals below 0.01% of source power and flags undersampling.
+- The free table traces each source independently through spherical lenses and plane mirrors, up to 24 encounters. A source reports rays that meet different parts or end differently from the center ray. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
 - Realistic mode integrates scattered light through the beam volume. Its width follows the propagated envelope, with a small minimum width for visibility. For clipped and uniform beams the renderer samples the transverse field halfway along each segment. Fast mode uses a single sample and an idealized profile. Both use the same detector calculation.
 - Gaussian diameter is measured at 1/e² intensity at the emitting aperture. The half-angle is the signed geometric slope at that radius. Zero gives a flat wavefront and negative values converge. Clipping counts sample 317 geometric rays within the diameter using Snell's law and wavelength-dependent N-BK7 dispersion. Small objects can fall between samples.
 - The Michelson detector combines two complex scalar fields at one output of an ideal 50/50 splitter. Each lens pass includes both surface powers, glass thickness and optical path. Wavefront curvature and Gouy phase follow a Gaussian reference. Uniform profiles and aperture diffraction use scaled Fresnel propagation on a 128 × 128 grid. The screen averages fine fringes over a finite pixel and reduces exposure at tight foci.

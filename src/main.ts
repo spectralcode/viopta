@@ -14,6 +14,11 @@ import {
   turnAssembly,
   washer,
   michelson,
+  oct,
+  isOct,
+  foldMirror,
+  replaceAssembly,
+  adapter,
   micrometer,
   type Assembly,
   type Base,
@@ -21,7 +26,13 @@ import {
 } from "./catalog";
 import { icon, decorate } from "./icons";
 import { lensAlignment } from "./interference";
-import { defaults, lightFor, spectrum, type Light } from "./source";
+import {
+  defaults,
+  sweptSource,
+  lightFor,
+  spectrum,
+  type Light,
+} from "./source";
 import * as view from "./view";
 import { byId, thumbnail } from "./view";
 
@@ -59,11 +70,27 @@ function close() {
   view.highlight("");
 }
 function refresh() {
+  const swept = isOct(project.assemblies);
+  button("oct").hidden = isDemo();
+  button("demo").title = isDemo()
+    ? "Return to your table"
+    : "Open the Michelson interferometer";
+  document.querySelector(".name")!.textContent = swept
+    ? "Swept-source OCT"
+    : "Optical table";
   button("demo").setAttribute("aria-pressed", String(isDemo()));
   button("demo").innerHTML =
     icon(isDemo() ? "back" : "orbit") + (isDemo() ? "Exit demo" : "Michelson");
   byId("detector").hidden = !isDemo();
   if (isDemo()) {
+    byId("michelsonDisplay").hidden = swept;
+    byId("stageLabel").textContent = swept
+      ? "Reference · PT1"
+      : "Mirror A · PT1";
+    button("editStage").title = swept
+      ? "Move both reference mirrors"
+      : "Adjust the micrometer on mirror A";
+    byId("octDisplay").hidden = byId("editSample").hidden = !swept;
     const source = project.assemblies.find((a) => a.role === "Source")!;
     input("beamSize").value = String(lightFor(source).diameterMm);
     byId("diameter").textContent = lightFor(source).diameterMm + " mm";
@@ -96,8 +123,7 @@ function edit(a: Assembly) {
     inspect();
     return;
   }
-  const assemblies = project.assemblies.slice();
-  assemblies[selected] = a;
+  const assemblies = replaceAssembly(project.assemblies, selected, a);
   commit({ ...project, assemblies });
 }
 function others() {
@@ -273,6 +299,22 @@ function beamHeight(id?: Optic, attach = false) {
 }
 function partList(a: Assembly) {
   const parts = [];
+  if (
+    a.role === "Sample" ||
+    a.role === "Recombiner" ||
+    a.role?.startsWith("Detector") ||
+    (a.role === "Beam splitter" && isOct(project.assemblies))
+  )
+    parts.push({
+      name: title(a),
+      id:
+        a.role === "Sample"
+          ? "Single reflector"
+          : a.role.startsWith("Detector")
+            ? "Balanced pair · Ø4 mm"
+            : "50/50 cube",
+      key: "head",
+    });
   if (a.optic) {
     const o = optics[a.optic];
     parts.push(
@@ -281,7 +323,11 @@ function partList(a: Assembly) {
         id: a.optic === "Source" ? lightFor(a).wavelengthNm + " nm" : a.optic,
         key: "optic",
       },
-      { name: o.type + " mount", id: o.mount, key: "mount" },
+      {
+        name: o.type + " mount",
+        id: foldMirror(a) ? "KM100 · Offset plate" : o.mount,
+        key: "mount",
+      },
     );
   }
   if (a.post)
@@ -296,7 +342,7 @@ function partList(a: Assembly) {
   const onStage = a.stageMm !== undefined;
   if (onStage)
     parts.push({
-      name: "Micrometer stage",
+      name: foldMirror(a) ? "Shared stage" : "Micrometer stage",
       id: `${micrometer.id} · ${2 * micrometer.limitMm} mm travel`,
       key: "stage",
     });
@@ -318,6 +364,14 @@ function partList(a: Assembly) {
 }
 function replacements(key: string) {
   const a = current();
+  if (key === "head") {
+    menu(title(a));
+    popup.insertAdjacentHTML(
+      "beforeend",
+      `<p>${a.role === "Sample" ? "A single reflecting surface moves along the sample arm. Depth is measured in air." : a.role?.startsWith("Detector") ? "The two matched heads feed a single balanced photodetector. The receiver subtracts the − channel from the + channel." : a.role === "Recombiner" ? "The second 50/50 cube combines the reference and sample fields at both detector ports." : "The first 50/50 cube launches the two arms and sends half the sample return toward the second cube."}</p>`,
+    );
+    return;
+  }
   if (key === "stage") {
     close();
     input("travel").select();
@@ -331,6 +385,14 @@ function replacements(key: string) {
   const part = partList(a).find((p) => p.key === key)!;
   menu("Replace " + part.name.toLowerCase());
   view.highlight(key);
+  if (foldMirror(a) && key === "mount") {
+    popup.querySelector("h2")!.textContent = part.name;
+    popup.insertAdjacentHTML(
+      "beforeend",
+      `<p>Each KM100 sits on an offset plate that centers its mirror face over the post. Both posts ride on one ${adapter.width} × ${adapter.depth} × ${adapter.height} mm adapter with four 1/4-20 screws and flat washers.</p>`,
+    );
+    return;
+  }
   if (a.stageMm !== undefined && (key === "base" || key === "mount")) {
     popup.querySelector("h2")!.textContent = part.name;
     popup.insertAdjacentHTML(
@@ -518,28 +580,55 @@ function fill(slider: HTMLInputElement) {
 let advanced = false;
 function sourceControls(a: Assembly) {
   const light = lightFor(a);
-  const change = (patch: Partial<Light>) =>
+  const swept = light.sweepNm > 0;
+  const change = (patch: Partial<Light>) => {
+    advanced = (byId("moreLight") as HTMLDetailsElement).open;
     edit({ ...a, light: { ...light, ...patch } });
+  };
   const fields: [
-    Exclude<keyof Light, "gaussian" | "enabled">,
+    Exclude<keyof Light, "gaussian" | "enabled" | "linearK" | "reverse">,
     string,
     string,
     number,
     number,
   ][] = [
-    ["wavelengthNm", "Wavelength", "nm", 350, 2000],
+    [
+      "wavelengthNm",
+      swept ? "Center wavelength" : "Wavelength",
+      "nm",
+      swept ? 700 : 350,
+      swept ? 1800 : 2000,
+    ],
     ["powerMw", "Power", "mW", 0, 1000],
     ["diameterMm", "Beam diameter", "mm", 0.1, 12],
     ["divergenceMrad", "Beam half-angle", "mrad", -100, 100],
     ["elevationDeg", "Elevation", "°", -30, 30],
-    ["bandwidthNm", "Bandwidth (FWHM)", "nm", 0, 20],
+    [
+      "bandwidthNm",
+      swept ? "Instantaneous FWHM" : "Bandwidth (FWHM)",
+      "nm",
+      0,
+      20,
+    ],
     ["polarizationDeg", "Linear polarization", "°", -180, 180],
   ];
+  if (swept) {
+    fields.splice(
+      1,
+      0,
+      ["sweepNm", "Sweep span", "nm", 1, 300],
+      ["sweepRateKhz", "Sweep rate", "kHz", 0.1, 2000],
+    );
+    fields.push(["dutyPercent", "Active sweep", "%", 1, 100]);
+  }
+  const visible = swept ? 6 : 4;
   const controls = fields.map(
     ([id, label, unit]) =>
       `<div class="control"><label for="${id}">${label}</label>${number(id, label, light[id], unit)}</div>`,
   );
-  const presets = [405, 488, 532, 632.8, 1064];
+  const presets = swept
+    ? [850, 1060, 1310, 1550]
+    : [405, 488, 532, 632.8, 1064];
   panel.querySelector(".heading")!.insertAdjacentHTML(
     "afterend",
     `
@@ -549,21 +638,36 @@ function sourceControls(a: Assembly) {
       ${controls[0]}
       <div class="presets">${presets.map((n) => `<button data-nm="${n}" aria-pressed="${n === light.wavelengthNm}" title="${n} nm"><i style="background:rgb(${spectrum(n).rgb})"></i>${n}</button>`).join("")}</div>
       ${spectrum(light.wavelengthNm).falseColor ? "<small>Outside visible range · false color</small>" : ""}
-      ${controls.slice(1, 4).join("")}
-      <details id="moreLight" ${advanced ? "open" : ""}><summary>Direction and spectrum</summary>
-      ${controls.slice(4).join("")}
-      <p>Mount rotation sets azimuth from +X. A negative half-angle converges. Zero bandwidth gives full coherence. Select the screen to add an analyzer.</p></details>
+      ${controls.slice(1, visible).join("")}
+      <details id="moreLight" ${advanced ? "open" : ""}><summary>${swept ? "Sweep, direction and spectrum" : "Direction and spectrum"}</summary>
+      ${controls.slice(visible).join("")}
+      ${
+        swept
+          ? `<label class="control">Sweep law<select id="law"><option value="k">Linear in k</option><option value="lambda">Linear in λ</option></select></label>
+      <label class="control">Direction<select id="sweepDirection"><option value="forward">Long to short λ</option><option value="reverse">Short to long λ</option></select></label>
+      <label class="control">Samples per sweep<select id="samples">${[512, 1024, 2048, 4096, 8192, 16384].map((n) => `<option>${n}</option>`).join("")}</select></label>`
+          : ""
+      }
+      <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
       ${isDemo() ? "" : '<small id="beamStatus"></small>'}
       <button id="defaults" class="link">Reset source</button>
     </div>`,
   );
-  const more = byId("moreLight") as HTMLDetailsElement;
-  more.ontoggle = () => {
-    advanced = more.open;
-  };
+  if (swept) {
+    const law = byId("law") as HTMLSelectElement;
+    const direction = byId("sweepDirection") as HTMLSelectElement;
+    const samples = byId("samples") as HTMLSelectElement;
+    law.value = light.linearK ? "k" : "lambda";
+    law.onchange = () => change({ linearK: law.value === "k" });
+    direction.value = light.reverse ? "reverse" : "forward";
+    direction.onchange = () =>
+      change({ reverse: direction.value === "reverse" });
+    samples.value = String(light.samplesPerSweep);
+    samples.onchange = () => change({ samplesPerSweep: +samples.value });
+  }
   input("enabled").onchange = () =>
     change({ enabled: input("enabled").checked });
-  button("defaults").onclick = () => change(defaults);
+  button("defaults").onclick = () => change(swept ? sweptSource : defaults);
   button("gaussian").onclick = () => change({ gaussian: true });
   button("uniform").onclick = () => change({ gaussian: false });
   panel
@@ -589,6 +693,45 @@ function sourceControls(a: Assembly) {
     };
   }
 }
+function sampleControls(a: Assembly) {
+  panel.querySelector(".heading")!.insertAdjacentHTML(
+    "afterend",
+    `
+    <p>Move the reflector along the sample arm. The A-scan measures depth from equal optical paths.</p>
+    ${slider("depth", "Sample depth", Math.round(a.depthMm! * 1000), 0, 2000, "µm")}
+    ${slider("reflection", "Reflectivity", round(a.reflectivity! * 100), 0, 100, "%")}
+  `,
+  );
+  for (const id of ["depth", "reflection"]) {
+    const field = input(id),
+      range = input(id + "Range");
+    field.min = range.min;
+    field.max = range.max;
+    if (id === "depth") field.step = range.step = "1";
+    const next = () =>
+      id === "depth"
+        ? { ...a, depthMm: +range.value / 1000 }
+        : { ...a, reflectivity: +range.value / 100 };
+    fill(range);
+    range.oninput = () => {
+      field.value = range.value;
+      fill(range);
+      view.update(next());
+    };
+    range.onchange = () => edit(next());
+    field.onchange = () => {
+      if (!field.validity.valid || !field.value) {
+        inspect();
+        return;
+      }
+      range.value = field.value;
+      edit(next());
+    };
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") field.blur();
+    };
+  }
+}
 function stageReading(mm: number) {
   return String(Number((mm * 1000).toFixed(5)));
 }
@@ -606,7 +749,7 @@ function stageControls(a: Assembly) {
     `
     <div class="stage">
       <div class="control"><label for="travel">${micrometer.id} micrometer</label>${number("travel", "Micrometer travel", Number(stageReading(mm)), "µm")}</div>
-      <input id="stageRange" aria-label="Move mirror ${a.role}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
+      <input id="stageRange" aria-label="${foldMirror(a) ? "Move both reference mirrors" : "Move mirror A"}" type="range" min="-${limit}" max="${limit}" step="1" value="${stageReading(mm)}">
       <div class="increments">
         <button data-step="-${division}">−${division} µm</button>
         <button data-step="${-quarter}" title="Retract ${quarter} µm">−λ/4</button>
@@ -614,6 +757,7 @@ function stageControls(a: Assembly) {
         <button data-step="${division}">+${division} µm</button>
       </div>
       <div class="detector-actions"><small>λ/4 = ${quarter} µm</small><button class="link" id="centerStage">Center stage</button></div>
+      ${foldMirror(a) ? "<small>Both mirrors move together. The reference path changes by twice the travel.</small>" : ""}
     </div>`,
   );
   const field = input("travel"),
@@ -664,7 +808,7 @@ function inspect() {
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${a.role ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="Delete" ${a.role ? "hidden" : ""}>${icon("bin")}</button>
  </div>
  ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div><button id="level" class="link">Reset tilt</button></details>` : ""}
- <h3>Placement</h3>
+ <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${number("x", "X", a.xMm)}${number("y", "Y", a.yMm)}</div>
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
@@ -673,9 +817,13 @@ function inspect() {
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
      const info =
-       ["washers", "screws", "mount", "stage"].includes(p.key) ||
+       ["washers", "screws", "mount", "stage", "head"].includes(p.key) ||
        (p.key === "base" && a.stageMm !== undefined);
-     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${thumbnail(a, p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
+     const owner =
+       p.key === "stage" && foldMirror(a)
+         ? project.assemblies.find((b) => b.role === "Reference 1")!
+         : a;
+     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${thumbnail(owner, p.key === "head" ? "mount" : p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
@@ -730,6 +878,7 @@ function inspect() {
     button("attach").onclick = () => catalog(true);
   }
   if (a.optic === "Source") sourceControls(a);
+  if (a.role === "Sample") sampleControls(a);
   if (a.role === "Screen") {
     panel
       .querySelector(".heading")!
@@ -975,6 +1124,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob } = view.hit(e);
+    canvas.title = index >= 0 ? title(project.assemblies[index]) : "";
     canvas.style.cursor =
       knob?.endsWith("Rad") || knob === "stageMm"
         ? "ns-resize"
@@ -1014,24 +1164,27 @@ function mode(real: boolean) {
   } catch {}
 }
 decorate();
-button("demo").onclick = () => {
+function example(assemblies?: Assembly[]) {
   cancelPlacement();
   if (!isDemo()) workspace = project;
-  selected = 0;
-  commit(isDemo() ? workspace : { beamHeightMm: 105, assemblies: michelson() });
+  selected =
+    assemblies && isOct(assemblies) ? assemblies.findIndex(foldMirror) : 0;
+  commit(assemblies ? { beamHeightMm: 105, assemblies } : workspace);
+  panel.parentElement!.scrollTop = 0;
   if (isDemo())
     (byId("detector") as HTMLDetailsElement).open = canvas.clientWidth >= 640;
   view.frame("3D", isDemo());
-};
-button("resetDemo").onclick = () => {
-  selected = 0;
-  commit({ beamHeightMm: 105, assemblies: michelson() });
-  view.frame("3D", true);
-};
-for (const id of ["editSource", "editStage"])
+}
+button("demo").onclick = () => example(isDemo() ? undefined : michelson());
+button("oct").onclick = () => example(oct());
+button("resetDemo").onclick = () =>
+  example(isOct(project.assemblies) ? oct() : michelson());
+for (const id of ["editSource", "editStage", "editSample"])
   button(id).onclick = () => {
     selected = project.assemblies.findIndex((a) =>
-      id === "editStage" ? a.stageMm !== undefined : a.role === "Source",
+      id === "editStage"
+        ? a.stageMm !== undefined
+        : a.role === (id === "editSample" ? "Sample" : "Source"),
     );
     view.select(selected);
     inspect();
@@ -1085,7 +1238,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (
-    (e.target as Element).matches("input") ||
+    (e.target as Element).matches("input,select") ||
     document.querySelector("dialog")!.open
   )
     return;

@@ -1,6 +1,14 @@
 import { Line3, Quaternion, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
-import { table, carriage, type Assembly } from "./catalog.ts";
+import {
+  table,
+  carriage,
+  diodeRadiusMm,
+  foldMirror,
+  mirrorOffsetMm,
+  isOct,
+  type Assembly,
+} from "./catalog.ts";
 import {
   axis,
   launch,
@@ -67,7 +75,13 @@ export function mirrorPlane(a: Assembly) {
   const normal = new V(0, -1, 0)
     .applyAxisAngle(new V(1, 0, 0), a.pitchRad ?? 0)
     .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
-  return { point: center(a).addScaledVector(facing(a), 15.04), normal };
+  return {
+    point: center(a).addScaledVector(
+      facing(a),
+      foldMirror(a) ? 0 : mirrorOffsetMm,
+    ),
+    normal,
+  };
 }
 
 function beamPath(start: V, source: Assembly) {
@@ -79,6 +93,7 @@ function beamPath(start: V, source: Assembly) {
     radii = [wave.radius];
   const spots: { point: V; radius: number; normal: V; index: number }[] = [];
   const sections: {
+    weight: number;
     spread: number;
     fraction: number;
     glass: boolean;
@@ -86,12 +101,14 @@ function beamPath(start: V, source: Assembly) {
     right: V;
     up: V;
   }[] = [];
-  let length = 0,
+  let weight = 1,
+    length = 0,
     opticalLength = 0,
     lensCount = 0;
   function add(p: V, glass = false) {
     const length = p.distanceTo(path[path.length - 1]);
     sections.push({
+      weight,
       spread: glass ? 0 : wave.slopeSquared * length ** 2,
       fraction: transverse.power,
       glass,
@@ -199,6 +216,12 @@ function beamPath(start: V, source: Assembly) {
     shadow,
     advance,
     lens,
+    attenuate(factor: number) {
+      weight *= factor;
+    },
+    get weight() {
+      return weight;
+    },
     get length() {
       return length;
     },
@@ -396,11 +419,11 @@ export function traceFree(source: Assembly, items: Assembly[]) {
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[]) {
-  const demo = items.some((a) => a.role === "Beam splitter")
-    ? trace(items)
-    : undefined;
-  const paths = demo
-    ? [demo.a.path, demo.b.path]
+  const paths = items.some((a) => a.role === "Beam splitter")
+    ? (isOct(items)
+        ? [trace(items, "Detector +"), trace(items, "Detector −")]
+        : [trace(items)]
+      ).flatMap(({ a, b }) => [a.path, b.path])
     : items
         .filter((a) => a.optic === "Source")
         .map((a) => traceFree(a, items).path);
@@ -425,59 +448,99 @@ export function lensAlignment(items: Assembly[]) {
   };
 }
 
-// Follow the two contributions reaching the detector port of an ideal 50/50 splitter.
-export function trace(assemblies: Assembly[]) {
+// Follow both contributions to one detector port. A is the OCT sample path.
+export function trace(
+  assemblies: Assembly[],
+  port: "Screen" | "Detector +" | "Detector −" = isOct(assemblies)
+    ? "Detector +"
+    : "Screen",
+) {
   const station = (role: Assembly["role"]) =>
     assemblies.find((a) => a.role === role)!;
   const source = station("Source"),
     light = lightFor(source),
     start = center(source);
   const { direction } = launch(source);
-  const detector = station("Screen"),
+  const detector = station(port),
     screen = center(detector);
   const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
-  const end = { point: screen, normal: facing(detector).negate() };
-  const cube = station("Beam splitter");
-  const splitter = {
+  const oct = port !== "Screen";
+  const end = {
+    point: screen,
+    normal: facing(detector).multiplyScalar(oct ? 1 : -1),
+  };
+  const split = (cube: Assembly, reflect: boolean, name: string) => ({
     point: center(cube),
     normal: new V(1, -1, 0).normalize().applyAxisAngle(axis, cube.rotationRad),
-  };
+    reflect,
+    name,
+    splitter: true,
+    power: 0.5,
+  });
+  const mirror = (a: Assembly, name: string) => ({
+    ...mirrorPlane(a),
+    name,
+    reflect: true,
+    splitter: false,
+    power: 1,
+  });
+  const cube = station("Beam splitter");
+  function route(id: "A" | "B") {
+    const first = split(cube, oct ? id === "A" : id === "B", "Beam splitter");
+    const back = split(cube, !oct && id === "A", "Return at splitter");
+    if (!oct) return [first, mirror(station(id), "Mirror " + id), back];
+    const last = split(
+      station("Recombiner"),
+      (port === "Detector +") === (id === "A"),
+      "Recombiner",
+    );
+    if (id === "B")
+      return [
+        first,
+        mirror(station("Reference 1"), "Reference mirror 1"),
+        mirror(station("Reference 2"), "Reference mirror 2"),
+        last,
+      ];
+    const target = station("Sample"),
+      normal = facing(target);
+    return [
+      first,
+      {
+        point: center(target).addScaledVector(normal, -target.depthMm!),
+        normal,
+        reflect: true,
+        name: "Sample",
+        splitter: false,
+        power: target.reflectivity!,
+      },
+      back,
+      last,
+    ];
+  }
   const items = assemblies.filter((a) => !a.role);
   const n = glassIndex(light.wavelengthNm);
   function arm(id: "A" | "B") {
-    const mirror = mirrorPlane(station(id));
-    const surfaces = [
-      { ...splitter, reflect: id === "B", name: "Beam splitter" },
-      { ...mirror, reflect: true, name: "Mirror " + id },
-      { ...splitter, reflect: id === "A", name: "Return at splitter" },
-    ];
+    const surfaces = route(id);
     let splitIndex = 0,
       returnIndex = 0;
     function walk(p: V, d: V, beam?: Path) {
       for (const s of surfaces) {
         const fail = flight(p, d, items, n, { beam, target: s });
         if (fail) return fail;
-        if (s.point === mirror.point && d.dot(s.normal) >= 0) return s.name;
-        const radius =
-          s.point === mirror.point
-            ? p.distanceTo(s.point)
-            : Math.hypot(
-                (p.x - s.point.x) * s.normal.y - (p.y - s.point.y) * s.normal.x,
-                p.z - s.point.z,
-              );
-        const clear = s.point === mirror.point ? 12 : 11.45;
+        if (!s.splitter && d.dot(s.normal) >= 0) return s.name;
+        const radius = !s.splitter
+          ? p.distanceTo(s.point)
+          : Math.hypot(
+              (p.x - s.point.x) * s.normal.y - (p.y - s.point.y) * s.normal.x,
+              p.z - s.point.z,
+            );
+        const clear = s.splitter ? 11.45 : 12;
         if (!beam && radius > clear) return s.name;
-        beam?.aperture(
-          p,
-          d,
-          s.point,
-          s.normal,
-          clear,
-          s.point === splitter.point,
-        );
+        beam?.aperture(p, d, s.point, s.normal, clear, s.splitter);
         if (beam && radius > clear + 3 * beam.wave.radius) return s.name;
         if (beam && s === surfaces[0]) splitIndex = beam.path.length - 1;
-        if (beam && s === surfaces[2]) returnIndex = beam.path.length - 1;
+        if (beam && s === surfaces.at(-1)) returnIndex = beam.path.length - 1;
+        beam?.attenuate(s.power);
         if (s.reflect) {
           beam?.reflect(s.normal);
           d.reflect(s.normal);
@@ -488,12 +551,14 @@ export function trace(assemblies: Assembly[]) {
       if (
         d.dot(end.normal) >= 0 ||
         (!beam &&
-          Math.max(
-            Math.abs(p.clone().sub(screen).dot(horizontal)),
-            Math.abs(p.z - screen.z),
-          ) > 12.7)
+          (oct
+            ? p.distanceTo(screen) > diodeRadiusMm
+            : Math.max(
+                Math.abs(p.clone().sub(screen).dot(horizontal)),
+                Math.abs(p.z - screen.z),
+              ) > 12.7))
       )
-        return "Screen";
+        return port;
       return "";
     }
     const beam = beamPath(start, source),

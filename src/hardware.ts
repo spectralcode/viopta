@@ -3,6 +3,10 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import {
   bases,
   carriage,
+  diodeRadiusMm,
+  foldMirror,
+  adapter,
+  mirrorOffsetMm,
   micrometer,
   baseHeight,
   offset,
@@ -295,6 +299,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
   const dark = finish(0x080a0c, 0.15, 0.68, real);
   const edge = real ? 0.36 : 0;
   const onStage = a.stageMm !== undefined;
+  const stageOwner = onStage && a.role !== "Reference 2";
 
   function bolt(
     body: T.Group,
@@ -376,7 +381,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
   const slide = new T.Group(),
     drum = new T.Group();
   const drumLength = 51.5;
-  if (onStage) {
+  if (stageOwner) {
     const stage = part("stage");
     const {
       lengthMm: l,
@@ -452,6 +457,33 @@ export function makeAssembly(a: Assembly, real: boolean) {
       }
     }
     mesh(slide, plate(deck, 3.6, real ? 0.25 : 0), black, 0, 0, h - 3.6);
+    if (foldMirror(a)) {
+      const { width, depth, height } = adapter;
+      const plateCenter = -table.pitch / 2;
+      const shape = rounded(
+        plateCenter - width / 2 + edge,
+        -depth / 2 + edge,
+        width - 2 * edge,
+        depth - 2 * edge,
+        3,
+      );
+      for (const x of [-p, p])
+        for (const y of [-2 * p, 2 * p]) {
+          shape.holes.push(bore(3.6, 32, x, y));
+          mesh(
+            slide,
+            ring(washer.outerMm / 2, washer.innerMm / 2, washer.thicknessMm),
+            steel,
+            x,
+            y,
+            h + height,
+          );
+          const top = h + height + washer.thicknessMm;
+          mesh(slide, ring(3.175, 0, 19.05), steel, x, y, top - 19.05);
+          bolt(slide, x, y, top, 5, 6, steel);
+        }
+      mesh(slide, plate(shape, height, edge), black, 0, 0, h);
+    }
 
     // The drive projects from the outboard (+X) end, opposite mirror A's face.
     mesh(
@@ -611,6 +643,55 @@ export function makeAssembly(a: Assembly, real: boolean) {
         optic.add(label);
         for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
       }
+    } else if (a.role === "Sample" || a.role?.startsWith("Detector")) {
+      const sample = a.role === "Sample";
+      const port = sample ? 12 : diodeRadiusMm;
+      mesh(
+        mount,
+        plate(rounded(-9, -5, 18, 16, 1.2), 12, edge),
+        black,
+        0,
+        0,
+        -25.4,
+      );
+      if (sample) {
+        mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x =
+          -Math.PI / 2;
+        mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
+          -Math.PI / 2;
+        mesh(
+          optic,
+          new T.CircleGeometry(port, 80),
+          finish(0x74b5b7, 0.42, 0.24, real),
+        ).rotation.x = Math.PI / 2;
+      } else {
+        // A matched pair of free-space heads feeds one differential receiver.
+        mesh(
+          mount,
+          plate(rounded(-19, -18, 38, 36, 3), 23, edge),
+          anodized,
+          0,
+          29,
+        ).rotation.x = Math.PI / 2;
+        mesh(mount, ring(13, port, 6.4, real), black).rotation.x = -Math.PI / 2;
+        mesh(mount, ring(6, port, 1.4), steel, 0, -0.5).rotation.x =
+          -Math.PI / 2;
+        mesh(
+          optic,
+          new T.CircleGeometry(port, 48),
+          finish(0x253361, 0.6, 0.1, real),
+        ).rotation.x = Math.PI / 2;
+        mesh(mount, ring(3.2, 1.6, 7), brass, -12, 18, 18);
+        if (real) {
+          const label = marking("PD  " + a.role!.slice(-1), 17);
+          label.position.set(4, 17, 18.05);
+          mount.add(label);
+          for (const x of [-15, 15])
+            for (const z of [-14, 14])
+              mesh(mount, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
+                -Math.PI / 2;
+        }
+      }
     } else if (a.role === "Screen") {
       mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
       mesh(
@@ -747,12 +828,22 @@ export function makeAssembly(a: Assembly, real: boolean) {
         mirror.layers.set(1);
         mirror.camera.layers.enable(2);
         mirror.rotation.x = Math.PI / 2;
-        mirror.position.y = -15.04;
+        mirror.position.y = -mirrorOffsetMm;
         optic.add(mirror);
         coating.transparent = true;
         coating.opacity = 0.24;
       }
       face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, optic);
+      // The reference mounts sit on offset plates with each face over its post.
+      if (foldMirror(a))
+        mesh(
+          mount,
+          plate(rounded(-10, -23, 20, 31, 2), 5, edge),
+          black,
+          0,
+          0,
+          -offset(a),
+        );
     } else {
       face(ring(15.25, 11.45, 10.2), black, 0, 5.1, 0);
       mesh(mount, new T.BoxGeometry(10, 10.2, 8), anodized, 0, 0, -18.1);
@@ -785,8 +876,8 @@ export function makeAssembly(a: Assembly, real: boolean) {
     glass.add(...optic.children.slice());
     optic.add(glass);
     for (const g of [front, glass]) {
-      for (const child of g.children) child.position.y += 15.04;
-      g.position.y = -15.04;
+      for (const child of g.children) child.position.y += mirrorOffsetMm;
+      g.position.y = -mirrorOffsetMm;
     }
   }
   function update(data: Assembly) {
@@ -826,6 +917,11 @@ export function makeAssembly(a: Assembly, real: boolean) {
     for (const group of [mount, optic]) {
       group.rotation.z = data.rotationRad;
       group.position.z = data.heightMm;
+      if (foldMirror(data)) group.translateY(mirrorOffsetMm);
+    }
+    if (data.role === "Sample") {
+      optic.position.set(0, 0, data.heightMm);
+      optic.translateY(data.depthMm!);
     }
   }
   update(a);

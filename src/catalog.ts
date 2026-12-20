@@ -1,4 +1,4 @@
-import type { Light } from "./source";
+import { sweptSource, type Light } from "./source.ts";
 
 export const table = { width: 600, depth: 450, pitch: 25 };
 export const optics = {
@@ -72,28 +72,84 @@ export type Assembly = {
   post: number;
   postHolder: number;
   optic?: Optic;
-  role?: "Source" | "Beam splitter" | "Screen" | "A" | "B";
+  role?:
+    | "Source"
+    | "Beam splitter"
+    | "Screen"
+    | "A"
+    | "B"
+    | "Reference 1"
+    | "Reference 2"
+    | "Recombiner"
+    | "Sample"
+    | "Detector +"
+    | "Detector −";
+  depthMm?: number;
+  reflectivity?: number;
   pitchRad?: number;
   yawRad?: number;
   light?: Light;
   analyzerDeg?: number;
 };
+export const isOct = (items: Assembly[]) =>
+  items.some((a) => a.role === "Recombiner");
+export const foldMirror = (a: Assembly) =>
+  a.role === "Reference 1" || a.role === "Reference 2";
+export const adapter = { width: 75, depth: 140, height: 10, spacing: 100 };
+export const mirrorOffsetMm = 15.04;
+export const diodeRadiusMm = 2;
 export function title(a: Assembly) {
-  if (a.optic === "Source") return "Light source";
+  if (a.optic === "Source")
+    return a.light?.sweepNm ? "Swept source" : "Light source";
+  if (foldMirror(a)) return "Reference mirror " + a.role!.slice(-1);
+  if (a.role === "Recombiner") return "Recombining splitter";
   if (a.role) return a.optic ? "Mirror " + a.role : a.role;
   if (a.optic) return "Mounted " + optics[a.optic].type.toLowerCase();
   if (!a.post) return "Base";
   return a.base === "direct" ? "Post with holder" : "Post assembly";
 }
 export const baseHeight = (a: Assembly) =>
-  (a.base === "direct" ? 0 : 10) +
+  (foldMirror(a) ? adapter.height : a.base === "direct" ? 0 : 10) +
   (a.stageMm === undefined ? 0 : micrometer.heightMm);
-export function carriage(a: Assembly, travelMm = a.stageMm ?? 0) {
+export function carriage(
+  a: Assembly,
+  travelMm = a.stageMm ?? 0,
+  lateralMm = foldMirror(a)
+    ? ((a.role === "Reference 1" ? 1 : -1) * adapter.spacing) / 2
+    : 0,
+) {
   const angle = a.baseRotationRad ?? 0;
-  return { x: Math.cos(angle) * travelMm, y: Math.sin(angle) * travelMm };
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  return { x: c * travelMm - s * lateralMm, y: s * travelMm + c * lateralMm };
+}
+// Two independently adjustable heads share the PT1 anchor, orientation and travel.
+export function replaceAssembly(
+  items: Assembly[],
+  index: number,
+  next: Assembly,
+) {
+  return items.map((part, i) => {
+    if (i === index) return next;
+    if (!foldMirror(next) || !foldMirror(part)) return part;
+    const turn = (next.baseRotationRad ?? 0) - (part.baseRotationRad ?? 0);
+    const { xMm, yMm, baseRotationRad, stageMm } = next;
+    const angle = part.rotationRad + turn;
+    return {
+      ...part,
+      xMm,
+      yMm,
+      baseRotationRad,
+      stageMm,
+      rotationRad: turn
+        ? Math.atan2(Math.sin(angle), Math.cos(angle))
+        : part.rotationRad,
+    };
+  });
 }
 export const offset = (a: Assembly) =>
-  a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0;
+  (a.optic ? optics[a.optic].offset : a.role ? 25.4 : 0) +
+  (foldMirror(a) ? 5 : 0);
 export const round = (n: number) => Math.round(n * 10) / 10;
 export const clamp = (n: number, min: number, max: number) =>
   Math.min(max, Math.max(min, n));
@@ -153,8 +209,11 @@ export function footprint(a: Assembly) {
       : a.base === "direct"
         ? 25
         : 75;
-  const depth =
-    a.stageMm === undefined ? bases[a.base].width : micrometer.widthMm;
+  const depth = foldMirror(a)
+    ? adapter.depth
+    : a.stageMm === undefined
+      ? bases[a.base].width
+      : micrometer.widthMm;
   return Math.abs(Math.sin(a.baseRotationRad ?? 0)) > 0.5
     ? { width: depth, depth: width }
     : { width, depth };
@@ -166,6 +225,7 @@ export const footprintOffset = (a: Assembly) =>
     a.stageMm === undefined
       ? 0
       : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
+    0,
   );
 export function snap(a: Assembly, xMm: number, yMm: number) {
   const { width, depth } = footprint(a);
@@ -191,6 +251,7 @@ export function overlaps(a: Assembly, others: Assembly[]) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
   return others.some((b) => {
+    if (foldMirror(a) && foldMirror(b) && a.role !== b.role) return false;
     const other = footprintOffset(b);
     return (
       Math.abs(a.xMm + shift.x - b.xMm - other.x) * 2 <
@@ -228,6 +289,57 @@ export function michelson(): Assembly[] {
       xMm: 187.5,
       yMm: 187.5,
       rotationRad: Math.PI / 2,
+    },
+  ];
+}
+
+// Equal air paths to the recombiner at zero sample depth.
+export function oct(): Assembly[] {
+  const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
+  const station = { ...support, optic: undefined };
+  const reference: Assembly = {
+    ...support,
+    base: "direct",
+    post: 30,
+    postHolder: 40,
+    stageMm: 0,
+    xMm: 437.5,
+    yMm: 187.5,
+  };
+  return [
+    {
+      ...station,
+      role: "Sample",
+      xMm: 262.5,
+      yMm: 412.5,
+      depthMm: 0.2,
+      reflectivity: 0.04,
+    },
+    {
+      ...support,
+      role: "Source",
+      optic: "Source",
+      light: { ...sweptSource },
+      xMm: 112.5,
+      yMm: 237.5,
+    },
+    { ...station, role: "Beam splitter", xMm: 262.5, yMm: 237.5 },
+    { ...reference, role: "Reference 1", rotationRad: -Math.PI / 4 },
+    { ...reference, role: "Reference 2", rotationRad: (-3 * Math.PI) / 4 },
+    { ...station, role: "Recombiner", xMm: 262.5, yMm: 137.5 },
+    {
+      ...station,
+      role: "Detector +",
+      xMm: 162.5,
+      yMm: 137.5,
+      rotationRad: Math.PI / 2,
+    },
+    {
+      ...station,
+      role: "Detector −",
+      xMm: 262.5,
+      yMm: 37.5,
+      rotationRad: Math.PI,
     },
   ];
 }

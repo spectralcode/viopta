@@ -3,6 +3,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
 import {
   carriage,
+  isOct,
+  replaceAssembly,
   footprint,
   footprintOffset,
   offset,
@@ -10,6 +12,7 @@ import {
   type Assembly,
 } from "./catalog";
 import { trace, traceFree, pattern, detectorSpan } from "./interference";
+import { scan } from "./oct";
 import { output, spectrum, type Light } from "./source";
 
 export const byId = (id: string) => document.getElementById(id)!;
@@ -38,13 +41,6 @@ function showPath(
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
-  function branchPower(i: number) {
-    if ("splitIndex" in beam) {
-      if (beam.returnIndex && i > beam.returnIndex) return power * 0.25;
-      if (beam.splitIndex && i > beam.splitIndex) return power * 0.5;
-    }
-    return power;
-  }
   if (byId("paths").getAttribute("aria-pressed") === "true") {
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -87,7 +83,8 @@ function showPath(
           tint: { value: color },
           power: {
             value:
-              branchPower(i) *
+              power *
+              section.weight *
               (map ? 1 : section.fraction) *
               (section.glass ? 0.12 : 1),
           },
@@ -156,7 +153,9 @@ function showPath(
   for (const spot of spots) {
     if (spot.index <= skip) continue;
     const incident =
-      branchPower(spot.index) * sections[spot.index - 1].fraction;
+      power *
+      sections[spot.index - 1].weight *
+      sections[spot.index - 1].fraction;
     const glow = new T.Mesh(
       new T.PlaneGeometry(1, 1),
       new T.ShaderMaterial({
@@ -217,11 +216,12 @@ function simulate() {
     }
     return;
   }
-  const result = trace(items);
-  const { light, screen, horizontal, a, b } = result;
   const stageMm = items.find((a) => a.stageMm !== undefined)!.stageMm!;
   byId("stagePosition").textContent =
     Number((stageMm * 1000).toFixed(5)) + " µm";
+  if (isOct(items)) return showScan();
+  const result = trace(items);
+  const { light, screen, horizontal, a, b } = result;
   const { falseColor } = spectrum(light.wavelengthNm);
   showPath(a, light);
   showPath(b, light, b.splitIndex);
@@ -275,6 +275,125 @@ function simulate() {
       "beforeend",
       `<div title="Optical path length of B minus A">Path difference · ${(b.opticalLength - a.opticalLength).toFixed(6)} mm</div>`,
     );
+}
+function showScan() {
+  const {
+    plus,
+    minus,
+    signal,
+    profile,
+    binMm,
+    peakMm,
+    outOfRange,
+    plusMw,
+    minusMw,
+    sweepUs,
+    cycles,
+    beatMhz,
+    pathDifferenceMm,
+  } = scan(items);
+  const { a, b, light } = plus;
+  showPath(a, light);
+  if (b.splitIndex) showPath(b, light, b.splitIndex);
+  // Both outputs share all flights up to the second cube.
+  for (const arm of [minus.a, minus.b])
+    if (arm.returnIndex) showPath(arm, light, arm.returnIndex);
+  const depth = items.find((a) => a.role === "Sample")!.depthMm!;
+  byId("sampleDepth").textContent = Math.round(depth * 1000) + " µm";
+  byId("readout").textContent = "Balanced detector";
+  byId("power").textContent =
+    `PD+ ${plusMw.toFixed(3)} · PD− ${minusMw.toFixed(3)} mW`;
+  const ctx = (byId("scan") as HTMLCanvasElement).getContext("2d")!;
+  ctx.setTransform(3.2, 0, 0, 3.2, 0, 0);
+  ctx.fillStyle = "#0d222b";
+  ctx.fillRect(0, 0, 200, 210);
+  function label(text: string, y: number, right = false) {
+    ctx.fillStyle = right ? "#b9d1da" : "#ffffff";
+    ctx.font = "11px Segoe UI, sans-serif";
+    ctx.textAlign = right ? "right" : "left";
+    ctx.fillText(text, right ? 191 : 9, y);
+  }
+  function plot(values: Float64Array, top: number, bipolar: boolean) {
+    // Keep loss of contrast visible as an arm falls out of alignment.
+    const peak = Math.max(
+      0.001,
+      0.15 * output(light),
+      ...values,
+      -Math.min(...values),
+    );
+    ctx.fillStyle = "#27404b";
+    for (let i = 0; i < 5; i++) {
+      ctx.fillRect(9 + i * 45.5, top, 0.6, 58);
+      ctx.fillRect(9, top + i * 14.5, 182, 0.6);
+    }
+    ctx.strokeStyle = bipolar ? "#5ee6cc" : "#ffbd77";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    values.forEach((v, i) =>
+      ctx.lineTo(
+        9 + (182 * i) / (values.length - 1),
+        top + (1 - v / peak) * (bipolar ? 29 : 58),
+      ),
+    );
+    ctx.stroke();
+    return peak;
+  }
+  label("Difference", 16);
+  const flat = new Float64Array(2);
+  // Change scales in steps so moving the stage visibly shifts the peak.
+  const scale = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
+  const end = Math.ceil((signal.length - 1) / scale(cycles / 26));
+  const amplitude = plot(
+    outOfRange ? flat : signal.subarray(0, end + 1),
+    24,
+    true,
+  );
+  label("±" + amplitude.toFixed(3) + " mW", 16, true);
+  label("0", 96);
+  label(
+    Number(((sweepUs * end) / (signal.length - 1)).toPrecision(4)) + " µs",
+    96,
+    true,
+  );
+  label("A-scan", 120);
+  label(
+    outOfRange
+      ? "Out of range"
+      : peakMm === null
+        ? "No peak"
+        : `Peak ${Math.round(peakMm * 1000)} µm`,
+    120,
+    true,
+  );
+  const count = Math.min(
+    profile.length,
+    Math.ceil(scale(1.05 * (peakMm ?? 0)) / binMm) + 1,
+  );
+  plot(outOfRange ? flat : profile.subarray(0, count), 128, false);
+  label("0", 201);
+  label(((count - 1) * binMm).toFixed(2) + " mm", 201, true);
+  const warnings = new Set<string>();
+  for (const arm of [a, b, minus.a, minus.b])
+    if (arm.lost)
+      warnings.add(
+        (arm.lost === arm.total ? "Blocked" : "Clipped") +
+          " · " +
+          arm.losses.join(", "),
+      );
+  if (outOfRange)
+    warnings.add("Increase samples per sweep or reduce the path difference.");
+  byId("losses").innerHTML = !output(light)
+    ? "Source off"
+    : [...warnings].map((w) => `<div class="warn">${w}</div>`).join("") +
+      (warnings.size
+        ? ""
+        : `<div>Sample − reference · ${pathDifferenceMm.toFixed(6)} mm</div>
+    <div>${peakMm === null ? "No peak" : `Mean beat · ${Number(beatMhz.toPrecision(4))} MHz`} · ${Number(sweepUs.toPrecision(4))} µs</div>`) +
+      (light.wavelengthNm - light.sweepNm / 2) +
+      "–" +
+      (light.wavelengthNm + light.sweepNm / 2) +
+      " nm" +
+      (spectrum(light.wavelengthNm).falseColor ? " · false color" : "");
 }
 function backdrop() {
   const c = document.createElement("canvas");
@@ -501,8 +620,11 @@ export function select(index: number) {
 }
 export function update(a: Assembly) {
   dirty = true;
-  models[selected].update(a);
-  items[selected] = a;
+  const next = replaceAssembly(items, selected, a);
+  next.forEach((item, i) => {
+    if (items[i] !== item) models[i].update(item);
+  });
+  items = next;
   draw();
 }
 export function previewLight(light: Light) {
@@ -603,7 +725,9 @@ export function frame(mode = "3D", all = false) {
   const stage = !full && a.stageMm !== undefined;
   const detector = byId("detector") as HTMLDetailsElement;
   const inset =
-    (demo || stage) && detector.open && mode === "3D"
+    (((demo || stage) && mode === "3D") || (full && mode === "Top")) &&
+    detector.open &&
+    !detector.hidden
       ? detector.offsetLeft + detector.offsetWidth
       : 0;
   const aspect = (width - inset) / height;
@@ -633,7 +757,9 @@ export function frame(mode = "3D", all = false) {
       ? extent * 2.35
       : extent * 2.65;
   // Center the setup in the space beside the detector.
-  if (inset) {
+  if (inset && mode === "Top")
+    controls.target.x -= (inset * extent * 1.35) / (2 * height);
+  else if (inset) {
     const left = vector.set(direction[1], -direction[0], 0).normalize();
     controls.target.addScaledVector(
       left,

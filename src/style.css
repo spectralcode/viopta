@@ -129,6 +129,9 @@ header {
 .history button {
   color: var(--muted);
 }
+#oct {
+  gap: 4px;
+}
 .segment {
   background: #f0f3f5;
   border-radius: 10px;
@@ -261,6 +264,7 @@ summary {
   margin-top: 8px;
 }
 .increments button,
+#editSample,
 #editStage {
   background: var(--tint);
   color: var(--teal);
@@ -268,6 +272,7 @@ summary {
   font-size: 12px;
 }
 .increments button:enabled:hover,
+#editSample:enabled:hover,
 #editStage:enabled:hover {
   background: #caeeeb;
 }
@@ -275,7 +280,8 @@ summary {
   align-items: center;
   color: var(--muted);
 }
-#editStage {
+#editStage,
+#editSample {
   width: 100%;
   margin-bottom: 10px;
   justify-content: space-between;
@@ -344,6 +350,24 @@ button.dial:hover:enabled {
   margin: 12px 0;
   aspect-ratio: 1;
 }
+#scan {
+  width: 100%;
+  height: auto;
+  cursor: auto;
+  border-radius: 7px;
+  margin: 10px 0 6px;
+}
+#detector[open]:has(#octDisplay:not([hidden])) {
+  min-width: 220px;
+}
+#reflectionRange {
+  margin-bottom: 16px;
+}
+#power {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
 #losses {
   font-size: 12px;
   color: #007069;
@@ -377,6 +401,14 @@ button.dial:hover:enabled {
 }
 .source .control {
   margin: 8px 0;
+}
+.source select {
+  font: inherit;
+  color: inherit;
+  background: #f5f7f9;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px;
 }
 .source input[type="checkbox"] {
   vertical-align: middle;
@@ -830,6 +862,9 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1040px) {
+  #oct span {
+    display: none;
+  }
   header {
     gap: 12px;
     padding: 0 16px;
@@ -839,10 +874,10 @@ dialog::backdrop {
   }
 }
 @media (max-width: 780px) {
-  #demo {
+  #demo,
+  #oct {
     font-size: 12px;
     padding: 4px;
-    margin-left: auto;
   }
   #demo .icon {
     display: none;

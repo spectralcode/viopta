@@ -44,9 +44,13 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Clearance | `clearanceMm` | Free distance between surfaces. |
 | Source | `source` | Emits a beam. |
 | Wavelength | `wavelengthNm` | Center wavelength of the source. |
+| Sweep span | `sweepNm` | Full wavelength range traversed in one sweep. |
+| Sweep rate | `sweepRateKhz` | Sweeps per millisecond, displayed in kHz. |
+| Active sweep | `dutyPercent` | Percentage of the sweep period spent acquiring data. |
+| Sweep law | `linearK` | Linear in wavenumber k when true and wavelength λ otherwise. |
 | Power | `powerMw` | Optical power emitted by the source in milliwatts. |
 | Beam diameter | `diameterMm` | Diameter at the source aperture, measured at 1/e² intensity for a Gaussian. |
-| Bandwidth | `bandwidthNm` | Full spectral width at half maximum. |
+| Bandwidth | `bandwidthNm` | Full spectral width at half maximum. For swept sources this is the instantaneous linewidth. |
 | Elevation | `elevationDeg` | Angle of the source above the table plane. |
 | Linear polarization | `polarizationDeg` | Source polarization angle relative to the horizontal. |
 | Linear analyzer | `analyzerDeg` | Optional transmission axis at the screen. |
@@ -55,9 +59,12 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Beam splitter | `beamSplitter` | Optic that divides an incoming beam or combines returning beams. |
 | Screen | `screen` | Surface that shows where light lands. |
 | Detector | `detector` | Measures a signal from incident light. |
+| Balanced detector | `signal` | The difference between the two detector channels, PD+ minus PD−. |
+| Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |
+| A-scan | `profile` | Depth profile recovered from one sweep. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |
 | Micrometer stage | `stageMm` | Signed carriage displacement from mid-travel in millimeters. Show the value in micrometers. |
-| Path difference | `pathDifferenceMm` | Optical path length of arm B minus that of arm A at the detector. |
+| Path difference | `pathDifferenceMm` | Optical path length of B minus A in the Michelson example and sample minus reference in OCT. |
 | Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |

@@ -32,6 +32,9 @@
       >
         Michelson
       </button>
+      <button id="oct" title="Open the free-space swept-source OCT example">
+        <span>Swept-source </span>OCT
+      </button>
       <div class="segment" id="mode" aria-label="Rendering mode">
         <button id="realistic" data-icon="sun">Realistic</button>
         <button id="fast" data-icon="bolt">Fast</button>
@@ -84,21 +87,36 @@
         </div>
         <details id="detector" class="float" hidden open>
           <summary id="readout">Detector</summary>
-          <canvas
-            id="fringes"
-            width="216"
-            height="216"
-            aria-label="Interference on a 25.4 mm screen"
-          ></canvas>
-          <div class="detector-actions">
-            <span id="span"></span
-            ><button id="fitBeam" class="link" aria-pressed="true">
-              Fit beam
-            </button>
+          <div id="michelsonDisplay">
+            <canvas
+              id="fringes"
+              width="216"
+              height="216"
+              aria-label="Interference on a 25.4 mm screen"
+            ></canvas>
+            <div class="detector-actions">
+              <span id="span"></span
+              ><button id="fitBeam" class="link" aria-pressed="true">
+                Fit beam
+              </button>
+            </div>
+          </div>
+          <div id="octDisplay" hidden>
+            <canvas
+              id="scan"
+              width="640"
+              height="672"
+              aria-label="Balanced signal over one sweep and the reconstructed A-scan"
+            ></canvas>
+            <div id="power"></div>
           </div>
           <div id="losses"></div>
+          <button id="editSample" hidden>
+            Sample depth <span id="sampleDepth"></span>
+          </button>
           <button id="editStage" title="Adjust the PT1 micrometer on mirror A">
-            Mirror A · PT1 <span id="stagePosition"></span>
+            <span id="stageLabel">Mirror A · PT1</span>
+            <span id="stagePosition"></span>
           </button>
           <label for="beamSize"
             >Beam diameter <output id="diameter"></output
@@ -168,14 +186,15 @@
       </form>
       <h2>Model details</h2>
       <p>
-        These are simplified models of metric Thorlabs parts. Use them for
-        planning. Check actual drawings, screws and clearances before building.
+        These simplified models include Thorlabs parts and generic hardware. Use
+        them for planning. Check actual drawings, screws and clearances before
+        building.
       </p>
       <p>
         The table uses a 25 mm grid. Positions refer to the base center. On the
-        PT1 this is the post position at mid-travel, above the inner table
-        screw. Mount rotation turns the head about the post. R and Shift+R turn
-        the whole assembly 90° in either direction.
+        PT1 this is the inner table screw, midway between the two OCT posts at
+        mid-travel. Mount rotation turns the head about the post. R and Shift+R
+        turn the whole assembly 90° in either direction.
       </p>
       <p>
         Height estimates allow 15 mm of post engagement and reserve 10 mm at the
@@ -200,7 +219,14 @@
         combines both fields after every lens pass. It models diffraction at
         apertures and adjusts exposure near a focus. Fit beam magnifies the
         center of the screen. The scalar paraxial approximation omits coating
-        phase, strong aberrations and the other output port.
+        phase and strong aberrations.
+      </p>
+      <p>
+        Swept-source OCT uses two ideal 50/50 cubes. The reference mirrors fold
+        the beam through two right angles. Two matched detector heads measure
+        complementary outputs. The A-scan shows absolute depth in air for a
+        single reflector, relative to equal paths. Beam geometry and spatial
+        overlap use the center wavelength.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

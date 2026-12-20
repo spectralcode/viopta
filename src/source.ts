@@ -3,6 +3,12 @@ import type { Assembly } from "./catalog";
 
 export const defaults = {
   wavelengthNm: 532,
+  sweepNm: 0,
+  sweepRateKhz: 20,
+  dutyPercent: 100,
+  samplesPerSweep: 8192,
+  linearK: true,
+  reverse: false,
   powerMw: 5,
   diameterMm: 1.8,
   divergenceMrad: 0,
@@ -11,6 +17,12 @@ export const defaults = {
   polarizationDeg: 0,
   gaussian: true,
   enabled: true,
+};
+export const sweptSource = {
+  ...defaults,
+  wavelengthNm: 850,
+  sweepNm: 30,
+  bandwidthNm: 0.01,
 };
 export type Light = typeof defaults;
 export const lightFor = (a: Assembly) => a.light ?? defaults;
