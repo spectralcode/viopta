@@ -10,7 +10,8 @@ import {
   lensData,
   isPlano,
   isMicroscopy,
-  objective,
+  objectives,
+  isObjective,
   pinholeUm,
   xyzStage,
   focalLength,
@@ -975,23 +976,43 @@ export function makeAssembly(a: Assembly, real: boolean) {
           z,
         );
       if (a.optic !== "Slide") block(15, 12, 12, -offset(a));
-      if (a.optic === "MY20X-824") {
-        const rear = objective.lengthMm - objective.frontMm;
-        const clear = objective.na * objective.workingDistanceMm;
-        face(ring(16, 5, rear - 9 + 14), steel, 0, rear - 9, 0, optic);
-        face(ring(13, 5, 9, real), anodized, 0, rear, 0, optic);
-        face(ring(14, 5, 6), anodized, 0, -14, 0, optic);
+      if (isObjective(a.optic)) {
+        const { frontMm, lengthMm, workingDistanceMm, pupilMm, na, stripe } =
+          objectives[a.optic];
+        const rear = lengthMm - frontMm;
+        const clear = na * workingDistanceMm,
+          pupil = pupilMm / 2;
+        const shoulder = Math.min(14, frontMm - 8);
+        const nose = Math.min(8, frontMm - 12);
+        const band = frontMm - nose - 2;
         face(
-          ring(14.2, 5, 2),
-          finish(0x429c54, 0.4, 0.3, real),
+          ring(16, pupil, rear - 9 + shoulder),
+          steel,
           0,
-          -20,
+          rear - 9,
           0,
           optic,
         );
-        face(ring(11, clear, objective.frontMm - 22), steel, 0, -22, 0, optic);
-        face(ring(clear, 0, objective.frontMm - 22), glass, 0, -22, 0, optic);
-        face(ring(5, 0, 9), glass, 0, rear, 0, optic);
+        face(ring(13, pupil, 9, real), anodized, 0, rear, 0, optic);
+        face(
+          ring(14, pupil, band - shoulder),
+          anodized,
+          0,
+          -shoulder,
+          0,
+          optic,
+        );
+        face(
+          ring(14.2, pupil, 2),
+          finish(stripe, 0.4, 0.3, real),
+          0,
+          -band,
+          0,
+          optic,
+        );
+        face(ring(11, clear, nose), steel, 0, nose - frontMm, 0, optic);
+        face(ring(clear, 0, nose), glass, 0, nose - frontMm, 0, optic);
+        face(ring(pupil, 0, 9), glass, 0, rear, 0, optic);
         face(ring(19, 16, 14), black, 0, 7, 0);
         mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
       } else if (a.optic === "Dichroic" || a.optic === "Channel") {

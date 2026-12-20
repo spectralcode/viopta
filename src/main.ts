@@ -2,6 +2,8 @@ import {
   bases,
   holders,
   optics,
+  objectives,
+  isObjective,
   posts,
   overlaps,
   rotate,
@@ -66,6 +68,12 @@ const input = (id: string) => byId(id) as HTMLInputElement;
 const current = () => project.assemblies[selected];
 const baseList = Object.keys(bases) as Base[];
 const opticList = Object.keys(optics) as Optic[];
+const objectiveSelect = byId("objective") as HTMLSelectElement;
+for (const [id, lens] of Object.entries(objectives)) {
+  const option = new Option(`${lens.magnification}× · NA ${lens.na}`, id);
+  option.title = `${id} · ${lens.workingDistanceMm} mm working distance · Rated with a 200 mm tube lens`;
+  objectiveSelect.add(option);
+}
 const first = standardAssembly("BA1/M", "PF10-03-P01", 105);
 const examples = {
   Michelson: michelson,
@@ -124,14 +132,29 @@ function refresh(moved?: Assembly) {
     icon(isDemo() ? "back" : "orbit") + (isDemo() ? "Exit demo" : "Michelson");
   byId("detector").hidden = !interferometer();
   byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
+  const lenses = project.assemblies.filter((a) => isObjective(a.optic));
   byId("microscope").hidden =
     button("resetMicroscope").hidden &&
     !project.assemblies.some(
-      (a) =>
-        a.optic === "Slide" ||
-        (a.optic === "MY20X-824" &&
-          project.assemblies.some((b) => b.optic === "Dichroic")),
+      (a) => a.optic === "Slide" || (lenses.length && a.optic === "Dichroic"),
     );
+  objectiveSelect.parentElement!.hidden = lenses.length !== 1;
+  if (lenses.length === 1) {
+    const lens = lenses[0];
+    objectiveSelect.value = lens.optic!;
+    objectiveSelect.title = objectiveSelect.selectedOptions[0].title;
+    objectiveSelect.onchange = () => {
+      const optic = objectiveSelect.value;
+      cancelPlacement();
+      if (isObjective(optic))
+        commit({
+          ...project,
+          assemblies: project.assemblies.map((a) =>
+            a === lens ? { ...a, optic } : a,
+          ),
+        });
+    };
+  }
   document.querySelectorAll<HTMLButtonElement>("[data-optic]").forEach((b) => {
     const index = project.assemblies.findIndex(
       (a) => a.optic === b.dataset.optic,
@@ -233,8 +256,8 @@ const heading = (label: string, back = false) =>
 const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
 const thumbnail = (a: Assembly, part = "") =>
   preview(
-    part === "optic" && a.optic === "Photodiode"
-      ? thumbnails.Photodiode
+    part === "optic" && (a.optic === "Photodiode" || isObjective(a.optic))
+      ? thumbnails[a.optic]
       : view.thumbnailUrl(a, part),
   );
 type Row = {
@@ -296,7 +319,7 @@ function catalog(attach = false) {
       .map((id) => ({
         name: optics[id].name,
         detail:
-          optics[id].type === "Microscopy" && id !== "MY20X-824"
+          optics[id].type === "Microscopy" && !isObjective(id)
             ? optics[id].description
             : (id === "Source" ? "350–2000 nm" : id) +
               " · " +
@@ -442,7 +465,7 @@ function partList(a: Assembly) {
             ? lightFor(a).wavelengthNm + " nm"
             : a.optic === "Generic"
               ? "Generic · " + focalLength(a) + " mm"
-              : isMicroscopy(a) && a.optic !== "MY20X-824"
+              : isMicroscopy(a) && !isObjective(a.optic)
                 ? description(a)
                 : a.optic,
         key: "optic",
@@ -1275,6 +1298,16 @@ function inspect() {
           '<button class="link" id="aimLens">Align to beam</button>',
       );
     if (a.optic === "Slide") xyzControls(a);
+    if (isObjective(a.optic)) {
+      const { focalLengthMm, pupilMm, designNm } = objectives[a.optic];
+      panel
+        .querySelector(".prescription")!
+        .insertAdjacentHTML(
+          "beforeend",
+          `<p>${focalLengthMm} mm focal length · Ø${round(pupilMm)} mm pupil<br>Design range ${designNm.join("–")} nm</p><button class="link" id="replaceObjective">Replace objective · ${a.optic}</button>`,
+        );
+      button("replaceObjective").onclick = () => replacements("optic");
+    }
     if (band(a)) filterControls(a);
     if (a.optic === "Pinhole") {
       button("centerPinhole").onclick = () =>

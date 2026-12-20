@@ -49,9 +49,17 @@ The horizontal axis shows elapsed time while you work. A steady beam gives a fla
 
 Open **Confocal microscope** in the header or under **Examples** on a phone. **Reset demo** restores the microscope. **Exit demo** brings back your table. The individual optics and the sample with its XYZ stage are available under **Add**.
 
-The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode. The tube lens gives 10× magnification in this example. The objective's nominal 20× rating assumes a 200 mm tube lens.
+The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a MY20X-824 objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode.
 
-The excitation cone narrows from the objective face to the sample across the 20 mm working distance. Fluorescence travels back across the same gap. The simulation uses a 10 mm effective focal length and leaves the internal lens elements of the objective unmodeled.
+Use **Objective** above the scan to switch lenses without moving the sample. With multiple objectives on the table, select one and choose **Replace objective**. These [Mitutoyo objectives](https://www.thorlabs.com/catalogpages/Obsolete/2024/MY5X-802.pdf#page=16) are rated with a 200 mm tube lens. The example uses a 100 mm tube lens, so the system magnification is half the rating. **Scan width** sets the field of view independently.
+
+| Objective | Part number | Numerical aperture | Working distance | System magnification |
+| --- | --- | --- | --- | --- |
+| 10× | MY10X-803 | 0.28 | 34 mm | 5× |
+| 20× (default) | MY20X-824 | 0.40 | 20 mm | 10× |
+| 50× | MY50X-805 | 0.55 | 13 mm | 25× |
+
+Try **Point targets** to compare resolution. The 50× objective clips the default 6 mm beam at its 4.4 mm entrance pupil. Try a 4 mm beam and compare the reading. The 10× and 50× objectives have a 436–656 nm design range. For 680 nm chlorophyll fluorescence, use the [20× objective](https://www.thorlabs.com/catalogpages/Obsolete/2024/MY5X-802.pdf#page=17). Outside the design range viota flags the result and continues the simulation without modeling coating losses.
 
 **Source** changes the laser wavelength alone. **Filters** lists the installed filters and lets you match the source, fluorescent label and primary filters in one edit. Choose an excitation → emission pair in nm (405 → 450, 488 → 520, 532 → 580, 561 → 610 or 640 → 665). Select a filter to edit its edges independently. The default 488 nm scan survives removal of either bandpass filter because the ideal source and label each emit one wavelength. A mismatched filter can still block the light.
 
@@ -78,7 +86,7 @@ The default root tip has chlorophyll switched off. The optional greened root add
 
 Each emitting point contributes its Gaussian excitation intensity times the fraction of fluorescence that passes the aperture. The model integrates scalar diffraction from a uniform circular pupil and approximates the return by a geometric cone far from focus. With the pinhole out of the beam, excitation still defines the scanned spot. The other optics and finite photodiode still limit collection. The model traces those losses separately and neglects diffraction downstream of the pinhole.
 
-The target slide uses a single plane of points. For the synthetic root, the scan combines up to 35 depths per wavelength, approximating each layer's response by a Gaussian with the calculated weight, position and width. Signal is relative to a 5 mW beam with a 0.5 µm reference radius and a 5 µm reference thickness for the root. The model assumes a paraxial objective. Brightness and texture are illustrative. The model omits fluorescence yield, stray light, detector noise and scan dynamics.
+The target slide uses a single plane of points. For the synthetic root, the scan combines up to 35 depths per wavelength, approximating each layer's response by a Gaussian with the calculated weight, position and width. Signal is relative to a 5 mW beam with a 0.5 µm reference radius and a 5 µm reference thickness for the root. The paraxial model limits the excitation cone to the objective's numerical aperture and scales collection with its square. The cones meet the physical objective face. Internal lens elements, aberrations, fluorescence yield, stray light, detector noise and scan dynamics are omitted. Brightness and texture are illustrative.
 
 The NanoMax MAX311D/M has a custom upright slide adapter for this horizontal layout. Its shape, screw motion and hardware clearances are approximate. Placement reserves the stage and adjuster envelope. The position refers to the moving deck center at mid-travel.
 

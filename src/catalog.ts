@@ -45,17 +45,43 @@ const microscopy = (
   description: string,
   offset = 25.4,
 ) => ({ name, type: "Microscopy", mount, offset, description }) as const;
-export const objective = {
-  focalLengthMm: 10,
-  na: 0.4,
-  sampleDistanceMm: 50,
-  workingDistanceMm: 20,
-  lengthMm: 75,
-  get frontMm() {
-    return this.sampleDistanceMm - this.workingDistanceMm;
-  },
-};
 export type Band = [number, number];
+// The common shoulder is 95 mm from the focus and 45 mm behind the post.
+function objective(
+  magnification: number,
+  na: number,
+  workingDistanceMm: number,
+  stripe: number,
+  designNm: Band,
+) {
+  const focalLengthMm = 200 / magnification;
+  return {
+    ...microscopy(
+      "Microscope objective",
+      "Objective clamp",
+      `${magnification}× · NA ${na} · ${workingDistanceMm} mm working distance`,
+    ),
+    magnification,
+    na,
+    workingDistanceMm,
+    focalLengthMm,
+    pupilMm: 2 * na * focalLengthMm,
+    designNm,
+    lengthMm: 95 - workingDistanceMm,
+    frontMm: 50 - workingDistanceMm,
+    stripe,
+  };
+}
+export const objectives = {
+  "MY10X-803": objective(10, 0.28, 34, 0xe9b52d, [436, 656]),
+  "MY20X-824": objective(20, 0.4, 20, 0x429c54, [480, 1800]),
+  "MY50X-805": objective(50, 0.55, 13, 0x2674bc, [436, 656]),
+};
+export const defaultObjective = "MY20X-824";
+export type Objective = keyof typeof objectives;
+export function isObjective(id?: string): id is Objective {
+  return !!id && Object.hasOwn(objectives, id);
+}
 // Ideal filter edges and representative emission lines, in nm.
 const filterSet = (
   emissionNm: number,
@@ -127,11 +153,7 @@ export const optics = {
     "Plate holder",
     "MDF-GFP2 · 45° dichroic filter",
   ),
-  "MY20X-824": microscopy(
-    "Microscope objective",
-    "Objective clamp",
-    `20× · NA ${objective.na} · ${objective.workingDistanceMm} mm working distance`,
-  ),
+  ...objectives,
   Slide: microscopy(
     "Fluorescent sample",
     xyzStage.id,
@@ -530,7 +552,7 @@ export function confocal(heightMm = 105): Assembly[] {
     },
     place("Excitation", 312.5, 287.5, 0),
     place("Dichroic", 312.5, 212.5, -Math.PI / 4),
-    place("MY20X-824", 387.5, 212.5, Math.PI / 2),
+    place(defaultObjective, 387.5, 212.5, Math.PI / 2),
     place("Slide", 437.5, 212.5, Math.PI / 2),
     place("Emission", 262.5),
     place("Generic", 212.5),

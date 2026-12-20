@@ -13,7 +13,10 @@ import {
   focalLength,
   isMicroscopy,
   labels,
-  objective,
+  objectives,
+  defaultObjective,
+  isObjective,
+  type Objective,
   pinholeUm,
   foldMirror,
   mirrorOffsetMm,
@@ -305,7 +308,8 @@ function opticPlane(a: Assembly, incident: V) {
     );
     point.add(new V(x, y, (a.stageZUm ?? 0) / 1000));
   }
-  if (a.optic === "MY20X-824") {
+  if (isObjective(a.optic)) {
+    const objective = objectives[a.optic];
     const rear = incident.dot(normal) > 0;
     point.addScaledVector(
       normal,
@@ -317,15 +321,23 @@ function opticPlane(a: Assembly, incident: V) {
 
 // The effective lens plane is outside the barrel. Transfer the ray and wave
 // through that plane, but record only the physical faces, in either direction.
-function throughObjective(p: V, d: V, entry: V, normal: V, beam?: Path) {
-  const { workingDistanceMm, focalLengthMm, lengthMm, na } = objective;
+function throughObjective(
+  id: Objective,
+  p: V,
+  d: V,
+  entry: V,
+  normal: V,
+  beam?: Path,
+) {
+  const { workingDistanceMm, focalLengthMm, lengthMm, pupilMm } =
+    objectives[id];
   const forward = d.dot(normal) > 0;
   const toPlane = workingDistanceMm - focalLengthMm + (forward ? lengthMm : 0);
   const plane = entry.addScaledVector(normal, toPlane);
   const before = toPlane / d.dot(normal);
   p.addScaledVector(d, before);
   const offset = p.clone().sub(plane);
-  const radius = na * focalLengthMm;
+  const radius = pupilMm / 2;
   if (offset.length() > radius) return false;
   beam?.wave.travel(before);
   beam?.aperture(p, d, plane, normal, radius);
@@ -404,11 +416,12 @@ function nearest(
   return { kind, hit, normal, distance };
 }
 
+type Emitter = Assembly & { collectionNa?: number };
 type Flight = {
   beam?: Path;
   target?: { point: V; normal: V };
   route?: Assembly[];
-  source?: Assembly;
+  source?: Emitter;
 };
 function flight(
   p: V,
@@ -458,8 +471,9 @@ function flight(
     if (kind === "microscopy" && hit && normal && source) {
       const nm = lightFor(source).wavelengthNm;
       const { point } = opticPlane(hit, d);
-      if (hit.optic === "MY20X-824") {
-        if (!throughObjective(p, d, point, normal, beam)) return "Mount";
+      if (isObjective(hit.optic)) {
+        if (!throughObjective(hit.optic, p, d, point, normal, beam))
+          return "Mount";
         continue;
       }
       const radius =
@@ -470,16 +484,17 @@ function flight(
             : 11.5;
       if (
         beam &&
-        source.optic === "Slide" &&
+        source.collectionNa &&
         hit.optic === "Pinhole" &&
         beam.lensCount &&
         !beam.pinhole
       ) {
         // Keep tracing the collection path to the detector. Each emitting
         // point sees a different portion of this stop, including off-axis light.
-        const m = objective.na / Math.sqrt(beam.wave.slopeSquared);
+        const m = source.collectionNa / Math.sqrt(beam.wave.slopeSquared);
         const shift = point.sub(p).multiplyScalar(1000 / m);
         const hole = (beam.pinhole = {
+          na: source.collectionNa,
           radius: ((radius * 1000) / m) * Math.sqrt(Math.abs(normal.dot(d))),
           y: shift.dot(axis.clone().cross(d)),
           z: -shift.z,
@@ -542,7 +557,7 @@ function flight(
   return "Bounce limit";
 }
 
-function sample(source: Assembly, walk: (p: V, d: V) => void) {
+function sample(source: Emitter, walk: (p: V, d: V) => void) {
   const { right, up, direction } = launch(source),
     light = lightFor(source);
   let total = 0;
@@ -558,7 +573,7 @@ function sample(source: Assembly, walk: (p: V, d: V) => void) {
         .clone()
         .addScaledVector(
           offset,
-          source.optic === "Slide" ? objective.na : light.divergenceMrad / 1000,
+          source.collectionNa ?? light.divergenceMrad / 1000,
         )
         .normalize();
       walk(p, d);
@@ -567,7 +582,7 @@ function sample(source: Assembly, walk: (p: V, d: V) => void) {
   return total;
 }
 
-export function traceFree(source: Assembly, items: Assembly[]) {
+export function traceFree(source: Emitter, items: Assembly[]) {
   const p = center(source),
     light = lightFor(source),
     beam = beamPath(p, source);
@@ -599,10 +614,11 @@ export function fluorescence(
   items: Assembly[],
   chlorophyll = false,
 ) {
-  const lens = beam.route.find((a) => a.optic === "MY20X-824");
+  const lens = beam.route.find((a) => isObjective(a.optic));
   const slide = beam.route.at(-1);
   if (
     !lens ||
+    !isObjective(lens.optic) ||
     !slide ||
     beam.stop !== "Fluorescent sample" ||
     !output(beam.light) ||
@@ -610,6 +626,7 @@ export function fluorescence(
     !beam.transverse.power
   )
     return;
+  const { na } = objectives[lens.optic];
   const direction = facing(lens).negate();
   const labelNm = slide.labelNm ?? 488;
   const wavelengthNm = chlorophyll ? chlorophyllNm : labels[labelNm].emissionNm;
@@ -630,15 +647,24 @@ export function fluorescence(
   const start = end.clone().addScaledVector(incoming, focusMm);
   const { point, normal } = opticPlane(slide, incoming);
   const offset = point.sub(start).multiplyScalar(1000);
-  // Relative brightness of a point on the slide, with a 0.5 µm reference waist.
+  // The field already accounts for power lost at the pupil. Limit the
+  // Gaussian scan model to the cone the objective can actually deliver.
+  const overfilled = beam.wave.slopeSquared > na ** 2;
+  const excitationRadius = overfilled
+    ? (z: number) =>
+        Math.hypot((nm * 1e-6) / (Math.PI * na), na * (z - beam.wave.focus))
+    : beam.wave.radiusAt;
+  // Paraxial collection scales with solid angle, relative to the 20× setup.
   const powerMw =
     output(beam.light) *
     efficiency *
     beam.transverse.power *
-    (0.0005 / beam.wave.radiusAt(focusMm)) ** 2;
+    (na / objectives[defaultObjective].na) ** 2 *
+    (0.0005 / excitationRadius(focusMm)) ** 2;
   if (!powerMw) return;
-  const emitter: Assembly = {
+  const emitter: Emitter = {
     ...slide,
+    collectionNa: na,
     xMm: start.x,
     yMm: start.y,
     heightMm: start.z,
@@ -647,7 +673,7 @@ export function fluorescence(
       ...defaults,
       powerMw,
       wavelengthNm,
-      diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * objective.na),
+      diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * na),
     },
   };
   return {
@@ -656,6 +682,8 @@ export function fluorescence(
       items.filter((a) => a !== slide),
     ),
     focusMm,
+    excitationRadius,
+    overfilled,
     chlorophyll,
     sample: {
       ...slide,

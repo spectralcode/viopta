@@ -459,6 +459,11 @@ button.dial:hover:enabled {
   align-items: center;
   margin-top: 8px;
 }
+.objective {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
 #microDetail,
 #slideScan small {
   color: var(--muted);
@@ -538,6 +543,7 @@ button.dial:hover:enabled {
 .source select,
 #labelNm,
 #scanGain,
+#objective,
 #specimen,
 #scanWidthUm {
   font: inherit;

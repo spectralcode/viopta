@@ -1,8 +1,7 @@
-import { objective } from "./catalog.ts";
-
 // Coordinates in the specimen plane, in µm. Defocus includes the offset
 // between the pinhole plane and the paraxial image of the scanned point.
 export type Aperture = {
+  na: number;
   radius: number;
   y: number;
   z: number;
@@ -35,9 +34,8 @@ function kernel() {
 
 // Integrate the defocused pupil field in concentric annuli. Far from
 // focus the geometrical cone approximates the broad diffraction pattern.
-function encircled(wavelength: number, depth: number) {
-  const na = objective.na,
-    scale = (2 * PI * na) / (wavelength * step);
+function encircled(wavelength: number, depth: number, na: number) {
+  const scale = (2 * PI * na) / (wavelength * step);
   const phase = (PI * depth * na ** 2) / wavelength;
   const blend = Math.min(1, Math.max(0, (abs(phase) - 16) / 8));
   const geometric = (r: number) => Math.min(1, (r / (na * depth)) ** 2);
@@ -74,7 +72,7 @@ function encircled(wavelength: number, depth: number) {
 // Integrating the energy between its two ends also handles subpixel holes.
 export function transmission(hole?: Aperture, depth = 0) {
   if (!hole) return () => 1;
-  const energy = encircled(hole.wavelength, hole.defocus + depth);
+  const energy = encircled(hole.wavelength, hole.defocus + depth, hole.na);
   const a = hole.radius;
   return (distance: number) => {
     if (!distance) return energy(a);

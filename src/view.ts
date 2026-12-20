@@ -90,7 +90,11 @@ function showPath(
         length,
         real ? 24 : 10,
       );
-      const image = real ? section.profile : undefined;
+      // Keep the objective's pupil edge visible even in Fast mode.
+      const image =
+        real || sections[i - 2]?.medium === "objective"
+          ? section.profile
+          : undefined;
       const map = image
         ? new T.DataTexture(
             image.amplitude,

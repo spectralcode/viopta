@@ -38,6 +38,10 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Fine translation | `fineStepMm`, `fineScale` | Move an assembly between grid positions in 1 µm steps or drag at one-tenth speed. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
 | Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
+| Objective | `objectives` | Microscope lens that focuses excitation and collects fluorescence. Its nominal magnification assumes the design tube lens. |
+| Numerical aperture | `na` | Light acceptance of the objective. Display as NA. |
+| Working distance | `workingDistanceMm` | Distance from the objective face to the focused sample. |
+| System magnification | `magnification` | Tube lens focal length divided by objective focal length. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
 | Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
 | Filter band | `bandNm` | Lower and upper edges in nm. A bandpass transmits between them. A dichroic changes between reflection and transmission across them. |

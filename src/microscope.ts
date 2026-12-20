@@ -1,6 +1,7 @@
 import {
   focalLength,
-  objective,
+  objectives,
+  isObjective,
   optics,
   pinholeUm,
   round,
@@ -64,7 +65,8 @@ export function microscope(
     return dark(
       `The dichroic transmits ${light.wavelengthNm} nm. Choose a matching filter set.`,
     );
-  if (index(route, "MY20X-824") < splitter)
+  const lens = route.findIndex((a) => isObjective(a.optic));
+  if (lens < splitter)
     return dark(
       "Place the objective on the reflected beam. Try 75 mm from the dichroic mirror.",
     );
@@ -88,7 +90,8 @@ export function microscope(
       "Excitation filter blocks fluorescence. Move it before the dichroic mirror.",
     );
   const dichroic = path.indexOf(route[splitter]);
-  if (path[0]?.optic !== "MY20X-824" || dichroic < 0)
+  const id = path[0]?.optic;
+  if (!isObjective(id) || path[0] !== route[lens] || dichroic < 0)
     return dark(
       "Align the objective and slide to return light through the dichroic mirror.",
     );
@@ -99,6 +102,8 @@ export function microscope(
     return dark(
       "Add a positive tube lens on the return beam after the dichroic mirror. Try a 100 mm generic lens.",
     );
+  const objective = objectives[id];
+  const [low, high] = objective.designNm;
   const f = focalLength(path[tube]),
     magnification = f / objective.focalLengthMm;
   const hole = emission.pinhole;
@@ -109,12 +114,18 @@ export function microscope(
     objective.na;
   const detail =
     magnification +
-    "× · " +
+    "× system · " +
     (hole
       ? diameter + " µm · " + (diameter / airy).toFixed(2) + " Airy units"
       : stopIndex < 0
         ? "No pinhole in beam"
-        : "Pinhole outside image plane");
+        : "Pinhole outside image plane") +
+    (emission.overfilled
+      ? ` · Beam overfills the Ø${round(objective.pupilMm)} mm pupil`
+      : "") +
+    (light.wavelengthNm < low || wavelengthNm > high
+      ? " · Outside objective design range"
+      : "");
   const slide = emission.sample;
   const span = slide.pointTargets ? 0 : (slide.scanWidthUm ?? 200);
   // The trace supplies collection losses through the other optics, including
@@ -127,7 +138,7 @@ export function microscope(
     response(
       hole,
       depth,
-      1000 * excitation.wave.radiusAt(emission.focusMm + depth / 1000),
+      1000 * emission.excitationRadius(emission.focusMm + depth / 1000),
     );
   const focus = section(0);
   const peak = power * focus.point(0, 0);
@@ -139,7 +150,7 @@ export function microscope(
           emission.chlorophyll,
         )
       : new Float32Array(scanPixels ** 2)
-    : pointScan(slide, focus.point, excitation.wave.radius * 1000);
+    : pointScan(slide, focus.point, emission.excitationRadius(0) * 1000);
   const width = span ? scanPixels : 432;
   const signal = power * image[(image.length + width) / 2];
   const steps = [slide.focusUm, slide.stageYUm, slide.stageZUm].map((um) =>

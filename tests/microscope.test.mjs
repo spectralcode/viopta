@@ -182,6 +182,62 @@ test("both confocal cones span the full gap between the objective face and sampl
   dispose(root);
 });
 
+test("swapping objectives keeps focus and changes the working distance, spot and pinhole scale", () => {
+  const items = confocal();
+  const [source, , , lens, slide] = items;
+  const sizes = [];
+  for (const [id, gap, na, magnification, airy] of [
+    ["MY10X-803", 34, 0.28, 5, "1.32"],
+    ["MY20X-824", 20, 0.4, 10, "0.95"],
+    ["MY50X-805", 13, 0.55, 25, "0.52"],
+  ]) {
+    lens.optic = id;
+    const { root } = makeAssembly(lens, false);
+    root.updateMatrixWorld();
+    const barrel = new Box3().setFromObject(
+      root.getObjectByName("optic"),
+      true,
+    );
+    assert(Math.abs(slide.xMm - barrel.max.x - gap) < 1e-6);
+    assert(Math.abs(slide.xMm - barrel.min.x - 95) < 1e-6);
+    dispose(root);
+
+    const beam = traceFree(source, items);
+    const emission = fluorescence(beam, items);
+    assert(Math.abs(beam.wave.focus) < 0.001);
+    assert(Math.abs(beam.path.at(-2).x - barrel.max.x) < 1e-6);
+    assert(Math.abs(emission.path[1].x - barrel.max.x) < 1e-6);
+    assert.equal(emission.pinhole.na, na);
+    const scan = microscope(beam, emission);
+    assert(scan.signal > 0);
+    assert(scan.detail.startsWith(magnification + "× system"));
+    assert(scan.detail.includes(airy + " Airy units"));
+    sizes.push(scan.radiusUm);
+  }
+  assert(sizes[0] > sizes[1] && sizes[1] > sizes[2]);
+});
+
+test("the 50× pupil limits the excitation cone and a narrower beam clears it", () => {
+  const items = confocal();
+  items[3].optic = "MY50X-805";
+  const beam = traceFree(items[0], items);
+  const emission = fluorescence(beam, items);
+  assert(beam.clipped > 0);
+  assert.match(microscope(beam, emission).detail, /overfills.*4\.4 mm/);
+  assert(
+    Math.abs(
+      emission.excitationRadius(emission.focusMm) - 0.000488 / (Math.PI * 0.55),
+    ) < 1e-10,
+  );
+  items[0].light.diameterMm = 4;
+  assert.equal(traceFree(items[0], items).clipped, 0);
+  assert.doesNotMatch(scan(items).detail, /overfills/);
+  const [green, red] = readings(secondChannel(items));
+  assert(green.signal > 0 && red.signal > 0);
+  assert.doesNotMatch(green.detail, /Outside objective/);
+  assert.match(red.detail, /Outside objective design range/);
+});
+
 test("moving the slide leaves the focus fixed and the objective still clips an oversized beam", () => {
   const items = confocal();
   const slide = items[4];
@@ -396,6 +452,7 @@ test("a blocked beam, disabled source or missing required component gives no sig
 
 test("a one Airy unit stop transmits the first diffraction disk and rejects defocused emission", () => {
   const aperture = {
+    na: 0.4,
     radius: (0.61 * 0.52) / 0.4,
     wavelength: 0.52,
     defocus: 0,
