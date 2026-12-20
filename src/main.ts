@@ -483,6 +483,25 @@ function inspect() {
    .join("")}</div>`;
   button("turn").onclick = () => rotateAssembly(1);
   button("turnBack").onclick = () => rotateAssembly(-1);
+  if (a.optic || a.role) {
+    const rotation = input("rotation");
+    for (const step of [45, -45]) {
+      const b = document.createElement("button");
+      b.className = "mount-turn";
+      b.title =
+        step > 0
+          ? "Turn mount 45° counterclockwise"
+          : "Turn mount 45° clockwise";
+      b.innerHTML = icon("rotate") + "45°";
+      b.onclick = () =>
+        edit({
+          ...a,
+          rotationRad:
+            ((((+rotation.value + step + 540) % 360) - 180) * Math.PI) / 180,
+        });
+      rotation.parentElement!.before(b);
+    }
+  }
   button("list").onclick = () => {
     menu("On the table");
     rows(

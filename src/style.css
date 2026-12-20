@@ -511,8 +511,21 @@ input::-webkit-outer-spin-button {
   border: 1px solid var(--line);
   gap: 4px;
 }
-#turnBack svg {
+#turnBack svg,
+.mount-turn + .mount-turn svg {
   transform: scaleX(-1);
+}
+.mount-turn {
+  color: var(--teal);
+  font-size: 12px;
+  padding: 4px;
+  gap: 2px;
+}
+.mount-turn svg {
+  width: 15px;
+}
+.mount-turn + .number {
+  width: 72px;
 }
 input[type="range"] {
   appearance: none;
