@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>viota · Virtual Optical Table</title>
+    <link rel="icon" href="./viota.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="./viota.svg" alt="" />viota</div>
+      <span class="divider"></span><span class="name">Optical table</span>
+      <div class="history">
+        <button
+          id="undo"
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          data-icon="undo"
+        ></button>
+        <button
+          id="redo"
+          aria-label="Redo"
+          title="Redo (Ctrl+Y)"
+          data-icon="redo"
+        ></button>
+      </div>
+      <button
+        id="demo"
+        title="Open the Michelson interferometer"
+        data-icon="orbit"
+      >
+        Michelson
+      </button>
+      <div class="segment" id="mode" aria-label="Rendering mode">
+        <button id="realistic" data-icon="sun">Realistic</button>
+        <button id="fast" data-icon="bolt">Fast</button>
+      </div>
+      <button
+        class="primary"
+        id="save"
+        data-icon="camera"
+        aria-label="Save image"
+      >
+        <span>Save image</span>
+      </button>
+    </header>
+    <main>
+      <section id="view" aria-label="Virtual optical table">
+        <canvas
+          tabindex="0"
+          aria-label="Drag a part to move its assembly. Drag the table to orbit, right drag to pan, scroll to zoom."
+        ></canvas>
+        <svg id="guide" aria-hidden="true"><path /></svg>
+        <button
+          id="grip"
+          data-icon="height"
+          title="Drag to change height"
+          aria-label="Adjust height"
+        >
+          <span></span>
+        </button>
+        <div class="actions">
+          <button id="add" class="primary" data-icon="plus">Add</button>
+          <button
+            id="beam"
+            class="float"
+            data-icon="height"
+            title="Set beam height"
+          ></button>
+        </div>
+        <div class="compass" aria-hidden="true">
+          <svg viewBox="-45 -45 90 90"></svg>
+        </div>
+        <details id="detector" class="float" hidden open>
+          <summary>Detector · 532 nm</summary>
+          <canvas
+            id="fringes"
+            width="216"
+            height="216"
+            aria-label="Interference on a 25.4 mm screen"
+          ></canvas>
+          <div id="losses"></div>
+          <label for="divergence"
+            >Beam half-angle <output id="angle"></output
+          ></label>
+          <input id="divergence" type="range" min="5" max="40" step="1" />
+          <button class="link" id="resetDemo">Reset demo</button>
+        </details>
+        <div id="popup" class="float" hidden></div>
+        <p id="message" role="status" hidden></p>
+        <div id="navigation" class="float">
+          <button data-view="3D" data-icon="cube" aria-pressed="true">
+            3D
+          </button>
+          <button data-view="Top">Top</button>
+          <button data-view="Side">Side</button>
+          <span class="divider"></span>
+          <button
+            id="out"
+            data-icon="minus"
+            aria-label="Zoom out"
+            title="Zoom out"
+          ></button>
+          <button
+            id="in"
+            data-icon="plus"
+            aria-label="Zoom in"
+            title="Zoom in"
+          ></button>
+          <button
+            id="frame"
+            data-icon="frame"
+            title="Frame selection (F)"
+            aria-label="Frame selection"
+          ></button>
+          <button
+            id="fit"
+            data-icon="table"
+            title="Show whole table"
+            aria-label="Show whole table"
+          ></button>
+        </div>
+        <div id="unavailable" hidden>
+          viota needs WebGL 2. Enable hardware acceleration or try a browser
+          that supports WebGL 2.
+        </div>
+      </section>
+      <aside aria-label="Assembly inspector">
+        <div id="inspector"></div>
+        <button id="info" data-icon="info">Model details</button>
+      </aside>
+      <footer>
+        <span data-icon="grid">600 × 450 mm</span><span class="divider"></span
+        ><span>M6 · 25 mm grid</span>
+        <div class="hints">
+          <span data-icon="orbit">Drag to orbit</span
+          ><span data-icon="pan">Right drag to pan</span
+          ><span data-icon="mouse">Scroll to zoom</span>
+        </div>
+      </footer>
+    </main>
+    <dialog>
+      <form method="dialog">
+        <button data-icon="close" aria-label="Close"></button>
+      </form>
+      <h2>Model details</h2>
+      <p>
+        These are simplified models of metric Thorlabs parts. Use them for
+        planning. Check actual drawings, screws and clearances before building.
+      </p>
+      <p>
+        The table uses a 25 mm grid. Positions refer to the center of the base.
+        Rotating an optic turns it about the post.
+      </p>
+      <p>
+        Height estimates allow 15 mm of post engagement and reserve 10 mm at the
+        bottom of the post holder. They also allow 2 mm between the mount and
+        holder.
+      </p>
+      <p>
+        Placement checks base footprints only. The renderer approximates
+        reflections. The LB1471 and LB1676 lens profiles use Thorlabs Zemax
+        dimensions.
+      </p>
+      <p>
+        Michelson uses a coherent expanding point source and an ideal beam
+        splitter. Unequal arm lengths give concentric rings at zero tilt. Equal
+        lengths give a uniform field. The model omits diffraction, polarization
+        and the source return port.
+      </p>
+      <p>
+        Clipping checks sample 317 rays per arm against circular apertures and
+        the screen. Extra hardware uses approximate outlines. When a beam meets
+        a catalog lens, viota traces refraction and displays ray hits.
+        Interference through lenses is outside this model.
+      </p>
+    </dialog>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

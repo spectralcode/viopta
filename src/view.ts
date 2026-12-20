@@ -1,0 +1,505 @@
+import * as T from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { dispose, makeAssembly, makeTable } from "./hardware";
+import { footprint, offset, table, type Assembly } from "./catalog";
+import { trace, pattern } from "./interference";
+
+export const byId = (id: string) => document.getElementById(id)!;
+const canvas = document.querySelector("canvas")!;
+const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
+if (!context) byId("unavailable").hidden = false;
+const renderer = new T.WebGLRenderer({
+  canvas,
+  context: context!,
+  antialias: true,
+  alpha: true,
+});
+const scene = new T.Scene();
+const beams = new T.Group();
+scene.add(beams);
+let dirty = false;
+function simulate() {
+  dirty = false;
+  dispose(beams);
+  beams.clear();
+  const source = items.find((a) => a.role === "Source");
+  if (!source) return;
+  const result = trace(items);
+  const display = byId("fringes") as HTMLCanvasElement;
+  const ctx = display.getContext("2d")!,
+    size = display.width;
+  if (result.refracted) {
+    ctx.fillStyle = "#061415";
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#57ff87";
+    for (const p of [...result.a.hits, ...result.b.hits])
+      ctx.fillRect(
+        size * (0.5 + (p.x - result.screen.x) / 25.4),
+        size * (0.5 - (p.z - result.screen.z) / 25.4),
+        2,
+        2,
+      );
+  } else {
+    const image = ctx.createImageData(size, size);
+    pattern(result, image.data, size);
+    ctx.putImageData(image, 0, 0);
+  }
+  const texture = new T.CanvasTexture(display);
+  texture.colorSpace = T.SRGBColorSpace;
+  const monitor = new T.Mesh(
+    new T.PlaneGeometry(25.4, 25.4),
+    new T.MeshBasicMaterial({ map: texture }),
+  );
+  monitor.rotation.x = Math.PI / 2;
+  monitor.position.copy(result.screen);
+  monitor.position.y -= 5.55;
+  beams.add(monitor);
+  byId("losses").innerHTML = [result.a, result.b]
+    .map((arm, k) => {
+      let distance = 0;
+      for (let i = 1; i < arm.path.length; i++) {
+        const from = arm.path[i - 1],
+          to = arm.path[i],
+          len = from.distanceTo(to);
+        const slope = (source.divergenceMrad ?? 16) * 0.001;
+        for (const core of result.refracted ? [true] : [true, false]) {
+          const r = core ? 0.8 : distance * slope;
+          const shape = new T.CylinderGeometry(
+            core ? 0.8 : (distance + len) * slope,
+            r,
+            len,
+            20,
+          );
+          const line = new T.Mesh(
+            shape,
+            new T.MeshBasicMaterial({
+              color: core ? 0x10ee62 : 0x00e376,
+              transparent: true,
+              opacity: core ? 0.95 : 0.2,
+              depthWrite: false,
+            }),
+          );
+          line.position.lerpVectors(from, to, 0.5);
+          line.quaternion.setFromUnitVectors(
+            new T.Vector3(0, 1, 0),
+            to.clone().sub(from).normalize(),
+          );
+          beams.add(line);
+        }
+        distance += len;
+      }
+      const loss = arm.lost === arm.total ? "Blocked" : "Clipped";
+      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + distance.toFixed(1) + " mm"}</div>`;
+    })
+    .join("");
+  if (result.refracted)
+    byId("losses").insertAdjacentHTML(
+      "beforeend",
+      "<div class='warn'>Lens in path · showing ray hits only.</div>",
+    );
+}
+scene.background = new T.Color(0xe4e9ec);
+const perspective = new T.PerspectiveCamera(29, 1, 1, 4000);
+const orthographic = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
+let camera: T.PerspectiveCamera | T.OrthographicCamera = perspective;
+camera.up.set(0, 0, 1);
+orthographic.up.copy(camera.up);
+const controls = new OrbitControls(camera, canvas);
+controls.minDistance = 40;
+controls.maxDistance = 2300;
+controls.minZoom = 0.12;
+controls.maxZoom = 8;
+controls.maxPolarAngle = Math.PI / 2;
+controls.addEventListener("change", draw);
+controls.addEventListener("start", () => markView(""));
+const light = new T.DirectionalLight(0xfffaf4, 2.6);
+const ambient = new T.HemisphereLight(0xeaf4ff, 0xdbe0ee, 0.6);
+light.shadow.mapSize.set(2048, 2048);
+Object.assign(light.shadow.camera, {
+  left: -400,
+  right: 400,
+  top: 360,
+  bottom: -360,
+  near: 50,
+  far: 1800,
+});
+light.shadow.normalBias = 0.22;
+light.shadow.bias = -0.00015;
+light.target.position.set(300, 225, 0);
+light.position.set(-80, -150, 760);
+renderer.shadowMap.type = T.VSMShadowMap;
+light.shadow.radius = 6;
+light.shadow.blurSamples = 8;
+scene.add(light, light.target, ambient);
+
+const outline = new T.LineLoop(
+  new T.BufferGeometry(),
+  new T.LineBasicMaterial({ color: 0x008c84 }),
+);
+outline.renderOrder = 10;
+scene.add(outline);
+let real = false,
+  surface: T.Group,
+  environment: T.WebGLRenderTarget | undefined;
+let items: Assembly[] = [],
+  selected = -1,
+  models: ReturnType<typeof makeAssembly>[] = [];
+let width = 1,
+  height = 1;
+let pending = 0;
+const guide = byId("guide"),
+  grip = byId("grip");
+const axes = document.querySelector(".compass svg")!;
+const vector = new T.Vector3();
+const ray = new T.Raycaster();
+const plane = new T.Plane(new T.Vector3(0, 0, 1));
+
+// Long studio softboxes make curved steel legible at every camera angle.
+function studio() {
+  const env = new T.Scene();
+  env.background = new T.Color(0.16, 0.18, 0.22);
+  const panels = [
+    [0, 6, 0, 10, 7, 3.8],
+    [5, 1, 1, 1.8, 9, 7],
+    [-5, 1, -1, 2.5, 9, 5],
+    [-3, 1, 5, 1.2, 9, 6],
+    [1, 1, 5, 2, 8, 2],
+    [2, 1, -5, 2.8, 9, 4],
+    [0, -5, 0, 9, 9, 0.55],
+    [-1, -1, -5, 1.4, 8, 0.01],
+    [3, 0, 4, 0.85, 9, 0.01],
+  ];
+  for (const [x, y, z, w, h, b] of panels) {
+    const obj = new T.Mesh(
+      new T.PlaneGeometry(w, h),
+      new T.MeshBasicMaterial({ color: new T.Color(b * 0.94, b, b * 1.06) }),
+    );
+    obj.position.set(x, y, z);
+    obj.lookAt(0, 0, 0);
+    env.add(obj);
+  }
+  const pmrem = new T.PMREMGenerator(renderer);
+  const map = pmrem.fromScene(env, 0.02);
+  dispose(env);
+  pmrem.dispose();
+  return map;
+}
+export function setMode(realistic: boolean) {
+  if (surface && real === realistic) return;
+  real = realistic;
+  light.castShadow = renderer.shadowMap.enabled = real;
+  ambient.intensity = real ? 0.46 : 1.55;
+  if (real) {
+    environment = studio();
+    scene.environment = environment.texture;
+    scene.environmentRotation.x = Math.PI / 2;
+    scene.environmentIntensity = 0.7;
+  } else {
+    scene.environment = null;
+    environment?.dispose();
+    environment = undefined;
+    light.shadow.dispose();
+    light.shadow.map = null;
+  }
+  if (surface) {
+    scene.remove(surface);
+    dispose(surface);
+  }
+  surface = makeTable(real);
+  scene.add(surface);
+  resize();
+  sync(items, selected);
+}
+
+function resize() {
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  const scale = Math.min(
+    devicePixelRatio,
+    real ? 2 : 1,
+    Math.sqrt((real ? 4000000 : 1800000) / (width * height)),
+  );
+  renderer.setPixelRatio(scale);
+  renderer.setSize(width, height, false);
+  perspective.aspect = width / height;
+  perspective.updateProjectionMatrix();
+  orthographic.left = (-width / height) * 100;
+  orthographic.right = -orthographic.left;
+  orthographic.top = 100;
+  orthographic.bottom = -100;
+  orthographic.updateProjectionMatrix();
+  draw();
+}
+new ResizeObserver(resize).observe(canvas);
+
+export function sync(list: Assembly[], index: number) {
+  dirty = true;
+  items = [...list];
+  for (const { root } of models) {
+    scene.remove(root);
+    dispose(root);
+  }
+  models = list.map((a) => makeAssembly(a, real));
+  for (const { root } of models) scene.add(root);
+  select(index);
+}
+export function select(index: number) {
+  selected = index;
+  outline.visible = index >= 0;
+  if (index >= 0) {
+    const { width: w, depth: d } = footprint(items[index]);
+    const s = new T.Shape();
+    const x = w / 2,
+      y = d / 2;
+    s.moveTo(-x, -y - 2);
+    s.lineTo(x, -y - 2);
+    s.quadraticCurveTo(x + 2, -y - 2, x + 2, -y);
+    s.lineTo(x + 2, y);
+    s.quadraticCurveTo(x + 2, y + 2, x, y + 2);
+    s.lineTo(-x, y + 2);
+    s.quadraticCurveTo(-x - 2, y + 2, -x - 2, y);
+    s.lineTo(-x - 2, -y);
+    s.quadraticCurveTo(-x - 2, -y - 2, -x, -y - 2);
+    outline.geometry.dispose();
+    outline.geometry = new T.BufferGeometry().setFromPoints(s.getPoints());
+  }
+  draw();
+}
+export function update(a: Assembly) {
+  dirty = true;
+  models[selected].update(a);
+  items[selected] = a;
+  draw();
+}
+export function divergence(value: number) {
+  const i = items.findIndex((a) => a.role === "Source");
+  items[i] = { ...items[i], divergenceMrad: value };
+  dirty = true;
+  draw();
+}
+export function highlight(name: string) {
+  models[selected]?.root.children.forEach((group) =>
+    group.traverse((o) => {
+      if (o instanceof T.Mesh && o.material.emissive)
+        o.material.emissive.set(group.name === name ? 0x005b53 : 0);
+    }),
+  );
+  draw();
+}
+
+function project(p: T.Vector3) {
+  const q = p.clone().project(camera);
+  return { x: ((1 + q.x) * width) / 2, y: ((1 - q.y) * height) / 2 };
+}
+function overlay() {
+  const a = items[selected];
+  const visible =
+    a?.post &&
+    (!a.role || camera.position.distanceTo(controls.target) < 650) &&
+    Math.abs(camera.position.z - controls.target.z) <
+      camera.position.distanceTo(controls.target) * 0.96;
+  guide.style.display = grip.style.display = visible ? "" : "none";
+  if (a) {
+    outline.position.set(a.xMm, a.yMm, 0.1);
+    if (visible) {
+      const start = new T.Vector3(a.xMm, a.yMm, 0);
+      const side = start
+        .clone()
+        .addScaledVector(vector.setFromMatrixColumn(camera.matrixWorld, 0), 60);
+      const p = project(start),
+        q = project(side);
+      side.z = start.z = a.heightMm;
+      const r = project(side),
+        s = project(start);
+      const lineX = Math.min(r.x, width - 52),
+        endX = lineX;
+      guide
+        .querySelector("path")!
+        .setAttribute(
+          "d",
+          `M${p.x + 12},${p.y} H${endX} L${lineX} ${r.y} H${s.x + 14} M${lineX - 5} ${r.y + 5}l5 -5 5 5 M${endX - 5} ${q.y - 5}l5 5 5 -5`,
+        );
+      grip.style.left = (endX + lineX) / 2 + "px";
+      grip.style.top = (q.y + r.y) / 2 + "px";
+      grip.lastChild!.textContent = a.heightMm + " mm";
+      if (q.y - r.y < 56 || p.x > width - 96 || p.x < 0)
+        guide.style.display = grip.style.display = "none";
+    }
+  }
+  axes.innerHTML =
+    ["#ba5653", "#288665", "#4676bb"]
+      .map((color, i) => {
+        const v = vector
+          .set(0, 0, 0)
+          .setComponent(i, 1)
+          .transformDirection(camera.matrixWorldInverse);
+        const x = v.x * 32,
+          y = -v.y * 32;
+        return Math.hypot(x, y) < 7
+          ? ""
+          : `<g fill="${color}" stroke="${color}"><path d="M0 0 L${x * 0.74} ${y * 0.74}" stroke-width="2"/><text x="${x}" y="${y + 4}" stroke="none" text-anchor="middle">${"XYZ"[i]}</text></g>`;
+      })
+      .join("") + '<circle r="3" fill="#43505c"/>';
+}
+export function draw() {
+  if (!pending)
+    pending = requestAnimationFrame(() => {
+      pending = 0;
+      if (dirty) simulate();
+      camera.updateMatrixWorld();
+      overlay();
+      renderer.render(scene, camera);
+    });
+}
+function markView(mode: string) {
+  document
+    .querySelectorAll<HTMLElement>("[data-view]")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.view === mode)),
+    );
+}
+export function frame(mode = "3D", all = false) {
+  const a = items[selected];
+  const full = all || !a;
+  const z = full ? 0 : (a.heightMm + offset(a)) / 2;
+  const demo = full && !!items[0]?.role && mode === "3D";
+  controls.target.set(
+    full ? (demo ? 235 : table.width / 2) : a.xMm,
+    full ? table.depth / 2 : a.yMm,
+    demo ? 55 : z,
+  );
+  const extent = full
+    ? Math.max(540, (700 * height) / width)
+    : Math.max(2 * z + 8, 92, (115 * height) / width);
+  camera = mode === "3D" ? perspective : orthographic;
+  controls.object = camera;
+  const direction =
+    mode === "Top"
+      ? [0, -0.00001, 1]
+      : mode === "Side"
+        ? [0, -1, 0.00001]
+        : demo
+          ? [0.52, -1, 0.98]
+          : [0.5, -1, 0.47];
+  const dist = demo
+    ? Math.max(975, (1100 * height) / width)
+    : full
+      ? extent * 2.35
+      : extent * 2.65;
+  camera.position
+    .set(direction[0], direction[1], direction[2])
+    .normalize()
+    .multiplyScalar(dist)
+    .add(controls.target);
+  orthographic.zoom =
+    200 /
+    (mode === "Top" && !full
+      ? Math.max(115, (125 * height) / width)
+      : extent * 1.35);
+  camera.updateProjectionMatrix();
+  controls.update();
+  markView(mode);
+  draw();
+}
+export function zoom(factor: number) {
+  if (camera === perspective) {
+    const delta = camera.position.sub(controls.target);
+    delta
+      .setLength(
+        T.MathUtils.clamp(
+          delta.length() / factor,
+          controls.minDistance,
+          controls.maxDistance,
+        ),
+      )
+      .add(controls.target);
+  } else {
+    camera.zoom = T.MathUtils.clamp(
+      camera.zoom * factor,
+      controls.minZoom,
+      controls.maxZoom,
+    );
+    camera.updateProjectionMatrix();
+  }
+  controls.update();
+  draw();
+}
+export function hit(e: PointerEvent) {
+  const box = canvas.getBoundingClientRect();
+  ray.setFromCamera(
+    new T.Vector2(
+      ((e.clientX - box.left) * 2) / width - 1,
+      1 - ((e.clientY - box.top) * 2) / height,
+    ),
+    camera,
+  );
+  for (const { object } of ray.intersectObjects(models.map((m) => m.root))) {
+    let root = object;
+    while (root.parent && root.parent !== scene) root = root.parent;
+    const index = models.findIndex((m) => m.root === root);
+    if (index >= 0) return { index, knob: object.parent?.name };
+  }
+  return { index: -1, knob: "" };
+}
+export function point(e: PointerEvent, z = 0) {
+  const box = canvas.getBoundingClientRect();
+  ray.setFromCamera(
+    new T.Vector2(
+      ((e.clientX - box.left) * 2) / width - 1,
+      1 - ((e.clientY - box.top) * 2) / height,
+    ),
+    camera,
+  );
+  plane.constant = -z;
+  if (Math.abs(ray.ray.direction.z) < 0.03) return null;
+  return ray.ray.intersectPlane(plane, new T.Vector3());
+}
+export function saveImage() {
+  const link = document.createElement("a");
+  outline.visible = false;
+  renderer.render(scene, camera);
+  link.href = canvas.toDataURL();
+  link.download = "viota.png";
+  link.click();
+  outline.visible = selected >= 0;
+  draw();
+}
+
+const cache = new Map<string, string>();
+export function thumbnail(a: Assembly, part = "") {
+  const key = [part, a.base, a.postHolder, a.post, a.optic, a.role].join();
+  if (!cache.has(key)) {
+    const sample = makeAssembly(a, real);
+    const obj = part ? sample.root.getObjectByName(part)! : sample.root;
+    const preview = new T.Scene();
+    preview.add(obj);
+    const bounds = new T.Box3().setFromObject(obj);
+    const center = bounds.getCenter(new T.Vector3());
+    const r = bounds.getSize(new T.Vector3()).length() * 0.53;
+    const cam = new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
+    cam.up.set(0, 0, 1);
+    cam.position.copy(center).add(new T.Vector3(100, -175, 112));
+    cam.lookAt(center);
+    const keyLight = new T.DirectionalLight(0xffffff, 3);
+    keyLight.position.set(-50, -100, 130);
+    preview.add(keyLight, new T.AmbientLight(0xffffff, 1.3));
+    preview.environment = scene.environment;
+    const size = 96 / renderer.getPixelRatio();
+    renderer.setViewport(0, 0, size, size);
+    renderer.setScissor(0, 0, size, size);
+    renderer.setScissorTest(true);
+    renderer.render(preview, cam);
+    const bitmap = document.createElement("canvas");
+    bitmap.width = bitmap.height = 96;
+    bitmap
+      .getContext("2d")!
+      .drawImage(canvas, 0, canvas.height - 96, 96, 96, 0, 0, 96, 96);
+    cache.set(key, bitmap.toDataURL());
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+    dispose(sample.root);
+    if (part) dispose(obj);
+    draw();
+  }
+  return `<img class="thumb" src="${cache.get(key)}" alt="">`;
+}

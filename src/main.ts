@@ -1,0 +1,809 @@
+import {
+  bases,
+  holders,
+  optics,
+  posts,
+  overlaps,
+  round,
+  clamp,
+  snap,
+  standardAssembly,
+  starter,
+  title,
+  travel,
+  michelson,
+  type Assembly,
+  type Base,
+  type Optic,
+} from "./catalog";
+import { icon, decorate } from "./icons";
+import * as view from "./view";
+import { byId, thumbnail } from "./view";
+
+const canvas = document.querySelector("canvas")!;
+const panel = byId("inspector"),
+  popup = byId("popup"),
+  message = byId("message");
+const button = (id: string) => byId(id) as HTMLButtonElement;
+const input = (id: string) => byId(id) as HTMLInputElement;
+const current = () => project.assemblies[selected];
+const baseList = Object.keys(bases) as Base[];
+const opticList = Object.keys(optics) as Optic[];
+const first = standardAssembly("BA1/M", "PF10-03-P01", 105);
+let project = { beamHeightMm: first.heightMm, assemblies: [first] };
+let workspace = project;
+const isDemo = () => !!project.assemblies[0]?.role;
+type Project = typeof project;
+const past: Project[] = [],
+  future: Project[] = [];
+let selected = 0;
+let placing: Assembly | undefined;
+let timer = 0;
+let cancelDrag: (() => void) | undefined;
+
+function notice(text = "") {
+  clearTimeout(timer);
+  message.textContent = text;
+  message.hidden = !text;
+  if (text) timer = window.setTimeout(() => (message.hidden = true), 4500);
+}
+function close() {
+  popup.hidden = true;
+  popup.replaceChildren();
+  view.highlight("");
+}
+function refresh() {
+  button("demo").setAttribute("aria-pressed", String(isDemo()));
+  button("demo").innerHTML =
+    icon(isDemo() ? "back" : "orbit") + (isDemo() ? "Exit demo" : "Michelson");
+  byId("detector").hidden = !isDemo();
+  if (isDemo()) {
+    const source = project.assemblies.find((a) => a.role === "Source")!;
+    input("divergence").value = String(source.divergenceMrad);
+    byId("angle").textContent = source.divergenceMrad + " mrad";
+    fill(input("divergence"));
+  }
+  close();
+  button("undo").disabled = !past.length;
+  button("redo").disabled = !future.length;
+  button("beam").innerHTML =
+    icon("height") + `Beam height <strong>${project.beamHeightMm} mm</strong>`;
+  view.sync(project.assemblies, selected);
+  inspect();
+}
+function commit(next: Project) {
+  past.push(project);
+  if (past.length > 80) past.shift();
+  future.length = 0;
+  project = next;
+  notice();
+  refresh();
+}
+function edit(a: Assembly) {
+  if (overlaps(a, others())) {
+    notice("Bases overlap. Choose another position.");
+    refresh();
+    return;
+  }
+  if (JSON.stringify(a) === JSON.stringify(current())) {
+    view.update(a);
+    inspect();
+    return;
+  }
+  const assemblies = project.assemblies.slice();
+  assemblies[selected] = a;
+  commit({ ...project, assemblies });
+}
+function others() {
+  return project.assemblies.filter((_, i) => i !== selected);
+}
+function history(from: Project[], to: Project[]) {
+  cancelPlacement();
+  if (!from.length) return;
+  to.push(project);
+  project = from.pop()!;
+  selected = Math.min(Math.max(0, selected), project.assemblies.length - 1);
+  refresh();
+  view.frame("3D", isDemo());
+}
+function remove() {
+  if (current().role) {
+    notice("Exit the demo to edit a free layout.");
+    return;
+  }
+  const assemblies = others();
+  selected = Math.min(selected, assemblies.length - 1);
+  commit({ ...project, assemblies });
+  view.frame();
+}
+
+const heading = (label: string, back = false) =>
+  `<div class="popup-head">${back ? '<button id="back" aria-label="Back">' + icon("back") + "</button>" : ""}<h2>${label}</h2><button id="close" aria-label="Close">${icon("close")}</button></div>`;
+type Row = {
+  name: string;
+  detail: string;
+  image?: string;
+  action?: () => void;
+  note?: string;
+  active?: boolean;
+};
+function rows(list: Row[]) {
+  list.forEach(({ name, detail, image = "", action, note, active }) => {
+    const b = document.createElement("button");
+    b.className = "row";
+    b.disabled = !action;
+    b.innerHTML = `${image}<span>${name}<small>${detail}</small>${note ? `<small class="note">${note}</small>` : ""}</span>${active ? icon("check") : action ? icon("next") : ""}`;
+    if (action) b.onclick = action;
+    popup.append(b);
+  });
+}
+function menu(label: string, back?: () => void) {
+  close();
+  popup.hidden = false;
+  popup.innerHTML = heading(label, !!back);
+  button("close").onclick = close;
+  if (back) button("back").onclick = back;
+}
+function catalog(attach = false) {
+  cancelPlacement();
+  menu(attach ? "Add to assembly" : "Add to table");
+  popup.insertAdjacentHTML("beforeend", "<h3>Optics</h3>");
+  rows(
+    opticList.map((id) => ({
+      name: optics[id].name,
+      detail:
+        id +
+        " · " +
+        (optics[id].type === "Mirror" ? "Ø25.4 mm" : optics[id].description),
+      image: thumbnail(standardAssembly("BA1/M", id), "optic"),
+      action: () => assemblies(id, attach),
+    })),
+  );
+  if (attach) return;
+  popup.insertAdjacentHTML("beforeend", "<h3>Standard assemblies</h3>");
+  const options = [
+    starter("BA1/M", true),
+    starter("direct", true),
+    starter("BA1/M", false),
+  ];
+  rows(
+    options.map((a) => ({
+      name: title(a),
+      detail: partList(a)
+        .map((p) => p.id)
+        .join(" · "),
+      image: thumbnail(a),
+      action: () => place(a),
+    })),
+  );
+}
+function assemblies(id: Optic, attach: boolean) {
+  const target = project.beamHeightMm;
+  menu(optics[id].name, () => catalog(attach));
+  popup.insertAdjacentHTML(
+    "beforeend",
+    `<p>${id} · ${optics[id].mount}<br>Choose an assembly for <b>${target} mm</b>.</p>`,
+  );
+  const choices = (attach ? [current().base] : baseList).map((b) =>
+    standardAssembly(b, id, target),
+  );
+  if (attach && current().post) {
+    const keep = { ...current(), optic: id, heightMm: target };
+    if (
+      choices[0].post !== keep.post ||
+      choices[0].postHolder !== keep.postHolder
+    )
+      choices.unshift(keep);
+  }
+  choices.sort((a, b) => Number(travel(b).fits) - Number(travel(a).fits));
+  rows(
+    choices.map((a) => {
+      const { min, max, fits } = travel(a);
+      const existing =
+        attach &&
+        current().post === a.post &&
+        current().postHolder === a.postHolder;
+      return {
+        name: existing ? "Keep current support" : bases[a.base].name,
+        detail: partList(a)
+          .slice(2)
+          .map((p) => p.id)
+          .join(" · "),
+        image: thumbnail({ ...a, heightMm: travel(a).height }),
+        note: fits
+          ? `Matches · ${min}–${max} mm`
+          : `Out of range · ${min}–${max} mm`,
+        action: fits
+          ? () => {
+              if (attach) {
+                edit({ ...a, xMm: current().xMm, yMm: current().yMm });
+                view.frame();
+              } else place(a);
+            }
+          : undefined,
+      };
+    }),
+  );
+  popup.insertAdjacentHTML(
+    "beforeend",
+    '<button id="changeBeam" class="link">Change beam height</button>',
+  );
+  button("changeBeam").onclick = () => beamHeight(id, attach);
+}
+function beamHeight(id?: Optic, attach = false) {
+  cancelPlacement();
+  menu("Beam height");
+  popup.insertAdjacentHTML(
+    "beforeend",
+    `<p>New optics will match this height. Existing assemblies stay in place.</p>
+ <form><label class="number"><input aria-label="Beam height" id="target" required type="number" step="0.1" min="1" max="300" value="${project.beamHeightMm}">mm</label><button class="primary">Apply</button></form>`,
+  );
+  popup.querySelector("form")!.onsubmit = (e) => {
+    e.preventDefault();
+    const beamHeightMm = input("target").valueAsNumber;
+    commit({ ...project, beamHeightMm });
+    if (id) assemblies(id, attach);
+  };
+  input("target").select();
+}
+function partList(a: Assembly) {
+  const parts = [];
+  if (a.optic) {
+    const o = optics[a.optic];
+    parts.push(
+      { name: o.type, id: a.optic, key: "optic" },
+      { name: o.type + " mount", id: o.mount, key: "mount" },
+    );
+  }
+  if (a.post)
+    parts.push(
+      { name: "Post", id: "TR" + a.post + "/M", key: "post" },
+      {
+        name: "Post holder",
+        id: "PH" + a.postHolder + "/M",
+        key: "postHolder",
+      },
+    );
+  if (a.base !== "direct")
+    parts.push({ name: "Base", id: a.base, key: "base" });
+  return parts;
+}
+function replacements(key: string) {
+  const a = current();
+  const part = partList(a).find((p) => p.key === key)!;
+  menu("Replace " + part.name.toLowerCase());
+  view.highlight(key);
+  const variants: Assembly[] = [];
+  if (key === "optic")
+    for (const optic of opticList) {
+      if (optics[optic].mount === optics[a.optic!].mount)
+        variants.push({ ...a, optic });
+    }
+  if (key === "post" || key === "postHolder") {
+    for (const length of [...(key === "post" ? posts : holders)].sort(
+      (x, y) => x - y,
+    ))
+      variants.push({ ...a, [key]: length });
+  }
+  if (key === "base")
+    for (const base of baseList)
+      if (base !== "direct") variants.push({ ...a, base });
+  if (key === "mount") {
+    popup.querySelector("h2")!.textContent = part.name;
+    popup.insertAdjacentHTML(
+      "beforeend",
+      `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
+    );
+    for (const base of baseList)
+      variants.push({
+        ...a,
+        ...standardAssembly(base, a.optic, a.heightMm),
+        xMm: a.xMm,
+        yMm: a.yMm,
+        rotationRad: a.rotationRad,
+      });
+  }
+  rows(
+    variants.map((b) => {
+      const info = partList(b).find((p) => p.key === key)!;
+      const range = travel(b);
+      const same =
+        key === "mount"
+          ? b.base === a.base &&
+            b.post === a.post &&
+            b.postHolder === a.postHolder
+          : info.id === part.id;
+      const conflict =
+        overlaps(b, others()) ||
+        snap(b, b.xMm, b.yMm).yMm !== b.yMm ||
+        snap(b, b.xMm, b.yMm).xMm !== b.xMm;
+      const describe =
+        key === "optic"
+          ? optics[b.optic!].description
+          : key === "base"
+            ? bases[b.base].name
+            : key === "mount"
+              ? `TR${b.post}/M · PH${b.postHolder}/M`
+              : `${b[key as "post" | "postHolder"]} mm · ${range.min}–${range.max} mm height`;
+      return {
+        name: key === "mount" ? bases[b.base].name : info.id,
+        image: thumbnail(b, key === "mount" ? "" : key),
+        detail: describe,
+        active: same,
+        note: same
+          ? "Current"
+          : conflict
+            ? "No space here"
+            : !a.post
+              ? ""
+              : range.fits
+                ? "Keeps height"
+                : `Moves to ${range.height} mm`,
+        action:
+          same || conflict
+            ? undefined
+            : () => {
+                if (!a.post || range.fits) {
+                  edit(b);
+                  return;
+                }
+                menu("Change height?", () => replacements(key));
+                popup.insertAdjacentHTML(
+                  "beforeend",
+                  `<p>This assembly reaches ${range.min}–${range.max} mm. The height would change from ${b.heightMm} to ${range.height} mm.</p><button class="primary confirm">Use ${range.height} mm</button>`,
+                );
+                popup.querySelector<HTMLButtonElement>(".confirm")!.onclick =
+                  () => edit({ ...b, heightMm: range.height });
+              },
+      };
+    }),
+  );
+}
+
+function place(a: Assembly) {
+  close();
+  notice();
+  placing = a;
+  byId("detector").hidden = true;
+  view.sync([...project.assemblies, a], project.assemblies.length);
+  view.frame("Top", true);
+  panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button class="link" id="cancel">Cancel placement</button>`;
+  button("cancel").onclick = cancelPlacement;
+  canvas.classList.add("placing");
+  canvas.focus();
+}
+function cancelPlacement() {
+  if (!placing) return;
+  canvas.style.cursor = "";
+  placing = undefined;
+  canvas.classList.remove("placing");
+  refresh();
+  view.frame();
+}
+function position(e: PointerEvent, confirm = false) {
+  const point = view.point(e);
+  if (!placing || !point) return;
+  placing = snap(placing, point.x, point.y);
+  const blocked = overlaps(placing, project.assemblies);
+  view.update(placing);
+  canvas.style.cursor = blocked ? "not-allowed" : "crosshair";
+  if (!confirm) return;
+  if (blocked) {
+    notice("Bases overlap. Choose an open position.");
+    return;
+  }
+  const next = placing;
+  placing = undefined;
+  selected = project.assemblies.length;
+  canvas.classList.remove("placing");
+  canvas.style.cursor = "";
+  commit({ ...project, assemblies: [...project.assemblies, next] });
+  view.frame();
+}
+
+function number(id: string, label: string, value: number, unit = "mm") {
+  return `<label class="number">${label.length === 1 ? "<b>" + label + "</b>" : ""}<input id="${id}" type="number" aria-label="${label}" value="${value}" step="${label.length === 1 ? 25 : 0.1}">${unit}</label>`;
+}
+function slider(
+  id: string,
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+  unit: string,
+) {
+  return `<div class="control"><label for="${id}">${label}</label>${number(id, label, value, unit)}</div><input aria-label="Slide ${label.toLowerCase()}" id="${id}Range" type="range" min="${min}" max="${max}" step="0.1" value="${value}">`;
+}
+function fill(slider: HTMLInputElement) {
+  slider.style.setProperty(
+    "--fill",
+    (100 * (+slider.value - Number(slider.min))) /
+      (Number(slider.max) - Number(slider.min)) +
+      "%",
+  );
+}
+function inspect() {
+  const a = current();
+  if (!a) {
+    panel.innerHTML =
+      '<h2>Empty table</h2><p>Add an optic or a standard assembly to begin.</p><button id="empty" class="primary">Add to table</button>';
+    button("empty").onclick = () => catalog();
+    return;
+  }
+  const parts = partList(a),
+    range = travel(a);
+  const mirror = a.optic && optics[a.optic].type === "Mirror";
+  const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
+  panel.innerHTML = `<div class="section"><div class="heading">
+ <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
+ <button id="copy" aria-label="Duplicate" title="Duplicate" ${a.role ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="Delete" ${a.role ? "hidden" : ""}>${icon("bin")}</button>
+ </div>
+ ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div><button id="level" class="link">Reset tilt</button></details>` : ""}
+ <h3>Placement</h3>
+ <div class="pair">${number("x", "X", a.xMm)}${number("y", "Y", a.yMm)}</div>
+ ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
+ ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
+ ${a.optic ? slider("rotation", "Rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
+ </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts.map((p) => `<button class="row" data-part="${p.key}" title="${p.key === "mount" ? "Mount details" : "Replace " + p.name.toLowerCase()}">${thumbnail(a, p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(p.key === "mount" ? "next" : "swap")}</button>`).join("")}</div>`;
+  button("list").onclick = () => {
+    menu("On the table");
+    rows(
+      project.assemblies.map((b, i) => ({
+        name: title(b),
+        image: thumbnail(b),
+        detail: `X ${b.xMm} · Y ${b.yMm} mm`,
+        active: i === selected,
+        action: () => {
+          close();
+          selected = i;
+          view.select(i);
+          inspect();
+          view.frame();
+        },
+      })),
+    );
+  };
+  button("copy").onclick = () => place(a);
+  button("delete").onclick = remove;
+  if (!a.optic && !a.role) {
+    panel
+      .querySelector(".heading")!
+      .insertAdjacentHTML(
+        "afterend",
+        '<button id="attach" class="link">+ Add optic to this assembly</button>',
+      );
+    button("attach").onclick = () => catalog(true);
+  }
+  if (a.optic && optics[a.optic].type === "Lens") {
+    panel
+      .querySelector(".heading")!
+      .insertAdjacentHTML(
+        "afterend",
+        `<p class="prescription">N-BK7 · ${optics[a.optic].description}<br>Profile from Thorlabs Zemax data</p>`,
+      );
+  }
+  if (mirror) {
+    for (const key of ["pitchRad", "yawRad"] as const) {
+      const label = key === "pitchRad" ? "Pitch" : "Yaw";
+      byId("knobs").insertAdjacentHTML(
+        "beforeend",
+        `<div><button aria-label="Drag ${label.toLowerCase()} knob" class="dial" id="dial-${key}" type="button"></button><label>${label}<br><input type="number" id="${key}" min="-10" max="10" step=".01" value="${((a[key] ?? 0) * 1000).toFixed(3)}"> mrad</label></div>`,
+      );
+      const dial = button("dial-" + key);
+      dial.style.transform = "rotate(" + (a[key] ?? 0) * 650 + "rad)";
+      dial.onpointerdown = (e) => knobDrag(e, a, key);
+      dial.onclick = (e) => {
+        if (!e.detail) input(key).focus();
+      };
+      input(key).onchange = () =>
+        edit({ ...a, [key]: clamp(+input(key).value, -10, 10) / 1000 });
+      input(key).onkeydown = (e) => {
+        if (e.key === "Enter") input(key).blur();
+      };
+    }
+    button("level").onclick = () => edit({ ...a, pitchRad: 0, yawRad: 0 });
+  }
+  panel.querySelectorAll<HTMLButtonElement>("[data-part]").forEach((b) => {
+    b.onclick = () => replacements(b.dataset.part!);
+    b.onmouseenter = () => view.highlight(b.dataset.part!);
+    b.onmouseleave = () => {
+      if (popup.hidden) view.highlight("");
+    };
+  });
+  for (const id of ["x", "y", "height", "rotation"]) {
+    const field = input(id);
+    if (!field) continue;
+    const control = input(id + "Range");
+    const change = (value: number) => {
+      if (id === "height") {
+        setHeight(value);
+        return;
+      }
+      if (id === "rotation") {
+        edit({ ...a, rotationRad: (clamp(value, -180, 180) * Math.PI) / 180 });
+        return;
+      }
+      const next = snap(
+        a,
+        id === "x" ? value : a.xMm,
+        id === "y" ? value : a.yMm,
+      );
+      edit(next);
+      if (next[id === "x" ? "xMm" : "yMm"] !== value)
+        notice("Snapped to the nearest 25 mm grid position.");
+    };
+    field.onchange = () => {
+      if (Number.isFinite(field.valueAsNumber))
+        change(round(field.valueAsNumber));
+      else inspect();
+    };
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") field.blur();
+    };
+    if (control) {
+      fill(control);
+      control.oninput = () => {
+        field.value = control.value;
+        fill(control);
+        view.update(
+          id === "height"
+            ? { ...a, heightMm: +control.value }
+            : { ...a, rotationRad: (+control.value * Math.PI) / 180 },
+        );
+      };
+      control.onchange = () => change(+control.value);
+    }
+  }
+  if (adjustable)
+    button("align").onclick = () => setHeight(project.beamHeightMm);
+}
+function setHeight(n: number) {
+  const a = current(),
+    b = { ...a, heightMm: n },
+    r = travel(b);
+  if (r.fits) {
+    edit(b);
+    return;
+  }
+  inspect();
+  view.update(a);
+  menu("Height out of range");
+  popup.insertAdjacentHTML(
+    "beforeend",
+    `<p>This post reaches ${r.min}–${r.max} mm. Choose a different post or use the nearest height.</p>`,
+  );
+  const options = posts
+    .map((post) => ({ ...b, post }))
+    .filter((c) => travel(c).fits);
+  rows(
+    options.map((c) => ({
+      name: "TR" + c.post + "/M",
+      detail: "Set height to " + n + " mm",
+      action: () => edit(c),
+    })),
+  );
+  rows([
+    {
+      name: "Keep current post",
+      detail: "Set height to " + r.height + " mm",
+      action: () => edit({ ...b, heightMm: r.height }),
+    },
+  ]);
+}
+
+function knobDrag(e: PointerEvent, a: Assembly, key: "pitchRad" | "yawRad") {
+  e.preventDefault();
+  drag(e, a, (p) => {
+    const value = clamp(
+      (a[key] ?? 0) +
+        (p.clientX - e.clientX + e.clientY - p.clientY) *
+          (p.shiftKey ? 0.000001 : 0.000005),
+      -0.01,
+      0.01,
+    );
+    input(key).value = (value * 1000).toFixed(3);
+    button("dial-" + key).style.transform = "rotate(" + value * 650 + "rad)";
+    return { ...a, [key]: value };
+  });
+}
+function drag(
+  e: PointerEvent,
+  start: Assembly,
+  preview: (e: PointerEvent) => Assembly,
+) {
+  const el = e.currentTarget as HTMLElement;
+  el.setPointerCapture(e.pointerId);
+  let next = start;
+  cancelDrag = () => {
+    el.onpointermove = el.onpointerup = el.onpointercancel = null;
+    el.releasePointerCapture(e.pointerId);
+    cancelDrag = undefined;
+    view.update(start);
+    inspect();
+  };
+  el.onpointermove = (p) => {
+    next = preview(p);
+    if (overlaps(next, others())) {
+      notice("Bases overlap. Choose an open position.");
+      return;
+    }
+    notice();
+    view.update(next);
+    input("x").value = String(next.xMm);
+    input("y").value = String(next.yMm);
+    if (next.post) {
+      input("height").value = input("heightRange").value = String(
+        next.heightMm,
+      );
+      fill(input("heightRange"));
+    }
+  };
+  el.onpointerup = () => {
+    cancelDrag?.();
+    edit(next);
+  };
+  el.onpointercancel = cancelDrag;
+}
+canvas.addEventListener(
+  "pointerdown",
+  (e) => {
+    close();
+    if (e.button !== 0) return;
+    if (placing) {
+      e.stopImmediatePropagation();
+      position(e, true);
+      return;
+    }
+    const { index: i, knob } = view.hit(e);
+    if (i === -1) return;
+    e.stopImmediatePropagation();
+    selected = i;
+    view.select(i);
+    inspect();
+    canvas.focus();
+    const a = current(),
+      p = view.point(e);
+    if (knob === "pitchRad" || knob === "yawRad") {
+      knobDrag(e, a, knob);
+      return;
+    }
+    if (p)
+      drag(e, a, (event) => {
+        const q = view.point(event);
+        return q ? snap(a, a.xMm + q.x - p.x, a.yMm + q.y - p.y) : a;
+      });
+  },
+  true,
+);
+canvas.addEventListener("pointermove", (e) => {
+  if (placing) position(e);
+  else if (!e.buttons) {
+    const { index, knob } = view.hit(e);
+    canvas.style.cursor = knob?.endsWith("Rad")
+      ? "ns-resize"
+      : index >= 0
+        ? "move"
+        : "grab";
+  }
+});
+button("grip").onpointerdown = (e) => {
+  if (placing || !current()) return;
+  const a = current(),
+    { min, max } = travel(a);
+  const px =
+    byId("guide").querySelector("path")!.getBoundingClientRect().height /
+    a.heightMm;
+  drag(e, a, (p) => ({
+    ...a,
+    heightMm: clamp(round(a.heightMm + (e.clientY - p.clientY) / px), min, max),
+  }));
+};
+button("grip").onclick = (e) => {
+  if (!e.detail && input("height")) input("height").focus();
+};
+function mode(real: boolean) {
+  button("realistic").setAttribute("aria-pressed", String(real));
+  button("fast").setAttribute("aria-pressed", String(!real));
+  try {
+    view.setMode(real);
+  } catch (error) {
+    if (!real) throw error;
+    mode(false);
+    notice("Detailed lighting unavailable. Switched to Fast.");
+    return;
+  }
+  try {
+    localStorage.setItem("viota.mode", real ? "realistic" : "fast");
+  } catch {}
+}
+decorate();
+button("demo").onclick = () => {
+  cancelPlacement();
+  if (!isDemo()) workspace = project;
+  selected = 0;
+  commit(isDemo() ? workspace : { beamHeightMm: 105, assemblies: michelson() });
+  view.frame("3D", isDemo());
+};
+button("resetDemo").onclick = () => {
+  selected = 0;
+  commit({ beamHeightMm: 105, assemblies: michelson() });
+  view.frame("3D", true);
+};
+input("divergence").oninput = () => {
+  const slider = input("divergence");
+  fill(slider);
+  byId("angle").textContent = slider.value + " mrad";
+  view.divergence(+slider.value);
+};
+input("divergence").onchange = () => {
+  const assemblies = project.assemblies.map((a) =>
+    a.role === "Source"
+      ? { ...a, divergenceMrad: +input("divergence").value }
+      : a,
+  );
+  commit({ ...project, assemblies });
+};
+button("realistic").onclick = () => mode(true);
+button("fast").onclick = () => mode(false);
+button("undo").onclick = () => history(past, future);
+button("redo").onclick = () => history(future, past);
+button("save").onclick = view.saveImage;
+button("add").onclick = () => catalog();
+button("beam").onclick = () => beamHeight();
+button("info").onclick = () => document.querySelector("dialog")!.showModal();
+button("frame").onclick = () => view.frame();
+button("fit").onclick = () => view.frame("Top", true);
+button("in").onclick = () => view.zoom(1.2);
+button("out").onclick = () => view.zoom(1 / 1.2);
+document
+  .querySelectorAll<HTMLButtonElement>("[data-view]")
+  .forEach((b) => (b.onclick = () => view.frame(b.dataset.view, isDemo())));
+document.addEventListener("pointerdown", (e) => {
+  if (
+    !popup.contains(e.target as Node) &&
+    !(e.target as Element).closest("[data-part]")
+  )
+    close();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    close();
+    cancelDrag?.();
+    cancelPlacement();
+    return;
+  }
+  if (
+    (e.target as Element).matches("input") ||
+    document.querySelector("dialog")!.open
+  )
+    return;
+  if (e.ctrlKey || e.metaKey) {
+    if (e.key === "z" || e.key === "y") {
+      e.preventDefault();
+      button(e.shiftKey || e.key === "y" ? "redo" : "undo").click();
+    }
+    return;
+  }
+  if (placing || cancelDrag) return;
+  const a = current();
+  if (e.key === "f") view.frame();
+  if (!a) return;
+  if (e.key === "Delete") remove();
+  if (e.key.startsWith("Arrow")) {
+    e.preventDefault();
+    edit(
+      snap(
+        a,
+        a.xMm + (e.key === "ArrowLeft" ? -25 : e.key === "ArrowRight" ? 25 : 0),
+        a.yMm + (e.key === "ArrowDown" ? -25 : e.key === "ArrowUp" ? 25 : 0),
+      ),
+    );
+  }
+});
+let realistic = true;
+try {
+  realistic = localStorage.getItem("viota.mode") !== "fast";
+} catch {}
+mode(realistic);
+refresh();
+view.frame();
