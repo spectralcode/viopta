@@ -884,11 +884,18 @@ function reflectPost(i: number) {
 function updateLighting() {
   renderer.shadowMap.needsUpdate = real;
   clearTimeout(refresh);
-  if (!real) return;
-  // Wait for a drag to settle, then spread the captures across frames.
+}
+
+function refreshPosts() {
   const queue = models.map((_, i) => i).filter((i) => models[i].polished);
+  // Give a new post its reflection before the first visible frame. Limit
+  // this to one capture so opening a full table stays responsive.
+  const fresh = queue.findIndex((i) => !postMaps.has(i));
+  if (fresh >= 0 && !highlighted) reflectPost(queue.splice(fresh, 1)[0]);
+
+  // Reuse cached reflections during a drag, then refresh them in stages.
   const next = () => {
-    if (!highlighted && !renderer.shadowMap.needsUpdate) {
+    if (!highlighted) {
       reflectPost(queue.shift()!);
       if (!queue.length) return draw();
     }
@@ -1341,7 +1348,12 @@ function overlay() {
       .join("") + '<circle r="3" fill="#43505c"/>';
 }
 function renderScene() {
-  if (real && models.length) measureDepth(renderer, scene, camera);
+  if (real && models.length) {
+    const lightingChanged = renderer.shadowMap.needsUpdate;
+    measureDepth(renderer, scene, camera);
+    // The depth pass updates the shadow map used by the post reflections.
+    if (lightingChanged) refreshPosts();
+  }
   renderer.render(scene, camera);
 }
 export function draw() {
