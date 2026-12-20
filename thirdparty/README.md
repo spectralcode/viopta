@@ -1,0 +1,19 @@
+# Third-party materials
+
+The MIT license in the project root covers original viota work. Other authors retain their own licenses. Run `npm run build` after dependency changes to refresh the [complete package inventory](packages.md) from the lockfile and copy notices into the static build.
+
+- [Three.js](https://threejs.org/) provides WebGL rendering, camera controls and the procedural lighting environment. See the [MIT notice](three-LICENSE.txt).
+- [Vite](https://vite.dev/) builds the site and may include runtime helpers. See its [license and bundled notices](vite-LICENSE.md).
+- TypeScript and the remaining development packages are build tools. Their exact versions and license identifiers are in the inventory.
+- Local development checks also used [Prettier 3.6.2](https://github.com/prettier/prettier/tree/3.6.2) (MIT) and [Playwright Core 1.56.1](https://github.com/microsoft/playwright/tree/v1.56.1) (Apache-2.0) with Chrome. These tools are outside the public build.
+
+## Optical data
+
+The two N-BK7 lenses use numeric parameters extracted from the manufacturer's Zemax files. The source files remain external. Download **Zemax (ZMX)** under Support Documents on [LB1471](https://www.thorlabs.com/item/LB1471) (3361-S03.zmx) and [LB1676](https://www.thorlabs.com/item/LB1676) (3364-S03.zmx). Name the downloads `LB1471.zmx` and `LB1676.zmx`, then run `node scripts/lenses.mjs <folder>`. The script verifies the two standard spherical surfaces and generates the dimensions in `src/lenses.json`. The [catalog](https://www.thorlabs.com/catalogpages/V21/676.PDF) rounds the center thicknesses.
+
+The meshes, materials and icons are original. No vendor CAD, product photos, logos or original lens files are included. Thorlabs part numbers identify nominal reference products. No manufacturer endorsement is implied.
+
+- [Mount drawing](https://lenlasers.ru/upload/iblock/6ec/ktbnusqapocokwjy9ap56lzyq7yvgjx0/KM100_AutoCADPDF.pdf), [lens mount drawing](https://thin01mstroc282prod.dxcloud.episerver.net/globalassets/items/l/lm/lmr/lmr1_m/0002-e0w.pdf), [mirror catalog](https://www.thorlabs.com/images/Catalog/V21/V21_3_Optics.pdf#page=113)
+- [Mounting bases](https://www.thorlabs.com/catalogpages/V21/88.PDF), [post options](https://www.thorlabs.com/catalogpages/obsolete/2018/ESK03_M.pdf#page=2), [interferometer parts](https://www.thorlabs.com/catalogpages/obsolete/2018/EDU-MINT1.pdf#page=5)
+
+Document the source, version, license and shipped files here when adding any other dependency, data source or asset.
