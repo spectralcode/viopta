@@ -13,6 +13,8 @@ The two N-BK7 lenses use numeric parameters extracted from the manufacturer's Ze
 
 The meshes, materials and icons are original. No vendor CAD, product photos, logos or original lens files are included. Thorlabs part numbers identify nominal reference products. No manufacturer endorsement is implied.
 
+The nominal refractive index at 532 nm is calculated from the dispersion coefficients in the [SCHOTT N-BK7 data sheet](https://media.schott.com/api/public/content/41e799d0bf874807a0bb8e702fbb75b5?v=54856406).
+
 - [Mount drawing](https://lenlasers.ru/upload/iblock/6ec/ktbnusqapocokwjy9ap56lzyq7yvgjx0/KM100_AutoCADPDF.pdf), [lens mount drawing](https://thin01mstroc282prod.dxcloud.episerver.net/globalassets/items/l/lm/lmr/lmr1_m/0002-e0w.pdf), [mirror catalog](https://www.thorlabs.com/images/Catalog/V21/V21_3_Optics.pdf#page=113)
 - [Mounting bases](https://www.thorlabs.com/catalogpages/V21/88.PDF), [post options](https://www.thorlabs.com/catalogpages/obsolete/2018/ESK03_M.pdf#page=2), [interferometer parts](https://www.thorlabs.com/catalogpages/obsolete/2018/EDU-MINT1.pdf#page=5)
 

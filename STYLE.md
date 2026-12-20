@@ -47,6 +47,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Detector | `detector` | Measures a signal from incident light. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |
 | Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
+| Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
+| Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |
+| Beam half-angle | `divergenceMrad` | Angle from the center ray to the edge of the source cone. |
 | Center height | `heightMm` | Actual height of the optical center above the table. For a bare post, show **Post height** to its top. |
 | Optical path length | `opticalPathLengthMm` | Sum of each segment's length times its refractive index. Specify one-way or round trip. |
 | Rendering mode | `renderingMode` | Local display preference, `realistic` or `fast`. |
