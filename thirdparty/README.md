@@ -2,7 +2,7 @@
 
 The MIT license in the project root covers original viota work. Other authors retain their own licenses. Run `npm run build` after dependency changes to refresh the [complete package inventory](packages.md) from the lockfile and copy notices into the static build.
 
-- [Three.js](https://threejs.org/) provides WebGL rendering, camera controls and the procedural lighting environment. See the [MIT notice](three-LICENSE.txt).
+- [Three.js](https://threejs.org/) provides WebGL rendering, OrbitControls, the Reflector add-on and lighting environment tools. See the [MIT notice](three-LICENSE.txt).
 - [Vite](https://vite.dev/) builds the site and may include runtime helpers. See its [license and bundled notices](vite-LICENSE.md).
 - TypeScript and the remaining development packages are build tools. Their exact versions and license identifiers are in the inventory.
 - Local development checks also used [Prettier 3.6.2](https://github.com/prettier/prettier/tree/3.6.2) (MIT) and [Playwright Core 1.56.1](https://github.com/microsoft/playwright/tree/v1.56.1) (Apache-2.0) with Chrome. These tools are outside the public build.

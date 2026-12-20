@@ -98,8 +98,53 @@ function simulate() {
       "<div class='warn'>Lens in path · showing ray hits only.</div>",
     );
 }
-scene.background = new T.Color(0xe4e9ec);
+function backdrop() {
+  const c = document.createElement("canvas");
+  c.width = 2;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  const gradient = ctx.createLinearGradient(0, 0, 0, 512);
+  gradient.addColorStop(0, "#414851");
+  gradient.addColorStop(0.65, "#9da6ac");
+  gradient.addColorStop(1, "#707981");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 2, 512);
+  const texture = new T.CanvasTexture(c);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+scene.background = backdrop();
+// The walls beyond the table are visible in the mirrors only.
+const wall = document.createElement("canvas");
+wall.width = wall.height = 512;
+const paint = wall.getContext("2d")!;
+const strip = paint.createLinearGradient(0, 0, 85, 512);
+for (const [stop, color] of [
+  [0, "#525b64"],
+  [0.23, "#8793a2"],
+  [0.28, "#333c4b"],
+  [0.43, "#677587"],
+  [0.49, "#e8f4ff"],
+  [0.54, "#ffffff"],
+  [0.56, "#c0d0e0"],
+  [0.69, "#56616e"],
+  [1, "#1b2025"],
+] as const)
+  strip.addColorStop(stop, color);
+paint.fillStyle = strip;
+paint.fillRect(0, 0, 512, 512);
+const reflection = new T.CanvasTexture(wall);
+reflection.colorSpace = T.SRGBColorSpace;
+const walls = new T.Mesh(
+  new T.CylinderGeometry(1100, 1100, 660, 48, 1, true),
+  new T.MeshBasicMaterial({ map: reflection, side: T.BackSide }),
+);
+walls.position.set(300, 225, -355);
+walls.rotation.x = Math.PI / 2;
+walls.layers.set(2);
+scene.add(walls);
 const perspective = new T.PerspectiveCamera(29, 1, 1, 4000);
+perspective.layers.enable(1);
 const orthographic = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
 let camera: T.PerspectiveCamera | T.OrthographicCamera = perspective;
 camera.up.set(0, 0, 1);
@@ -112,8 +157,9 @@ controls.maxZoom = 8;
 controls.maxPolarAngle = Math.PI / 2;
 controls.addEventListener("change", draw);
 controls.addEventListener("start", () => markView(""));
-const light = new T.DirectionalLight(0xfffaf4, 2.6);
-const ambient = new T.HemisphereLight(0xeaf4ff, 0xdbe0ee, 0.6);
+const light = new T.DirectionalLight(0xfff5e9, 2.2);
+const ambient = new T.HemisphereLight(0xeaf4ff, 0xdbe0ee);
+ambient.position.set(0, 0, 1);
 light.shadow.mapSize.set(2048, 2048);
 Object.assign(light.shadow.camera, {
   left: -400,
@@ -128,7 +174,7 @@ light.shadow.bias = -0.00015;
 light.target.position.set(300, 225, 0);
 light.position.set(-80, -150, 760);
 renderer.shadowMap.type = T.VSMShadowMap;
-light.shadow.radius = 6;
+light.shadow.radius = 4;
 light.shadow.blurSamples = 8;
 scene.add(light, light.target, ambient);
 
@@ -157,15 +203,15 @@ const plane = new T.Plane(new T.Vector3(0, 0, 1));
 // Long studio softboxes make curved steel legible at every camera angle.
 function studio() {
   const env = new T.Scene();
-  env.background = new T.Color(0.16, 0.18, 0.22);
+  env.background = new T.Color(0.045, 0.054, 0.07);
   const panels = [
-    [0, 6, 0, 10, 7, 3.8],
+    [0, 6, 0, 10, 7, 2.5],
     [5, 1, 1, 1.8, 9, 7],
     [-5, 1, -1, 2.5, 9, 5],
     [-3, 1, 5, 1.2, 9, 6],
     [1, 1, 5, 2, 8, 2],
     [2, 1, -5, 2.8, 9, 4],
-    [0, -5, 0, 9, 9, 0.55],
+    [0, -5, 0, 9, 9, 0.2],
     [-1, -1, -5, 1.4, 8, 0.01],
     [3, 0, 4, 0.85, 9, 0.01],
   ];
@@ -188,12 +234,12 @@ export function setMode(realistic: boolean) {
   if (surface && real === realistic) return;
   real = realistic;
   light.castShadow = renderer.shadowMap.enabled = real;
-  ambient.intensity = real ? 0.46 : 1.55;
+  ambient.intensity = real ? 0.32 : 1.68;
   if (real) {
     environment = studio();
     scene.environment = environment.texture;
     scene.environmentRotation.x = Math.PI / 2;
-    scene.environmentIntensity = 0.7;
+    scene.environmentIntensity = 0.65;
   } else {
     scene.environment = null;
     environment?.dispose();
@@ -467,7 +513,15 @@ export function saveImage() {
 
 const cache = new Map<string, string>();
 export function thumbnail(a: Assembly, part = "") {
-  const key = [part, a.base, a.postHolder, a.post, a.optic, a.role].join();
+  const key = [
+    part,
+    a.base,
+    a.postHolder,
+    a.post,
+    a.optic,
+    a.role,
+    real,
+  ].join();
   if (!cache.has(key)) {
     const sample = makeAssembly(a, real);
     const obj = part ? sample.root.getObjectByName(part)! : sample.root;

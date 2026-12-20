@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Reflector } from "three/addons/objects/Reflector.js";
 import {
   bases,
   baseHeight,
@@ -51,9 +52,9 @@ export function makeTable(real: boolean) {
   const rings = [
     [r, 0, 1],
     [3.6, 0, 1],
-    [3.5, -0.05, 1.35],
-    [2.75, -0.8, 0.46],
-    [2.7, -1, 0.12],
+    [3.48, -0.04, 1.6],
+    [2.75, -0.8, 0.3],
+    [2.7, -1, 0.06],
   ];
   if (real)
     for (let j = 1; j <= 4; j++)
@@ -83,16 +84,18 @@ export function makeTable(real: boolean) {
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setIndex(indices);
   g.computeVertexNormals();
-  const metal = finish(real ? 0xb7bdc3 : 0xbac3cb, 0.56, 0.52, real);
+  const metal = finish(real ? 0x888b8e : 0x74797d, 0.81, 0.45, real);
   metal.vertexColors = true;
   if (real) {
     const data = new Uint8Array(512 * 512 * 4);
     let seed = 1;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let j = 0; j < 512; j++) {
-      const line = rand() * 22;
+      const line = rand() * 66;
+      let streak = 0;
       for (let i = 0; i < 512; i++) {
-        const v = 175 + line + rand() * 58;
+        streak = streak * 0.97 + (rand() - 0.5) * 17;
+        const v = T.MathUtils.clamp(138 + line + streak + rand() * 45, 50, 255);
         data.set([v, v, v, 255], (j * 512 + i) * 4);
       }
     }
@@ -100,9 +103,14 @@ export function makeTable(real: boolean) {
     grain.generateMipmaps = true;
     grain.minFilter = T.LinearMipmapLinearFilter;
     grain.magFilter = T.LinearFilter;
-    grain.anisotropy = 4;
+    grain.anisotropy = 8;
     grain.needsUpdate = true;
     metal.map = grain;
+    if (metal instanceof T.MeshStandardMaterial) {
+      metal.roughnessMap = grain;
+      metal.roughness = 0.64;
+      metal.envMapIntensity = 0.63;
+    }
   }
   const tiles = new T.InstancedMesh(
     g,
@@ -115,14 +123,24 @@ export function makeTable(real: boolean) {
       tiles.setMatrixAt(index++, new T.Matrix4().makeTranslation(x, y, 0));
   tiles.receiveShadow = true;
   group.add(tiles);
-  mesh(
-    group,
-    new T.BoxGeometry(table.width, table.depth, 6),
-    finish(0x899198, 0.5, 0.5, real),
-    table.width / 2,
-    table.depth / 2,
-    -10.02,
-  ).castShadow = false;
+  const edge = finish(0x55595e, 0.7, 0.46, real);
+  const { width, depth } = table;
+  for (const x of [0, width])
+    mesh(group, new T.BoxGeometry(0.15, depth, 8), edge, x, depth / 2, -4);
+  for (const y of [0, depth])
+    mesh(group, new T.BoxGeometry(width, 0.15, 8), edge, width / 2, y, -4);
+  for (const [z, d, color] of [
+    [-8.5, 1, 0x1d2126],
+    [-11.5, 5, 0x484c50],
+  ])
+    mesh(
+      group,
+      new T.BoxGeometry(width, depth, d),
+      finish(color, 0.65, 0.48, real),
+      width / 2,
+      depth / 2,
+      z,
+    );
   return group;
 }
 
@@ -226,36 +244,6 @@ function lensGeometry(lens: typeof lenses.LB1471) {
   );
 }
 
-function polishedFace(gold: boolean, real: boolean) {
-  const face = finish(
-    gold ? 0xe39c42 : real ? 0x96a2ad : 0xd9eaff,
-    0.88,
-    0.12,
-    real,
-  );
-  if (face instanceof T.MeshStandardMaterial) face.envMapIntensity = 0.4;
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const ctx = c.getContext("2d")!,
-    gradient = ctx.createLinearGradient(64, 0, 192, 256);
-  [
-    "#788a9c",
-    "#b6d2e8",
-    "#ffffff",
-    "#f3faff",
-    "#86a5c1",
-    "#c8dff8",
-    "#f4fcff",
-  ].forEach((color, i) =>
-    gradient.addColorStop([0, 0.31, 0.4, 0.46, 0.74, 0.9, 1][i], color),
-  );
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 256, 256);
-  face.map = new T.CanvasTexture(c);
-  face.map.colorSpace = T.SRGBColorSpace;
-  return face;
-}
-
 export function makeAssembly(a: Assembly, real: boolean) {
   const root = new T.Group();
   function part(name: string) {
@@ -269,9 +257,9 @@ export function makeAssembly(a: Assembly, real: boolean) {
     post = part("post"),
     mount = part("mount"),
     optic = part("optic");
-  const black = finish(0x242931, 0.63, 0.36, real),
-    anodized = finish(0x181d24, 0.45, 0.43, real);
-  const steel = finish(0xc4c9cf, 0.93, 0.24, real),
+  const black = finish(0x202226, 0.68, 0.32, real),
+    anodized = finish(0x151619, 0.56, 0.39, real);
+  const steel = finish(0xb7b7b6, 0.92, 0.29, real),
     brass = finish(0xcda060, 0.87, 0.28, real);
   const dark = finish(0x080a0c, 0.15, 0.68, real);
   const edge = real ? 0.36 : 0;
@@ -288,8 +276,10 @@ export function makeAssembly(a: Assembly, real: boolean) {
     const shape = new T.Shape();
     shape.absarc(0, 0, r, 0, turn, false);
     shape.holes.push(bore(r * 0.55, 6));
-    mesh(body, plate(shape, h, real ? 0.15 : 0), m, x, y, z);
-    mesh(body, new T.CircleGeometry(r * 0.65, 12), dark, x, y, z + h - 0.85);
+    mesh(body, plate(shape, h, real ? 0.2 : 0), m, x, y, z);
+    mesh(body, new T.CircleGeometry(r * 0.65, 12), dark, x, y, z + h - 1.2);
+    if (real && body.name === "screws")
+      mesh(body, ring(r + 0.07, r - 0.15, h - 1, true), m, x, y, z + 0.4);
   }
   if (a.base !== "direct") {
     const washers = part("washers"),
@@ -343,6 +333,14 @@ export function makeAssembly(a: Assembly, real: boolean) {
     mesh(holder, ring(12.35, 6.45, h), anodized);
     mesh(holder, ring(12.45, 6.55, 2), black, 0, 0, h - 2);
     mesh(holder, ring(12.5, 6.5, 2), black);
+    if (real) {
+      const label = marking("PH" + h + "/M", 13);
+      label.rotation.x = Math.PI / 2;
+      label.position.set(0, -12.4, h - 9);
+      holder.add(label);
+      for (const z of [2.1, h - 2.8])
+        mesh(holder, ring(12.41, 12.05, 0.7), dark, 0, 0, z);
+    }
     const knob = new T.Group();
     knob.position.set(10, 0, h - 10);
     knob.rotation.y = Math.PI / 2;
@@ -352,7 +350,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
     mesh(knob, ring(6.7, 3, 1), anodized, 0, 0, 13);
     bolt(knob, 0, 0, 12.8, 4.4, 1.6, black);
     mesh(post, ring(6.35, 2, a.post), steel, 0, 0, -a.post);
-    if (!a.optic) mesh(post, ring(2, 0, 5), steel);
+    if (!a.optic && !a.role) mesh(post, ring(2, 0, 5), steel);
     if (real) {
       const hole = mesh(
         post,
@@ -402,18 +400,42 @@ export function makeAssembly(a: Assembly, real: boolean) {
       );
     } else {
       const cube = new T.MeshPhongMaterial({
-        color: 0x86d8e7,
+        color: 0xb9d7de,
+        shininess: 120,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.26,
+        depthWrite: false,
       });
       mesh(optic, new T.BoxGeometry(25.4, 25.4, 25.4), cube);
-      mesh(optic, new T.BoxGeometry(35, 0.5, 25), steel).rotation.z =
-        Math.PI / 4;
+      mesh(
+        optic,
+        new T.BoxGeometry(35, 0.12, 25),
+        new T.MeshPhongMaterial({
+          color: 0x82acc2,
+          transparent: true,
+          opacity: 0.46,
+          depthWrite: false,
+        }),
+      ).rotation.z = Math.PI / 4;
       for (const z of [-16, 16])
-        mesh(mount, new T.BoxGeometry(36, 36, 7), black, 0, 0, z);
+        mesh(
+          mount,
+          plate(rounded(-17.7, -17.7, 35.4, 35.4, 2), 7, edge),
+          black,
+          0,
+          0,
+          z - 3.5,
+        );
       for (const x of [-16, 16])
-        for (const y of [-16, 16])
+        for (const y of [-16, 16]) {
           mesh(mount, new T.BoxGeometry(4, 4, 26), black, x, y, 0);
+          if (real) bolt(mount, x * 0.88, y * 0.88, 19.5, 1.9, 1, steel);
+        }
+      if (real) {
+        const label = marking("50 / 50", 16);
+        label.position.z = 19.55;
+        mount.add(label);
+      }
       mesh(mount, ring(10, 0, 6), black, 0, 0, -25.4);
     }
   }
@@ -477,7 +499,8 @@ export function makeAssembly(a: Assembly, real: boolean) {
           face(ring(5.8, 2, 1.2), anodized, 0, 1, 0, knob);
           mesh(knob, new T.BoxGeometry(0.8, 2.4, 1.8), steel, 0, 0, 6);
         }
-        face(ring(3.35, 0, 1), anodized, x, -15.6, z, front);
+        face(ring(3.35, 1.6, 1), anodized, x, -15.6, z, front);
+        face(new T.CircleGeometry(1.7, 6), dark, x, -15.86, z, front);
       }
       face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
       face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
@@ -490,8 +513,24 @@ export function makeAssembly(a: Assembly, real: boolean) {
       }
       const gold = a.optic === "PF10-03-M01";
       face(ring(12.67, 0, 6), steel, 0, -9, 0, optic);
-      const silver = polishedFace(gold, real);
-      face(new T.CircleGeometry(12.45, 80), silver, 0, -15.04, 0, optic);
+      const coating = finish(gold ? 0xffc15b : 0xd0dfed, 0.94, 0.09, real);
+      if (real) {
+        // Only the main perspective camera sees this layer. Reflections stop at one bounce.
+        const mirror = new Reflector(new T.CircleGeometry(12.45, 80), {
+          color: gold ? 0xf6b858 : 0xb9bdc1,
+          textureWidth: 768,
+          textureHeight: 768,
+          multisample: 0,
+        });
+        mirror.layers.set(1);
+        mirror.camera.layers.enable(2);
+        mirror.rotation.x = Math.PI / 2;
+        mirror.position.y = -15.04;
+        optic.add(mirror);
+        coating.transparent = true;
+        coating.opacity = 0.24;
+      }
+      face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, optic);
     } else {
       face(ring(15.25, 11.45, 10.2), black, 0, 5.1, 0);
       mesh(mount, new T.BoxGeometry(10, 10.2, 8), anodized, 0, 0, -18.1);
@@ -510,6 +549,12 @@ export function makeAssembly(a: Assembly, real: boolean) {
             opacity: 0.48,
           });
       const lens = lenses[a.optic as keyof typeof lenses];
+      if (real) {
+        const label = marking("LMR1/M", 10);
+        label.position.set(0, -5.15, -18.5);
+        label.rotation.x = Math.PI / 2;
+        mount.add(label);
+      }
       mesh(optic, lensGeometry(lens), glass);
     }
   }
@@ -545,6 +590,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
 
 export function dispose(group: T.Object3D) {
   group.traverse((o) => {
+    if (o instanceof Reflector) o.dispose();
     if (o instanceof T.InstancedMesh) o.dispose();
     if (o instanceof T.Mesh) {
       o.geometry.dispose();
