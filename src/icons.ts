@@ -5,6 +5,8 @@ const icons: Record<string, string> = {
   moon: "M20.8 13.5A9 9 0 0 1 10.5 3.2a9 9 0 1 0 10.3 10.3Z",
   sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
   bolt: "M14 2 4 14h7l-1 8 10-12h-7z",
+  folder: "M3 19V5h7l2 3h8v3M3 19l3-8h16l-3 8z",
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
   camera:
     "M3 6.5h4L9 4h6l2 2.5h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1v-12q0-1 1-1M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   plus: "M12 5v14M5 12h14",

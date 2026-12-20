@@ -25,6 +25,20 @@ export const sweptSource = {
   bandwidthNm: 0.01,
 };
 export type Light = typeof defaults;
+export const sweepSamples = [512, 1024, 2048, 4096, 8192, 16384];
+export const lightLimits = (swept: boolean) =>
+  ({
+    wavelengthNm: swept ? [700, 1800] : [350, 2000],
+    powerMw: [0, 1000],
+    diameterMm: [0.1, 12],
+    divergenceMrad: [-100, 100],
+    elevationDeg: [-30, 30],
+    bandwidthNm: [0, 20],
+    polarizationDeg: [-180, 180],
+    sweepNm: swept ? [1, 300] : [0, 0],
+    sweepRateKhz: [0.1, 2000],
+    dutyPercent: [1, 100],
+  }) as const;
 export const lightFor = (a: Assembly) => a.light ?? defaults;
 export const output = (light: Light) => (light.enabled ? light.powerMw : 0);
 export const axis = new V(0, 0, 1);

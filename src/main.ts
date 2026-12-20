@@ -10,7 +10,6 @@ import {
   gridCorrection,
   focalLength,
   isPlano,
-  confocal,
   isMicroscopy,
   labels,
   specimens,
@@ -33,8 +32,6 @@ import {
   travel,
   turnAssembly,
   washer,
-  michelson,
-  oct,
   isOct,
   foldMirror,
   replaceAssembly,
@@ -49,12 +46,20 @@ import {
 } from "./catalog";
 import { band, description, matchLabel, secondChannel } from "./channels";
 import { icon, decorate } from "./icons";
+import {
+  examples,
+  parseProject,
+  serializeProject,
+  type Project,
+} from "./project";
 import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
 import thumbnails from "./thumbnails.json";
 import { lensAlignment } from "./interference";
 import {
   defaults,
   sweptSource,
+  lightLimits,
+  sweepSamples,
   lightFor,
   spectrum,
   type Light,
@@ -78,17 +83,6 @@ for (const [id, lens] of Object.entries(objectives)) {
   objectiveSelect.add(option);
 }
 const first = standardAssembly("BA1/M", "PF10-03-P01", 105);
-const examples = {
-  Michelson: michelson,
-  "Swept-source OCT": oct,
-  "Confocal microscope": confocal,
-};
-type Project = {
-  beamHeightMm: number;
-  assemblies: Assembly[];
-  example?: keyof typeof examples;
-  workspace?: Project;
-};
 let project: Project = { beamHeightMm: first.heightMm, assemblies: [first] };
 const isDemo = () => !!project.example;
 const interferometer = () => !!project.assemblies[0]?.role;
@@ -184,8 +178,8 @@ function refresh(moved?: Assembly) {
     fill(input("beamSize"));
   }
   close();
-  button("undo").disabled = !past.length;
-  button("redo").disabled = !future.length;
+  button("undo").disabled = button("fileUndo").disabled = !past.length;
+  button("redo").disabled = button("fileRedo").disabled = !future.length;
   byId("beamHeight").textContent = project.beamHeightMm + " mm";
   if (moved) view.update(moved);
   else view.sync(project.assemblies, selected);
@@ -235,6 +229,7 @@ function rotateAssembly(steps: number) {
 function history(from: Project[], to: Project[]) {
   cancelPlacement();
   if (!from.length) return;
+  notice();
   to.push(project);
   project = from.pop()!;
   selected = Math.min(Math.max(0, selected), project.assemblies.length - 1);
@@ -778,41 +773,24 @@ function sourceControls(a: Assembly) {
     advanced = (byId("moreLight") as HTMLDetailsElement).open;
     edit({ ...a, light: { ...light, ...patch } });
   };
-  const fields: [
-    Exclude<keyof Light, "gaussian" | "enabled" | "linearK" | "reverse">,
-    string,
-    string,
-    number,
-    number,
-  ][] = [
-    [
-      "wavelengthNm",
-      swept ? "Center wavelength" : "Wavelength",
-      "nm",
-      swept ? 700 : 350,
-      swept ? 1800 : 2000,
-    ],
-    ["powerMw", "Power", "mW", 0, 1000],
-    ["diameterMm", "Beam diameter", "mm", 0.1, 12],
-    ["divergenceMrad", "Beam half-angle", "mrad", -100, 100],
-    ["elevationDeg", "Elevation", "°", -30, 30],
-    [
-      "bandwidthNm",
-      swept ? "Instantaneous FWHM" : "Bandwidth (FWHM)",
-      "nm",
-      0,
-      20,
-    ],
-    ["polarizationDeg", "Linear polarization", "°", -180, 180],
+  const limits = lightLimits(swept);
+  const fields: [keyof typeof limits, string, string][] = [
+    ["wavelengthNm", swept ? "Center wavelength" : "Wavelength", "nm"],
+    ["powerMw", "Power", "mW"],
+    ["diameterMm", "Beam diameter", "mm"],
+    ["divergenceMrad", "Beam half-angle", "mrad"],
+    ["elevationDeg", "Elevation", "°"],
+    ["bandwidthNm", swept ? "Instantaneous FWHM" : "Bandwidth (FWHM)", "nm"],
+    ["polarizationDeg", "Linear polarization", "°"],
   ];
   if (swept) {
     fields.splice(
       1,
       0,
-      ["sweepNm", "Sweep span", "nm", 1, 300],
-      ["sweepRateKhz", "Sweep rate", "kHz", 0.1, 2000],
+      ["sweepNm", "Sweep span", "nm"],
+      ["sweepRateKhz", "Sweep rate", "kHz"],
     );
-    fields.push(["dutyPercent", "Active sweep", "%", 1, 100]);
+    fields.push(["dutyPercent", "Active sweep", "%"]);
   }
   const visible = swept ? 6 : 4;
   const controls = fields.map(
@@ -841,7 +819,7 @@ function sourceControls(a: Assembly) {
         swept
           ? `<label class="control">Sweep law<select id="law"><option value="k">Linear in k</option><option value="lambda">Linear in λ</option></select></label>
       <label class="control">Direction<select id="sweepDirection"><option value="forward">Long to short λ</option><option value="reverse">Short to long λ</option></select></label>
-      <label class="control">Samples per sweep<select id="samples">${[512, 1024, 2048, 4096, 8192, 16384].map((n) => `<option>${n}</option>`).join("")}</select></label>`
+      <label class="control">Samples per sweep<select id="samples">${sweepSamples.map((n) => `<option>${n}</option>`).join("")}</select></label>`
           : ""
       }
       <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
@@ -872,7 +850,8 @@ function sourceControls(a: Assembly) {
     .forEach(
       (b) => (b.onclick = () => change({ wavelengthNm: Number(b.dataset.nm) })),
     );
-  for (const [id, , unit, min, max] of fields) {
+  for (const [id, , unit] of fields) {
+    const [min, max] = limits[id];
     const field = input(id);
     field.min = String(min);
     field.max = String(max);
@@ -1802,34 +1781,34 @@ button("theme").onclick = () => {
   } catch {}
 };
 function example(name?: keyof typeof examples) {
+  showProject(
+    name
+      ? { beamHeightMm: 105, assemblies: examples[name](), example: name }
+      : (project.workspace ?? project),
+  );
+}
+function showProject(next: Project) {
+  cancelDrag?.();
   cancelPlacement();
+  const name = next.example;
   if (name === "Confocal microscope")
     (byId("scanGain") as HTMLSelectElement).value = "1";
   view.detector.reset();
-  const workspace = project.workspace ?? project;
-  const next = name
-    ? {
-        beamHeightMm: 105,
-        assemblies: examples[name](),
-        example: name,
-        workspace,
-      }
-    : workspace;
-  selected =
+  selected = next.assemblies.findIndex((a) =>
     name === "Swept-source OCT"
-      ? next.assemblies.findIndex(foldMirror)
+      ? foldMirror(a)
       : name === "Confocal microscope"
-        ? next.assemblies.findIndex((a) => a.optic === "Slide")
-        : next.assemblies.length
-          ? 0
-          : -1;
-  commit(next);
+        ? a.optic === "Slide"
+        : true,
+  );
+  if (selected < 0 && next.assemblies.length) selected = 0;
+  commit(name ? { ...next, workspace: project.workspace ?? project } : next);
   panel.parentElement!.scrollTop = 0;
   if (isDemo())
     (
       byId(interferometer() ? "detector" : "microscope") as HTMLDetailsElement
     ).open = canvas.clientWidth >= 640;
-  view.frame("3D", isDemo());
+  view.frame("3D", isDemo() || next.assemblies.length > 1);
 }
 button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
@@ -1884,8 +1863,47 @@ input("beamSize").onchange = () => {
 };
 button("realistic").onclick = () => mode(true);
 button("fast").onclick = () => mode(false);
-button("undo").onclick = () => history(past, future);
-button("redo").onclick = () => history(future, past);
+button("undo").onclick = button("fileUndo").onclick = () =>
+  history(past, future);
+button("redo").onclick = button("fileRedo").onclick = () =>
+  history(future, past);
+const fileMenu = byId("fileMenu");
+fileMenu.onclick = () => fileMenu.hidePopover();
+const projectFile = input("projectFile");
+button("openProject").onclick = () => projectFile.click();
+projectFile.onchange = async () => {
+  const file = projectFile.files?.[0];
+  if (!file) return;
+  projectFile.value = "";
+  if (file.size > 2 * 1024 * 1024)
+    return notice("File too large. Choose a viota project under 2 MB.");
+  let next: Project;
+  try {
+    next = parseProject(await file.text());
+  } catch (error) {
+    notice(
+      error instanceof Error && !(error instanceof SyntaxError)
+        ? error.message
+        : "Could not read the file. Choose a viota project (.viota.json).",
+    );
+    return;
+  }
+  showProject(next);
+  notice("Opened " + file.name + ". Undo to restore the previous setup.");
+};
+button("saveProject").onclick = () => {
+  const name = (project.example ?? "Optical table")
+    .toLowerCase()
+    .replaceAll(" ", "-");
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(
+    new Blob([serializeProject(project)], { type: "application/json" }),
+  );
+  link.href = url;
+  link.download = name + ".viota.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 button("save").onclick = view.saveImage;
 button("add").onclick = () => catalog();
 button("beam").onclick = () => beamHeight();
@@ -1911,11 +1929,21 @@ document.addEventListener("keydown", (e) => {
     cancelPlacement();
     return;
   }
+  if (document.querySelector("dialog")!.open) return;
   if (
-    (e.target as Element).matches("input,select") ||
-    document.querySelector("dialog")!.open
-  )
+    (e.ctrlKey || e.metaKey) &&
+    !e.shiftKey &&
+    !e.altKey &&
+    (e.key === "s" || e.key === "o")
+  ) {
+    e.preventDefault();
+    if (e.repeat || cancelDrag) return;
+    if (e.target instanceof HTMLInputElement) e.target.blur();
+    fileMenu.hidePopover();
+    button(e.key === "s" ? "saveProject" : "openProject").click();
     return;
+  }
+  if ((e.target as Element).matches("input,select")) return;
   if (e.ctrlKey || e.metaKey) {
     if (e.key === "z" || e.key === "y") {
       e.preventDefault();
@@ -1923,7 +1951,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (cancelDrag) return;
+  if (cancelDrag || fileMenu.matches(":popover-open")) return;
   if ((placing || current()) && e.key.toLowerCase() === "r")
     rotateAssembly(e.shiftKey ? -1 : 1);
   if (placing) return;

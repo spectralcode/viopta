@@ -29,9 +29,17 @@ An **Off grid** position lets you simulate alignment between holes. Table screws
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 
-Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around the pointer in 3D, Top and Side views. **F** frames the selection. Escape cancels placement or a drag. **Save image** downloads a PNG.
+Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around the pointer in 3D, Top and Side views. **F** frames the selection. Escape cancels placement or a drag.
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
+
+## Save and open projects
+
+Choose **File → Save project** (Ctrl+S) to download an editable `.viota.json` file. **File → Open project** (Ctrl+O) reads it locally, including offline. On Mac, use Command instead of Ctrl. **File → Save image** downloads a PNG of the current view.
+
+The versioned file contains the active table, assemblies, beam height and optical settings. Saving an edited example includes your changes. The table behind **Exit demo**, undo history, camera and display preferences stay out of the file.
+
+viota checks the file before replacing your setup. **Undo** brings the previous setup back. On small screens, find **Undo** and **Redo** under **File**.
 
 ## Detector readings
 

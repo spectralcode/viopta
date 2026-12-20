@@ -167,6 +167,34 @@ header {
 .history button:enabled {
   color: var(--muted);
 }
+#file {
+  flex-direction: row-reverse;
+}
+#fileMenu {
+  inset: 56px 16px auto auto;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--shadow);
+}
+#fileMenu button {
+  justify-content: flex-start;
+  width: 100%;
+}
+#fileMenu kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+#fileHistory {
+  display: none;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
 #examples {
   display: none;
 }
@@ -1271,11 +1299,10 @@ dialog::backdrop {
 }
 @media (max-width: 1010px) {
   header .divider,
-  .name,
-  #save span {
+  .name {
     display: none;
   }
-  #save {
+  #file {
     padding: 8px;
     min-height: 34px;
   }
@@ -1321,9 +1348,13 @@ dialog::backdrop {
     gap: 8px;
   }
   .history,
+  #fileMenu kbd,
   .segment .icon,
   footer {
     display: none;
+  }
+  #fileHistory {
+    display: flex;
   }
   .brand {
     font-size: 23px;
@@ -1419,6 +1450,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 580px) {
+  #file .icon,
   #demo[aria-pressed="false"],
   #oct,
   #confocal {

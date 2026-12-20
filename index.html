@@ -63,12 +63,31 @@
       <button id="theme" data-icon="moon" aria-label="Dark theme"></button>
       <button
         class="primary"
-        id="save"
-        data-icon="camera"
-        aria-label="Save image"
+        id="file"
+        popovertarget="fileMenu"
+        data-icon="down"
       >
-        <span>Save image</span>
+        File
       </button>
+      <div id="fileMenu" popover>
+        <button id="openProject" data-icon="folder">
+          Open project <kbd aria-hidden="true">Ctrl+O</kbd>
+        </button>
+        <button id="saveProject" data-icon="download">
+          Save project <kbd aria-hidden="true">Ctrl+S</kbd>
+        </button>
+        <button id="save" data-icon="camera">Save image</button>
+        <div id="fileHistory">
+          <button id="fileUndo" data-icon="undo">Undo</button>
+          <button id="fileRedo" data-icon="redo">Redo</button>
+        </div>
+      </div>
+      <input
+        id="projectFile"
+        type="file"
+        accept=".json,application/json"
+        hidden
+      />
     </header>
     <main>
       <section id="view" aria-label="Virtual optical table">
