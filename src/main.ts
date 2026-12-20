@@ -1270,6 +1270,7 @@ button("theme").onclick = () => {
 };
 function example(assemblies?: Assembly[]) {
   cancelPlacement();
+  view.detector.reset();
   if (!isDemo()) workspace = project;
   selected =
     assemblies && isOct(assemblies) ? assemblies.findIndex(foldMirror) : 0;

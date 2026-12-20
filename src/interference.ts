@@ -5,6 +5,7 @@ import {
   clamp,
   carriage,
   diodeRadiusMm,
+  screenWidthMm,
   foldMirror,
   mirrorOffsetMm,
   isOct,
@@ -557,7 +558,8 @@ export function trace(
             : Math.max(
                 Math.abs(p.clone().sub(screen).dot(horizontal)),
                 Math.abs(p.z - screen.z),
-              ) > 12.7))
+              ) >
+              screenWidthMm / 2))
       )
         return port;
       return "";
@@ -621,38 +623,13 @@ export function trace(
   return { a, b, light, screen, horizontal, transmission };
 }
 
-export function detectorSpan(
-  { a, b, light, screen }: ReturnType<typeof trace>,
-  size: number,
-) {
-  const visible = [a, b].filter((arm) => arm.lost < arm.total);
-  const offset = Math.max(
-    0,
-    ...visible.map((arm) => arm.spot.distanceTo(screen)),
-  );
-  const radius = Math.min(...visible.map((arm) => arm.wave.radius));
-  let span = 2 * offset + 4 * radius;
-  if (visible.length === 2) {
-    const wavelength = light.wavelengthNm * 1e-6;
-    const curvature = Math.abs(a.wave.curvature - b.wave.curvature);
-    const u = a.field(screen),
-      v = b.field(screen);
-    // Aim for four pixels per fringe at the center, keeping both spots in view.
-    const slope = Math.hypot(u.dx - v.dx, u.dz - v.dz);
-    span = Math.min(
-      span,
-      2 * offset + Math.sqrt((size * wavelength) / curvature),
-      (size * wavelength) / (4 * slope),
-    );
-  }
-  return clamp(Math.max(2 * offset, span), 0.01, 25.4);
-}
+export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
 export function pattern(
   result: ReturnType<typeof trace>,
   pixels: Uint8ClampedArray,
   size: number,
-  spanMm = 25.4,
+  { spanMm, xMm, zMm } = fullDetector,
 ) {
   const { a, b, screen, light, horizontal, transmission } = result;
   const p = new V(),
@@ -671,9 +648,9 @@ export function pattern(
     for (let i = 0; i < size; i++, iPixel += 4) {
       p.copy(screen).addScaledVector(
         horizontal,
-        ((i + 0.5) / size - 0.5) * spanMm,
+        xMm + ((i + 0.5) / size - 0.5) * spanMm,
       );
-      p.z += (0.5 - (j + 0.5) / size) * spanMm;
+      p.z += zMm + (0.5 - (j + 0.5) / size) * spanMm;
       const u = a.field(p),
         v = b.field(p),
         diff = u.path - v.path;

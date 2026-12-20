@@ -390,11 +390,17 @@ button.dial:hover:enabled {
 }
 #fringes {
   border-radius: var(--radius);
-  cursor: auto;
+  cursor: crosshair;
   width: 100%;
   height: auto;
-  margin: 12px 0;
+  margin: 12px 0 6px;
   aspect-ratio: 1;
+}
+#fringes.zoomed {
+  cursor: grab;
+}
+#fringes.zoomed:active {
+  cursor: grabbing;
 }
 #scan {
   width: 100%;
@@ -420,13 +426,13 @@ button.dial:hover:enabled {
   margin-bottom: 12px;
 }
 #span {
-  align-self: center;
+  color: var(--muted);
+  margin-bottom: 6px;
   font-variant-numeric: tabular-nums;
 }
-#fitBeam.link {
-  min-height: 26px;
-  margin: 0;
-  padding: 4px 6px;
+#span::after {
+  content: attr(data-zoom);
+  float: right;
 }
 #losses div {
   padding: 3px 0;

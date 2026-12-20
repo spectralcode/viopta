@@ -10,10 +10,12 @@ import {
   footprint,
   footprintOffset,
   offset,
+  screenWidthMm,
   table,
   type Assembly,
 } from "./catalog";
-import { trace, traceFree, pattern, detectorSpan } from "./interference";
+import { trace, traceFree } from "./interference";
+import { createDetector, expose } from "./detector";
 import { scan } from "./oct";
 import { output, spectrum, type Light } from "./source";
 
@@ -31,18 +33,10 @@ const scene = new T.Scene();
 const beams = new T.Group();
 scene.add(beams);
 let dirty = false;
-const display = byId("fringes") as HTMLCanvasElement;
-function resizeDetector() {
-  const size = Math.round(
-    display.getBoundingClientRect().width * devicePixelRatio,
-  );
-  if (!size || display.width === size) return;
-  display.width = display.height = size;
-  dirty = true;
-  draw();
-}
-new ResizeObserver(resizeDetector).observe(display);
-window.addEventListener("resize", resizeDetector);
+export const detector = createDetector(
+  byId("fringes") as HTMLCanvasElement,
+  byId("span"),
+);
 const screenLevels = Array.from({ length: 9 }, (_, i) => {
   const level = document.createElement("canvas");
   level.width = level.height = 256 >> i;
@@ -60,7 +54,7 @@ function showPath(
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
-  if (byId("paths").getAttribute("aria-pressed") === "true") {
+  if (paths.getAttribute("aria-pressed") === "true") {
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i],
@@ -202,22 +196,22 @@ function showPath(
     beams.add(glow);
   }
 }
-for (const id of ["paths", "fitBeam"])
-  byId(id).onclick = () => {
-    const b = byId(id);
-    b.setAttribute(
-      "aria-pressed",
-      String(b.getAttribute("aria-pressed") !== "true"),
-    );
-    dirty = true;
-    draw();
-  };
+const paths = byId("paths");
+paths.onclick = () => {
+  paths.setAttribute(
+    "aria-pressed",
+    String(paths.getAttribute("aria-pressed") !== "true"),
+  );
+  dirty = true;
+  draw();
+};
 function simulate() {
   dirty = false;
   dispose(beams);
   beams.clear();
   const sources = items.filter((a) => a.optic === "Source");
-  byId("paths").hidden = !sources.length;
+  paths.hidden = !sources.length;
+  detector.show(undefined);
   if (!items.some((a) => a.role === "Beam splitter")) {
     for (const source of sources) {
       const beam = traceFree(source, items);
@@ -249,20 +243,11 @@ function simulate() {
     light.wavelengthNm +
     " nm" +
     (falseColor ? " · false color" : "");
-  const fit = byId("fitBeam").getAttribute("aria-pressed") === "true";
-  const span = fit ? detectorSpan(result, display.width) : 25.4;
-  byId("span").textContent = Number(span.toPrecision(3)) + " mm";
-  function expose(target: HTMLCanvasElement, width: number) {
-    const ctx = target.getContext("2d")!;
-    const image = ctx.createImageData(target.width, target.height);
-    pattern(result, image.data, target.width, width);
-    ctx.putImageData(image, 0, 0);
-  }
-  expose(display, span);
+  detector.show(result);
   // Filter the full screen at each mip level before the GPU blends between them.
   screenLevels.forEach((level, i) => {
     const n = level.width;
-    if (n >= 32) expose(level, 25.4);
+    if (n >= 32) expose(level, result);
     else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
   });
   const texture = new T.CanvasTexture(screenLevels[0]);
@@ -270,7 +255,7 @@ function simulate() {
   texture.generateMipmaps = false;
   texture.colorSpace = T.SRGBColorSpace;
   const monitor = new T.Mesh(
-    new T.PlaneGeometry(25.4, 25.4),
+    new T.PlaneGeometry(screenWidthMm, screenWidthMm),
     new T.MeshBasicMaterial({ map: texture }),
   );
   monitor.rotation.set(

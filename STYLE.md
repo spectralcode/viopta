@@ -60,6 +60,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Beam splitter | `beamSplitter` | Optic that divides an incoming beam or combines returning beams. |
 | Screen | `screen` | Surface that shows where light lands. |
 | Detector | `detector` | Measures a signal from incident light. |
+| Detector width | `spanMm` | Width of the screen area visible in the Michelson detector panel. |
 | Balanced detector | `signal` | The difference between the two detector channels, PD+ minus PD−. |
 | Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |
 | A-scan | `profile` | Depth profile recovered from one sweep. |

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly } from "../src/hardware.ts";
+import { zoomDetector } from "../src/detector.ts";
 import {
   bases,
   holders,
@@ -23,7 +24,7 @@ import {
   traceFree,
   pattern,
   throughLens,
-  detectorSpan,
+  fullDetector,
   lensAlignment,
 } from "../src/interference.ts";
 import { spatialField } from "../src/wave.ts";
@@ -139,11 +140,35 @@ test("angled bases check their own edges and can realign both screws", () => {
   assert.equal(gridCorrection(rotate(a, gridCorrection(a))), 0);
   assert.equal(gridCorrection({ ...a, base: "direct" }), 0);
 });
-function picture(result, size = 128, span) {
+function picture(result, size = 128, area) {
   const image = new Uint8ClampedArray(size * size * 4);
-  pattern(result, image, size, span);
+  pattern(result, image, size, area);
   return image;
 }
+test("detector zoom anchors the pointer and panning stops at the screen edges", () => {
+  const spot = { x: 0.25, z: -0.125 };
+  const area = zoomDetector(fullDetector, 2, spot);
+  assert.equal(area.spanMm, 12.7);
+  assert.equal(area.xMm + spot.x * area.spanMm, spot.x * fullDetector.spanMm);
+  assert.equal(area.zMm + spot.z * area.spanMm, spot.z * fullDetector.spanMm);
+  const edge = zoomDetector(area, 1, spot, { x: -0.5, z: 0.5 });
+  assert.deepEqual(edge, { spanMm: 12.7, xMm: 6.35, zMm: -6.35 });
+  assert.deepEqual(zoomDetector(edge, 0.25, spot), fullDetector);
+  assert.equal(zoomDetector(area, 1e6).spanMm, 0.01);
+});
+test("a zoomed detector samples the corresponding part of the high-resolution screen", () => {
+  const r = trace(michelson());
+  const full = picture(r, 256);
+  const area = zoomDetector(fullDetector, 2, { x: 0.5, z: 0.5 });
+  const zoomed = picture(r, 128, area);
+  for (let j = 0; j < 128; j++) {
+    const start = 4 * (j * 256 + 128);
+    assert.deepEqual(
+      zoomed.slice(j * 512, (j + 1) * 512),
+      full.slice(start, start + 512),
+    );
+  }
+});
 test("fine fringes average out until the detector can resolve them", () => {
   const rig = michelson();
   rig[1].yMm = 337.5;
@@ -153,9 +178,8 @@ test("fine fringes average out until the detector can resolve them", () => {
   // About 0.62 cycles per pixel at full width. A phase shift must not reveal false bands.
   assert.deepEqual(picture(r), picture(shifted));
   assert.notDeepEqual(picture(r, 320), picture(shifted, 320));
-  const span = detectorSpan(r, 128);
-  assert.ok(span < 25.4);
-  assert.notDeepEqual(picture(r, 128, span), picture(shifted, 128, span));
+  const area = zoomDetector(fullDetector, 2);
+  assert.notDeepEqual(picture(r, 128, area), picture(shifted, 128, area));
 });
 test("aligned unequal arms produce circular fringes and two centered hits", () => {
   const result = trace(michelson());
@@ -443,7 +467,7 @@ test("extra input, arm and detector lenses preserve interference and respond to 
     rig.push(lens);
     const r = trace(rig);
     assert.equal(Math.max(r.a.lensCount, r.b.lensCount), passes);
-    const capture = (res) => picture(res, 128, detectorSpan(r, 128));
+    const capture = (res) => picture(res, 128, zoomDetector(fullDetector, 8));
     const coherent = capture(r);
     assert.ok(coherent.some((v, i) => i % 4 === 1 && v > 100));
     rig[2].light = { ...defaults, bandwidthNm: 1 };

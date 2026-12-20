@@ -133,14 +133,11 @@
               id="fringes"
               width="216"
               height="216"
-              aria-label="Interference on a 25.4 mm screen"
+              tabindex="0"
+              title="Scroll or pinch to zoom. Drag to pan. Double-click to reset."
+              aria-label="Interference on a 25.4 mm screen. Press plus or minus to zoom and zero to reset."
             ></canvas>
-            <div class="detector-actions">
-              <span id="span"></span
-              ><button id="fitBeam" class="link" aria-pressed="true">
-                Fit beam
-              </button>
-            </div>
+            <div id="span"></div>
           </div>
           <div id="octDisplay" hidden>
             <canvas
@@ -260,9 +257,10 @@
       <p>
         Clipping checks sample 317 rays within the beam diameter. The detector
         combines both fields after every lens pass. It models diffraction at
-        apertures and adjusts exposure near a focus. Fit beam magnifies the
-        center of the screen. The scalar paraxial approximation omits coating
-        phase and strong aberrations.
+        apertures and adjusts exposure near a focus. Scroll or pinch on the
+        detector to zoom, drag to pan and double-click to return to 1.5×. The
+        scalar paraxial approximation omits coating phase and strong
+        aberrations.
       </p>
       <p>
         Swept-source OCT uses two ideal 50/50 cubes. The reference mirrors fold

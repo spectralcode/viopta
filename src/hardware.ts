@@ -5,6 +5,7 @@ import {
   bases,
   carriage,
   diodeRadiusMm,
+  screenWidthMm,
   foldMirror,
   adapter,
   mirrorOffsetMm,
@@ -700,7 +701,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
       mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
       mesh(
         optic,
-        new T.BoxGeometry(25.4, 1, 25.4),
+        new T.BoxGeometry(screenWidthMm, 1, screenWidthMm),
         finish(0xffffff, 0, 0.8, false),
         0,
         -0.5,
