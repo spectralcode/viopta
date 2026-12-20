@@ -9,6 +9,8 @@ import {
   snap,
   standardAssembly,
   travel,
+  turnAssembly,
+  footprint,
 } from "../src/catalog.ts";
 import { trace, pattern, throughLens } from "../src/interference.ts";
 
@@ -41,6 +43,18 @@ test("grid snapping respects table edges and touching bases", () => {
   assert.equal(b.yMm, 437.5);
   assert.equal(overlaps(snap(b, 87, 437), [b]), true);
   assert.equal(overlaps(snap(b, 112, 437), [b]), false);
+});
+test("turning the base carries the mount, bolt spacing and collision footprint", () => {
+  const a = michelson()[0],
+    b = turnAssembly(a, 1);
+  assert.equal(b.rotationRad, 0);
+  assert.equal(b.baseRotationRad, Math.PI / 2);
+  assert.deepEqual(footprint(b), { width: 25, depth: 75 });
+  assert.equal(snap(b, 0, 0).yMm, 37.5);
+  const neighbor = { ...a, yMm: a.yMm + 25 };
+  assert.equal(overlaps(a, [neighbor]), false);
+  assert.equal(overlaps(b, [neighbor]), true);
+  assert.equal(turnAssembly(b, -1).rotationRad, a.rotationRad);
 });
 function picture(result) {
   const size = 128,

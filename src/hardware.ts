@@ -5,6 +5,7 @@ import {
   offset,
   optics,
   table,
+  washer,
   type Assembly,
 } from "./catalog";
 import lenses from "./lenses.json" with { type: "json" };
@@ -291,11 +292,22 @@ export function makeAssembly(a: Assembly, real: boolean) {
     mesh(body, new T.CircleGeometry(r * 0.65, 12), dark, x, y, z + h - 0.85);
   }
   if (a.base !== "direct") {
+    const washers = part("washers"),
+      screws = part("screws");
     const w = bases[a.base].width;
     const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
     for (const x of [-25, 25]) {
       shape.holes.push(rounded(x - 9.8, -3.9, 19.6, 7.8, 3.8));
-      bolt(base, x, 0, 10, 4.9, 6, steel);
+      mesh(
+        washers,
+        ring(washer.outerMm / 2, washer.innerMm / 2, washer.thicknessMm),
+        steel,
+        x,
+        0,
+        10,
+      );
+      mesh(screws, ring(3, 0, 20), steel, x, 0, 10 + washer.thicknessMm - 20);
+      bolt(screws, x, 0, 10 + washer.thicknessMm, 5, 6, steel);
     }
     if (!a.post) shape.holes.push(bore(3.9));
     mesh(base, plate(shape, 10, edge), black);
@@ -512,8 +524,11 @@ export function makeAssembly(a: Assembly, real: boolean) {
   }
   function update(data: Assembly) {
     root.position.set(data.xMm, data.yMm, 0);
+    for (const group of root.children)
+      group.rotation.z = data.baseRotationRad ?? 0;
     holder.position.z = baseHeight(data);
     post.position.z = data.heightMm - offset(data);
+    post.rotation.z = data.rotationRad;
     const { pitchRad = 0, yawRad = 0 } = data;
     for (const g of [front, glass]) g.rotation.set(pitchRad, 0, yawRad, "ZXY");
     knobs.forEach(

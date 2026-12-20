@@ -36,6 +36,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Post | `post` | Supports a mount and sets its height. |
 | Post holder | `postHolder` | Grips the post at the chosen height and rotation. |
 | Base | `base` | Attaches the assembly to the table. |
+| Flat washer | `washer` | Ring between a screw head and a base slot. |
+| Mount rotation | `rotationRad` | Direction of the mount about the post, relative to its starting direction. |
+| Base rotation | `baseRotationRad` | Orientation of the base on the grid. A quarter turn of the assembly turns the mount too. |
 | Fit | `fit` | Whether the assembly can be attached without a collision. |
 | Alignment | `alignment` | How closely the optic or beam matches its target position and direction. |
 | Clearance | `clearanceMm` | Free distance between surfaces. |

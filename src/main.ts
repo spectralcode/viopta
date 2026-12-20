@@ -11,6 +11,8 @@ import {
   starter,
   title,
   travel,
+  turnAssembly,
+  washer,
   michelson,
   type Assembly,
   type Base,
@@ -96,6 +98,16 @@ function edit(a: Assembly) {
 }
 function others() {
   return project.assemblies.filter((_, i) => i !== selected);
+}
+function rotateAssembly(steps: number) {
+  const a = turnAssembly(placing ?? current(), steps);
+  const next = snap(a, a.xMm, a.yMm);
+  if (placing) {
+    placing = next;
+    view.update(next);
+  } else if (a.xMm !== next.xMm || a.yMm !== next.yMm) {
+    notice("Move the base away from the table edge before turning it.");
+  } else edit(a);
 }
 function history(from: Project[], to: Project[]) {
   cancelPlacement();
@@ -216,7 +228,8 @@ function assemblies(id: Optic, attach: boolean) {
         action: fits
           ? () => {
               if (attach) {
-                edit({ ...a, xMm: current().xMm, yMm: current().yMm });
+                const { xMm, yMm, rotationRad, baseRotationRad } = current();
+                edit({ ...a, xMm, yMm, rotationRad, baseRotationRad });
                 view.frame();
               } else place(a);
             }
@@ -265,7 +278,11 @@ function partList(a: Assembly) {
       },
     );
   if (a.base !== "direct")
-    parts.push({ name: "Base", id: a.base, key: "base" });
+    parts.push(
+      { name: "Base", id: a.base, key: "base" },
+      { name: "Flat washers × 2", id: "M6 · ISO 7089", key: "washers" },
+      { name: "Socket screws × 2", id: "M6 × 20 mm", key: "screws" },
+    );
   return parts;
 }
 function replacements(key: string) {
@@ -273,6 +290,18 @@ function replacements(key: string) {
   const part = partList(a).find((p) => p.key === key)!;
   menu("Replace " + part.name.toLowerCase());
   view.highlight(key);
+  if (key === "washers" || key === "screws") {
+    popup.querySelector("h2")!.textContent = part.name;
+    popup.insertAdjacentHTML(
+      "beforeend",
+      `<p>${part.id}<br>${
+        key === "washers"
+          ? `Ø${washer.innerMm} mm bore · Ø${washer.outerMm} mm outside · ${washer.thicknessMm} mm thick`
+          : "Check the available thread depth on your table."
+      }</p><p>Each slot takes one screw and one flat washer under its head. Included with this assembly.</p>`,
+    );
+    return;
+  }
   const variants: Assembly[] = [];
   if (key === "optic")
     for (const optic of opticList) {
@@ -367,7 +396,8 @@ function place(a: Assembly) {
   byId("detector").hidden = true;
   view.sync([...project.assemblies, a], project.assemblies.length);
   view.frame("Top", true);
-  panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button class="link" id="cancel">Cancel placement</button>`;
+  panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Choose an open position on the table. The base snaps to the nearest grid point.</p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
+  button("turn").onclick = () => rotateAssembly(1);
   button("cancel").onclick = cancelPlacement;
   canvas.classList.add("placing");
   canvas.focus();
@@ -443,8 +473,16 @@ function inspect() {
  <div class="pair">${number("x", "X", a.xMm)}${number("y", "Y", a.yMm)}</div>
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
- ${a.optic ? slider("rotation", "Rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
- </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts.map((p) => `<button class="row" data-part="${p.key}" title="${p.key === "mount" ? "Mount details" : "Replace " + p.name.toLowerCase()}">${thumbnail(a, p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(p.key === "mount" ? "next" : "swap")}</button>`).join("")}</div>`;
+ <div class="turns"><span>Rotate assembly</span><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
+ ${a.optic || a.role ? slider("rotation", "Mount rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
+ </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
+   .map((p) => {
+     const info = ["washers", "screws", "mount"].includes(p.key);
+     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${thumbnail(a, p.key)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
+   })
+   .join("")}</div>`;
+  button("turn").onclick = () => rotateAssembly(1);
+  button("turnBack").onclick = () => rotateAssembly(-1);
   button("list").onclick = () => {
     menu("On the table");
     rows(
@@ -784,7 +822,10 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (placing || cancelDrag) return;
+  if (cancelDrag) return;
+  if ((placing || current()) && e.key.toLowerCase() === "r")
+    rotateAssembly(e.shiftKey ? -1 : 1);
+  if (placing) return;
   const a = current();
   if (e.key === "f") view.frame();
   if (!a) return;

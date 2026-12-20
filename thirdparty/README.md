@@ -17,5 +17,6 @@ The nominal refractive index at 532 nm is calculated from the dispersion coeffic
 
 - [Mount drawing](https://lenlasers.ru/upload/iblock/6ec/ktbnusqapocokwjy9ap56lzyq7yvgjx0/KM100_AutoCADPDF.pdf), [lens mount drawing](https://thin01mstroc282prod.dxcloud.episerver.net/globalassets/items/l/lm/lmr/lmr1_m/0002-e0w.pdf), [mirror catalog](https://www.thorlabs.com/images/Catalog/V21/V21_3_Optics.pdf#page=113)
 - [Mounting bases](https://www.thorlabs.com/catalogpages/V21/88.PDF), [post options](https://www.thorlabs.com/catalogpages/obsolete/2018/ESK03_M.pdf#page=2), [interferometer parts](https://www.thorlabs.com/catalogpages/obsolete/2018/EDU-MINT1.pdf#page=5)
+- [BelMetric M6 ISO 7089 flat washer drawing](https://belmetric.com/content/A-PDF_Drawings/WFHV-ISO7089-6-SS.pdf) supplies the nominal washer dimensions. The generic M6 × 20 mm screws are a planning choice.
 
 Document the source, version, license and shipped files here when adding any other dependency, data source or asset.

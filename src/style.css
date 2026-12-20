@@ -495,6 +495,25 @@ input::-webkit-outer-spin-button {
 .control input {
   text-align: right;
 }
+.turns {
+  display: flex;
+  align-items: center;
+  margin-top: 12px;
+  gap: 6px;
+}
+.turns span {
+  margin-right: auto;
+  font-weight: 500;
+}
+.turns button {
+  font-size: 13px;
+  color: var(--teal);
+  border: 1px solid var(--line);
+  gap: 4px;
+}
+#turnBack svg {
+  transform: scaleX(-1);
+}
 input[type="range"] {
   appearance: none;
   display: block;

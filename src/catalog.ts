@@ -38,11 +38,13 @@ export const bases = {
 export type Base = keyof typeof bases;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
+export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
 export type Assembly = {
   xMm: number;
   yMm: number;
   heightMm: number;
   rotationRad: number;
+  baseRotationRad?: number;
   base: Base;
   post: number;
   postHolder: number;
@@ -102,10 +104,24 @@ export const starter = (base: Base, post: boolean): Assembly => ({
   ...standardAssembly(base),
   ...(!post ? { post: 0, postHolder: 0, heightMm: 10 } : {}),
 });
-export const footprint = (a: Assembly) => ({
-  width: a.base === "direct" ? 25 : 75,
-  depth: bases[a.base].width,
-});
+export function turnAssembly(a: Assembly, steps: number) {
+  const turn = (angle = 0) => {
+    const r = angle + (steps * Math.PI) / 2;
+    return Math.atan2(Math.sin(r), Math.cos(r));
+  };
+  return {
+    ...a,
+    rotationRad: turn(a.rotationRad),
+    baseRotationRad: turn(a.baseRotationRad),
+  };
+}
+export function footprint(a: Assembly) {
+  const width = a.base === "direct" ? 25 : 75;
+  const depth = bases[a.base].width;
+  return Math.abs(Math.sin(a.baseRotationRad ?? 0)) > 0.5
+    ? { width: depth, depth: width }
+    : { width, depth };
+}
 export function snap(a: Assembly, xMm: number, yMm: number) {
   const { width, depth } = footprint(a);
   function axis(n: number, length: number, size: number) {
