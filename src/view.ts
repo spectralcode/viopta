@@ -29,6 +29,23 @@ const scene = new T.Scene();
 const beams = new T.Group();
 scene.add(beams);
 let dirty = false;
+const display = byId("fringes") as HTMLCanvasElement;
+function resizeDetector() {
+  const size = Math.round(
+    display.getBoundingClientRect().width * devicePixelRatio,
+  );
+  if (!size || display.width === size) return;
+  display.width = display.height = size;
+  dirty = true;
+  draw();
+}
+new ResizeObserver(resizeDetector).observe(display);
+window.addEventListener("resize", resizeDetector);
+const screenLevels = Array.from({ length: 9 }, (_, i) => {
+  const level = document.createElement("canvas");
+  level.width = level.height = 256 >> i;
+  return level;
+});
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
@@ -230,24 +247,25 @@ function simulate() {
     light.wavelengthNm +
     " nm" +
     (falseColor ? " · false color" : "");
-  const display = byId("fringes") as HTMLCanvasElement;
   const fit = byId("fitBeam").getAttribute("aria-pressed") === "true";
-  const size = display.width;
-  const span = fit ? detectorSpan(result) : 25.4;
+  const span = fit ? detectorSpan(result, display.width) : 25.4;
   byId("span").textContent = Number(span.toPrecision(3)) + " mm";
   function expose(target: HTMLCanvasElement, width: number) {
     const ctx = target.getContext("2d")!;
-    const image = ctx.createImageData(size, size);
-    pattern(result, image.data, size, width);
+    const image = ctx.createImageData(target.width, target.height);
+    pattern(result, image.data, target.width, width);
     ctx.putImageData(image, 0, 0);
   }
   expose(display, span);
-  const surface = span === 25.4 ? display : document.createElement("canvas");
-  if (surface !== display) {
-    surface.width = surface.height = size;
-    expose(surface, 25.4);
-  }
-  const texture = new T.CanvasTexture(surface);
+  // Filter the full screen at each mip level before the GPU blends between them.
+  screenLevels.forEach((level, i) => {
+    const n = level.width;
+    if (n >= 32) expose(level, 25.4);
+    else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
+  });
+  const texture = new T.CanvasTexture(screenLevels[0]);
+  texture.mipmaps = screenLevels;
+  texture.generateMipmaps = false;
   texture.colorSpace = T.SRGBColorSpace;
   const monitor = new T.Mesh(
     new T.PlaneGeometry(25.4, 25.4),
@@ -259,9 +277,10 @@ function simulate() {
     Math.atan2(horizontal.y, horizontal.x),
     "ZXY",
   );
+  // Clear the back plate even at the depth precision of the overview camera.
   monitor.position
     .copy(screen)
-    .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.55);
+    .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
   byId("losses").innerHTML = [a, b]
     .map((arm, k) => {

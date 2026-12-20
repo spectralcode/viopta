@@ -2,6 +2,7 @@ import { Line3, Quaternion, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
 import {
   table,
+  clamp,
   carriage,
   diodeRadiusMm,
   foldMirror,
@@ -620,25 +621,31 @@ export function trace(
   return { a, b, light, screen, horizontal, transmission };
 }
 
-export function detectorSpan({
-  a,
-  b,
-  light,
-  screen,
-}: ReturnType<typeof trace>) {
+export function detectorSpan(
+  { a, b, light, screen }: ReturnType<typeof trace>,
+  size: number,
+) {
   const visible = [a, b].filter((arm) => arm.lost < arm.total);
   const offset = Math.max(
     0,
     ...visible.map((arm) => arm.spot.distanceTo(screen)),
   );
   const radius = Math.min(...visible.map((arm) => arm.wave.radius));
-  const spacing = Math.sqrt(
-    (light.wavelengthNm * 1e-6) / Math.abs(a.wave.curvature - b.wave.curvature),
-  );
-  return Math.min(
-    25.4,
-    Math.max(0.01, 2 * offset + Math.min(4 * radius, 24 * spacing)),
-  );
+  let span = 2 * offset + 4 * radius;
+  if (visible.length === 2) {
+    const wavelength = light.wavelengthNm * 1e-6;
+    const curvature = Math.abs(a.wave.curvature - b.wave.curvature);
+    const u = a.field(screen),
+      v = b.field(screen);
+    // Aim for four pixels per fringe at the center, keeping both spots in view.
+    const slope = Math.hypot(u.dx - v.dx, u.dz - v.dz);
+    span = Math.min(
+      span,
+      2 * offset + Math.sqrt((size * wavelength) / curvature),
+      (size * wavelength) / (4 * slope),
+    );
+  }
+  return clamp(Math.max(2 * offset, span), 0.01, 25.4);
 }
 
 export function pattern(
@@ -657,7 +664,9 @@ export function pattern(
       .map((arm) => arm.wave.radius),
   );
   const exposure = Math.min(13, 0.22 * radius ** 2);
-  const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
+  const wavelength = light.wavelengthNm * 1e-6;
+  const k = (2 * Math.PI) / wavelength;
+  const pitch = spanMm / size;
   for (let j = 0, iPixel = 0; j < size; j++)
     for (let i = 0; i < size; i++, iPixel += 4) {
       p.copy(screen).addScaledVector(
@@ -669,11 +678,12 @@ export function pattern(
         v = b.field(p),
         diff = u.path - v.path;
       const phase = k * diff - a.gouy + b.gouy;
-      // Average fine fringes over a finite detector pixel to suppress aliasing.
+      // Fade only the interference term between four and two pixels per fringe.
       const gradient2 = (u.dx - v.dx) ** 2 + (u.dz - v.dz) ** 2;
-      const contrast = Math.exp(
-        -0.5 * gradient2 * ((0.5 * spanMm * k) / size) ** 2,
-      );
+      const frequency = (Math.sqrt(gradient2) * pitch) / wavelength;
+      const t = clamp(2 - 4 * frequency, 0, 1);
+      const contrast =
+        t * t * (3 - 2 * t) * Math.exp(-0.5 * (Math.PI * frequency) ** 2);
       const cross =
         2 *
         visibility(light, diff) *

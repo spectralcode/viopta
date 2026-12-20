@@ -347,6 +347,7 @@ button.dial:hover:enabled {
   border-radius: 7px;
   cursor: auto;
   width: 100%;
+  height: auto;
   margin: 12px 0;
   aspect-ratio: 1;
 }

@@ -114,11 +114,24 @@ test("turning the base carries the mount, bolt spacing and collision footprint",
   assert.equal(overlaps(b, [neighbor]), true);
   assert.equal(turnAssembly(b, -1).rotationRad, a.rotationRad);
 });
-function picture(result, size = 128) {
+function picture(result, size = 128, span) {
   const image = new Uint8ClampedArray(size * size * 4);
-  pattern(result, image, size);
+  pattern(result, image, size, span);
   return image;
 }
+test("fine fringes average out until the detector can resolve them", () => {
+  const rig = michelson();
+  rig[1].yMm = 337.5;
+  rig[0].pitchRad = 0.002;
+  const r = trace(rig);
+  const shifted = { ...r, b: { ...r.b, gouy: r.b.gouy + Math.PI } };
+  // About 0.62 cycles per pixel at full width. A phase shift must not reveal false bands.
+  assert.deepEqual(picture(r), picture(shifted));
+  assert.notDeepEqual(picture(r, 320), picture(shifted, 320));
+  const span = detectorSpan(r, 128);
+  assert.ok(span < 25.4);
+  assert.notDeepEqual(picture(r, 128, span), picture(shifted, 128, span));
+});
 test("aligned unequal arms produce circular fringes and two centered hits", () => {
   const result = trace(michelson());
   for (const arm of [result.a, result.b]) {
@@ -405,11 +418,7 @@ test("extra input, arm and detector lenses preserve interference and respond to 
     rig.push(lens);
     const r = trace(rig);
     assert.equal(Math.max(r.a.lensCount, r.b.lensCount), passes);
-    const capture = (res) => {
-      const pixels = new Uint8ClampedArray(128 * 128 * 4);
-      pattern(res, pixels, 128, detectorSpan(r));
-      return pixels;
-    };
+    const capture = (res) => picture(res, 128, detectorSpan(r, 128));
     const coherent = capture(r);
     assert.ok(coherent.some((v, i) => i % 4 === 1 && v > 100));
     rig[2].light = { ...defaults, bandwidthNm: 1 };
