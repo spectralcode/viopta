@@ -2,6 +2,7 @@ import { defaults, sweptSource, type Light } from "./source.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
 export const table = { width: 600, depth: 450, pitch: 25 };
+export const cageScrew = { diameterMm: 4, pitchMm: 0.7, lengthMm: 5, hexMm: 2 };
 export const fineStepMm = 0.001;
 export const fineScale = 0.1;
 export const directions = [

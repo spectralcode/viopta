@@ -35,12 +35,16 @@ import {
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
 
-test("the loose screw fits below the table and is visible through one bore", () => {
+test("the M4 setscrew leans in one bore and rests just above its floor", () => {
   for (const real of [false, true]) {
     const { root, screw } = makeTable(real);
     root.updateMatrixWorld();
     const bounds = new Box3().setFromObject(screw, true);
-    assert(bounds.min.z > -7 && bounds.max.z < 0);
+    assert(bounds.min.z > -7 && bounds.min.z < -6.97 && bounds.max.z < 0);
+    const tilt = screw
+      .getWorldDirection(new Vector3())
+      .angleTo(new Vector3(0, 0, 1));
+    assert(tilt > 0.1 && tilt < 0.4);
     const origin = screw.position.clone();
     origin.z = 10;
     const ray = new Raycaster(origin, new Vector3(0, 0, -1));
@@ -48,6 +52,16 @@ test("the loose screw fits below the table and is visible through one bore", () 
     assert.equal(hit(), screw);
     ray.ray.origin.x -= table.pitch;
     assert.notEqual(hit(), screw);
+
+    // Measure the actual mesh along its own axes, including any scaling.
+    screw.rotation.set(0, 0, 0);
+    const size = bounds.setFromObject(screw, true).getSize(new Vector3());
+    assert(size.distanceTo(new Vector3(4, 4, 5)) < 1e-5);
+    const socket = new Raycaster(
+      screw.position.clone().setZ(screw.position.z - 0.5),
+      new Vector3(0, 1, 0),
+    );
+    assert(Math.abs(socket.intersectObject(screw)[0].distance - 1) < 1e-5);
     dispose(root);
   }
 });

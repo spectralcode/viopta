@@ -3,6 +3,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   bases,
+  cageScrew,
   carriage,
   diodeRadiusMm,
   screenWidthMm,
@@ -156,40 +157,67 @@ export function makeTable(real: boolean) {
       z,
     );
   const screw = grubScrew(real);
-  screw.position.set(width - 5 * r, 5 * r - 0.5, -0.75);
+  screw.position.set(width - 5 * r + 0.62, 5 * r - 0.46, -1.77);
   group.add(screw);
   return { root: group, screw };
 }
 
-// A loose cage rod setscrew, leaning against the threads of an M6 hole.
+// The tip rests on the bore floor with the socket leaning toward the rim.
 function grubScrew(real: boolean) {
   const screw = new T.Group();
-  screw.scale.set(0.85, 0.85, 1);
-  screw.rotation.set(0.16, 0, 0.38);
-  const steel = finish(0x838689, 0.84, 0.39, real);
-  const profile = [new T.Vector2(0, -6.1)];
-  for (let i = 0; i < 8; i++) {
-    const z = -6.1 + i * 0.68;
-    profile.push(new T.Vector2(1.6, z), new T.Vector2(2, z + 0.34));
+  screw.rotation.set(0.3, 0, 0.93, "ZXY");
+  const steel = finish(0x696d71, 0.84, 0.39, real);
+  const { diameterMm, pitchMm, lengthMm, hexMm } = cageScrew;
+  const radius = diameterMm / 2,
+    rimRadius = 1.5,
+    socketDepth = 1.4,
+    bevel = 0.08;
+  const profile = [
+    new T.Vector2(0, -lengthMm),
+    new T.Vector2(rimRadius, -lengthMm),
+  ];
+  for (let z = -lengthMm + 0.4; z < 0; z += pitchMm) {
+    profile.push(
+      new T.Vector2(rimRadius + bevel, z - pitchMm / 2),
+      new T.Vector2(radius, z - 0.04),
+      new T.Vector2(radius, z + 0.04),
+    );
   }
-  profile.push(new T.Vector2(1.75, -0.66));
+  profile.push(new T.Vector2(rimRadius + bevel, -bevel));
   const thread = new T.LatheGeometry(profile, real ? 48 : 24);
+  // The bore shades the threads more deeply toward the tip.
+  const colors = [];
+  for (let i = 0; i < thread.attributes.position.count; i++) {
+    const light = (1 + thread.attributes.position.getY(i) / lengthMm) ** 2;
+    colors.push(light, light, light);
+  }
+  thread.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  const shaded = steel.clone();
+  shaded.vertexColors = true;
   mesh(
     screw,
     toCreasedNormals(thread, Math.PI / 6).rotateX(Math.PI / 2),
-    steel,
+    shaded,
   );
   const rim = new T.Shape();
-  rim.absarc(0, 0, 1.75, 0, turn, false);
-  rim.holes.push(bore(2 / Math.sqrt(3), 6));
-  mesh(screw, plate(rim, 0.66, 0.09, real ? 24 : 12), steel, 0, 0, -0.66);
+  rim.absarc(0, 0, rimRadius, 0, turn, false);
+  // Extrusion bevels extend into the socket. Keep 2 mm between the flats.
+  rim.holes.push(bore((hexMm + 2 * bevel) / Math.sqrt(3), 6));
+  mesh(
+    screw,
+    plate(rim, socketDepth, bevel, real ? 24 : 12),
+    steel,
+    0,
+    0,
+    -socketDepth,
+  );
   mesh(
     screw,
     new T.CircleGeometry(1.4, 6),
     finish(0x101215, 0.2, 0.7, real),
     0,
     0,
-    -0.66,
+    -socketDepth,
   );
   return screw;
 }
