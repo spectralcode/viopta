@@ -100,6 +100,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Optical density | `opticalDensity` | A neutral density (ND) filter with density OD transmits a power fraction of 10 raised to −OD per pass. |
 | Collected return | `reflectivity` | Fraction of incident power coupled back into the collected mode of the OCT sample arm. |
 | Output paths | `plusPathMm`, `minusPathMm` | Optical lengths from the recombiner coating to the two receiver disks. |
+| Spot separation | `separationMm` | Distance between the centers of the sample and reference beams on one receiver disk. Show in µm. |
 | Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |
 | A-scan | `profile` | Depth profile recovered from one sweep. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |

@@ -203,34 +203,44 @@ export function oct(heightMm = defaultHeightMm): Assembly[] {
 export function leafOct(heightMm = defaultHeightMm): Assembly[] {
   const place = layout(heightMm);
   const quarter = Math.PI / 2;
-  const steer = (x: number, y: number, rotationRad: number) => ({
+  const steer = (
+    x: number,
+    y: number,
+    rotationRad: number,
+    baseRotationRad = quarter,
+  ) => ({
     ...place(defaultMirror, x, y),
     centered: true,
     rotationRad,
-    baseRotationRad: quarter,
+    baseRotationRad,
   });
   const row = (id: Optic | Instrument, x: number, y: number) => ({
     ...place(id, x, y),
     baseRotationRad: quarter,
   });
-  const x = 312.5,
+  const x = 237.5,
     y = 212.5;
   const inputY = y + adapter.spacing;
-  const sampleY = 437.5;
-  const lens = { ...place("LA1608", x, sampleY), rotationRad: Math.PI };
-  lens.yMm -= focalLength(lens);
+  const stageX = 437.5,
+    shift = 50;
+  // Fold the sample arm west to match the extra distance on either side of the PT1.
+  const sampleY = 387.5;
+  const armLengthMm = stageX - x + shift;
+  const sampleX = x - (armLengthMm - (sampleY - inputY));
+  const lens = { ...row("LA1608", sampleX, sampleY), rotationRad: -quarter };
+  lens.xMm += focalLength(lens);
   // The sample makes two lens passes and an extra cube pass. The reference
   // crosses one ND plate and gains twice the PT1 displacement.
   const extraGlass =
     2 * lensData(lens)!.thicknessMm + cubeWidthMm - ndThicknessMm;
   const stageMm = (extraGlass * (glassIndex(sweptSource.wavelengthNm) - 1)) / 2;
   const pair = {
-    ...place("Reference 1", x + sampleY - inputY, (y + inputY) / 2),
+    ...place("Reference 1", stageX, (y + inputY) / 2 - shift),
     stageMm,
   };
 
   const receiver = {
-    ...row("Balanced detector", 37.5, 87.5),
+    ...row("Balanced detector", 12.5, 87.5),
     rotationRad: quarter,
   };
   const spacing = balancedReceiver.spacingMm;
@@ -242,29 +252,44 @@ export function leafOct(heightMm = defaultHeightMm): Assembly[] {
   const drop =
     Math.round(1000 * (spacing + spacing ** 2 / (2 * (run - spacing)))) / 1000;
   const angle = Math.atan2(drop, run);
+  // At 850 nm the LA1422 focuses about 39 mm from its center.
+  const focus = (y: number) => ({
+    ...place("LA1422", receiver.xMm - balancedReceiver.diskYMm + 39, y),
+    rotationRad: -quarter,
+  });
+  const entryX = x + 50,
+    exitX = entryX + 50;
   return [
     {
-      ...row("Swept source", 87.5, 387.5),
+      ...row("Swept source", 87.5, 262.5),
       light: { ...sweptSource, powerMw: 2.5 },
     },
-    { ...row("Isolator", 137.5, 387.5), rotationRad: quarter },
-    steer(212.5, 387.5, -quarter / 2),
-    steer(212.5, inputY, 1.5 * quarter),
-    { ...place("Beam splitter", x, inputY), glassCube: true },
+    steer(187.5, 262.5, -1.25 * quarter, 0),
+    steer(137.5, inputY, 0.75 * quarter, 0),
+    { ...row("Isolator", 187.5, inputY), rotationRad: quarter },
+    { ...row("Beam splitter", x, inputY), glassCube: true },
+    steer(x, sampleY, -quarter / 2),
     lens,
     {
-      ...place("Sample", x, sampleY),
+      ...row("Sample", sampleX, sampleY),
+      rotationRad: quarter,
       leaf: true,
       depthMm: 0.12,
       reflectivity: 0.008,
     },
-    { ...row("ND", x + 50, inputY), rotationRad: quarter },
+    steer(entryX, inputY, -quarter / 2, 0),
+    steer(entryX, inputY - shift, 1.5 * quarter, -quarter),
+    { ...row("ND", stageX - 75, inputY - shift), rotationRad: quarter },
     ...placement(pair),
+    steer(exitX, y - shift, 1.5 * quarter),
+    steer(exitX, y, -quarter / 2, 0),
     { ...place("Beam splitter", x, y), glassCube: true },
-    steer(137.5, y, quarter / 2),
-    steer(137.5, upper, -1.5 * quarter),
+    steer(162.5, y, quarter / 2, 0),
+    steer(162.5, upper, -1.5 * quarter),
     steer(x, lower + drop, -1.5 * quarter + angle / 2),
-    { ...steer(x - run, lower, -Math.PI + angle / 2), baseRotationRad: 0 },
+    steer(x - run, lower, -Math.PI + angle / 2),
+    focus(upper),
+    focus(lower),
     receiver,
   ];
 }

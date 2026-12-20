@@ -1352,7 +1352,7 @@ function inspect() {
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${(a.role && interferometer()) || uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}" ${a.role && interferometer() ? "hidden" : ""}>${icon("bin")}</button>
  </div>
- ${mirror ? `<details class="tilt" ${a.role ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
+ ${mirror ? `<details class="tilt" ${a.role || a.centered ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${numberField("x", "X", a.xMm)}${numberField("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
@@ -1421,7 +1421,7 @@ function inspect() {
     );
   else if (a.role === "Balanced detector")
     addControls(
-      `<p>${balancedReceiver.id} · Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs at ${balancedReceiver.spacingMm} mm spacing. ${balancedReceiver.bandNm.join("–")} nm · ${balancedReceiver.bandwidthMhz} MHz</p><p>Use the output mirrors to center both spots. The path lengths start at the last beam splitter.</p>`,
+      `<p>${balancedReceiver.id} · Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs at ${balancedReceiver.spacingMm} mm spacing. ${balancedReceiver.bandNm.join("–")} nm · ${balancedReceiver.bandwidthMhz} MHz</p><p>Use the reference arm mirrors to overlap the beams. Then center each spot with the output mirrors. The path lengths start at the last beam splitter.</p>`,
     );
   else if (a.role === "Screen") screenControls(a);
   panel.querySelectorAll<HTMLButtonElement>("[data-knob]").forEach((b) => {

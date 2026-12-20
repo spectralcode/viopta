@@ -547,7 +547,15 @@ function showInstruments(beams: Beam[]) {
           port.a.spot.distanceTo(port.screen),
           port.b?.spot.distanceTo(port.screen) ?? 0,
         );
-        if (distance > 0.01)
+        const separationMm = port.b ? port.a.spot.distanceTo(port.b.spot) : 0;
+        if (
+          port.b &&
+          separationMm > 0.1 * Math.min(port.a.wave.radius, port.b.wave.radius)
+        )
+          warnings.add(
+            `${name} spots ${(separationMm * 1000).toFixed(1)} µm apart.`,
+          );
+        else if (distance > 0.01)
           warnings.add(`${name} off center by ${distance.toFixed(3)} mm.`);
       }
     }

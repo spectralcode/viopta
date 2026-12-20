@@ -62,44 +62,54 @@ function diode(
   b?: Fields["b"],
   sign = 1,
 ) {
-  const dark = { re: 0, im: 0, path: 0 };
   // Project the disk area perpendicular to the incoming ray.
-  const weight = (arm?: Fields["a"]) =>
-    arm
-      ? arm.weight *
-        Math.abs(arm.exit.x * horizontal.y - arm.exit.y * horizontal.x)
-      : 0;
-  const wa = weight(a),
-    wb = weight(b);
+  const cosine = (arm: Fields["a"]) =>
+    Math.abs(arm.exit.x * horizontal.y - arm.exit.y * horizontal.x);
+  const wa = a ? a.weight * cosine(a) : 0,
+    wb = b ? b.weight * cosine(b) : 0;
   const { radiusMm } = receiverFor(detector);
-  const pitch = radiusMm / 24;
   const p = screen.clone();
   const difference = a && b && sign ? a.opticalLength - b.opticalLength : 0;
   const delay = Math.abs(difference) < 1e-10 ? 0 : difference;
   const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
-  let sample = 0,
-    reference = 0,
-    re = 0,
+  let re = 0,
     im = 0;
-  for (let i = -24; i < 24; i++)
-    for (let j = -24; j < 24; j++) {
-      const x = (i + 0.5) * pitch,
-        z = (j + 0.5) * pitch;
-      if (Math.hypot(x, z) > radiusMm) continue;
-      p.copy(screen).addScaledVector(horizontal, x);
-      p.z += z;
-      const u = a?.field(p) ?? dark,
-        v = b?.field(p) ?? dark;
-      sample += wa * (u.re ** 2 + u.im ** 2);
-      reference += wb * (v.re ** 2 + v.im ** 2);
-      if (!a || !b || !sign) continue;
-      const phase = k * (u.path - v.path - delay) - a.gouy + b.gouy;
-      const c = u.re * v.re + u.im * v.im,
-        s = u.im * v.re - u.re * v.im;
-      re += c * Math.cos(phase) - s * Math.sin(phase);
-      im += s * Math.cos(phase) + c * Math.sin(phase);
-    }
-  const scale = (output(light) * 2 * pitch ** 2) / Math.PI;
+  // A focused spot can be much smaller than one cell of a disk-wide grid.
+  // Follow each spot separately and integrate the overlap on the finer grid.
+  const extent = (arm: Fields["a"]) =>
+    Math.min(radiusMm, (3 * arm.wave.radius) / cosine(arm));
+  const finer = a && b && extent(a) < extent(b) ? a : b;
+  function integrate(arm?: Fields["a"]) {
+    if (!arm) return 0;
+    const half = extent(arm);
+    const pitch = half / 24;
+    const offset = p.copy(arm.spot).sub(screen);
+    const cx = half < radiusMm ? offset.dot(horizontal) : 0,
+      cz = half < radiusMm ? offset.z : 0;
+    let power = 0;
+    for (let i = -24; i < 24; i++)
+      for (let j = -24; j < 24; j++) {
+        const x = cx + (i + 0.5) * pitch,
+          z = cz + (j + 0.5) * pitch;
+        if (x * x + z * z > radiusMm ** 2) continue;
+        p.copy(screen).addScaledVector(horizontal, x);
+        p.z += z;
+        const field = arm.field(p);
+        power += field.re ** 2 + field.im ** 2;
+        if (arm !== finer || !a || !b || !sign) continue;
+        const u = a === arm ? field : a.field(p),
+          v = b === arm ? field : b.field(p);
+        const phase = k * (u.path - v.path - delay) - a.gouy + b.gouy;
+        const c = u.re * v.re + u.im * v.im,
+          s = u.im * v.re - u.re * v.im;
+        re += (c * Math.cos(phase) - s * Math.sin(phase)) * pitch ** 2;
+        im += (s * Math.cos(phase) + c * Math.sin(phase)) * pitch ** 2;
+      }
+    return power * pitch ** 2;
+  }
+  const sample = wa * integrate(a),
+    reference = wb * integrate(b);
+  const scale = (output(light) * 2) / Math.PI;
   const gain = sign * 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
   const arm = a ?? b;
   const background = (sample + reference) * scale;
