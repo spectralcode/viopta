@@ -19,6 +19,7 @@ import {
   type Optic,
 } from "./catalog";
 import { icon, decorate } from "./icons";
+import { defaults, lightFor, spectrum, type Light } from "./source";
 import * as view from "./view";
 import { byId, thumbnail } from "./view";
 
@@ -61,9 +62,9 @@ function refresh() {
   byId("detector").hidden = !isDemo();
   if (isDemo()) {
     const source = project.assemblies.find((a) => a.role === "Source")!;
-    input("divergence").value = String(source.divergenceMrad);
-    byId("angle").textContent = source.divergenceMrad + " mrad";
-    fill(input("divergence"));
+    input("beamSize").value = String(lightFor(source).diameterMm);
+    byId("diameter").textContent = lightFor(source).diameterMm + " mm";
+    fill(input("beamSize"));
   }
   close();
   button("undo").disabled = !past.length;
@@ -161,15 +162,17 @@ function catalog(attach = false) {
   menu(attach ? "Add to assembly" : "Add to table");
   popup.insertAdjacentHTML("beforeend", "<h3>Optics</h3>");
   rows(
-    opticList.map((id) => ({
-      name: optics[id].name,
-      detail:
-        id +
-        " · " +
-        (optics[id].type === "Mirror" ? "Ø25.4 mm" : optics[id].description),
-      image: thumbnail(standardAssembly("BA1/M", id), "optic"),
-      action: () => assemblies(id, attach),
-    })),
+    opticList
+      .filter((id) => !isDemo() || id !== "Source")
+      .map((id) => ({
+        name: optics[id].name,
+        detail:
+          (id === "Source" ? "350–2000 nm" : id) +
+          " · " +
+          (optics[id].type === "Mirror" ? "Ø25.4 mm" : optics[id].description),
+        image: thumbnail(standardAssembly("BA1/M", id), "optic"),
+        action: () => assemblies(id, attach),
+      })),
   );
   if (attach) return;
   popup.insertAdjacentHTML("beforeend", "<h3>Standard assemblies</h3>");
@@ -264,7 +267,11 @@ function partList(a: Assembly) {
   if (a.optic) {
     const o = optics[a.optic];
     parts.push(
-      { name: o.type, id: a.optic, key: "optic" },
+      {
+        name: o.type,
+        id: a.optic === "Source" ? lightFor(a).wavelengthNm + " nm" : a.optic,
+        key: "optic",
+      },
       { name: o.type + " mount", id: o.mount, key: "mount" },
     );
   }
@@ -287,6 +294,11 @@ function partList(a: Assembly) {
 }
 function replacements(key: string) {
   const a = current();
+  if (a.optic === "Source" && key === "optic") {
+    close();
+    input("wavelengthNm").select();
+    return;
+  }
   const part = partList(a).find((p) => p.key === key)!;
   menu("Replace " + part.name.toLowerCase());
   view.highlight(key);
@@ -428,7 +440,10 @@ function position(e: PointerEvent, confirm = false) {
   canvas.classList.remove("placing");
   canvas.style.cursor = "";
   commit({ ...project, assemblies: [...project.assemblies, next] });
-  view.frame();
+  view.frame(
+    "3D",
+    project.assemblies.some((b) => b.optic === "Source"),
+  );
 }
 
 function number(id: string, label: string, value: number, unit = "mm") {
@@ -452,6 +467,80 @@ function fill(slider: HTMLInputElement) {
       "%",
   );
 }
+let advanced = false;
+function sourceControls(a: Assembly) {
+  const light = lightFor(a);
+  const change = (patch: Partial<Light>) =>
+    edit({ ...a, light: { ...light, ...patch } });
+  const fields: [
+    Exclude<keyof Light, "gaussian" | "enabled">,
+    string,
+    string,
+    number,
+    number,
+  ][] = [
+    ["wavelengthNm", "Wavelength", "nm", 350, 2000],
+    ["powerMw", "Power", "mW", 0, 1000],
+    ["diameterMm", "Beam diameter", "mm", 0.1, 12],
+    ["divergenceMrad", "Beam half-angle", "mrad", -100, 100],
+    ["elevationDeg", "Elevation", "°", -30, 30],
+    ["bandwidthNm", "Bandwidth (FWHM)", "nm", 0, 20],
+    ["polarizationDeg", "Linear polarization", "°", -180, 180],
+  ];
+  const controls = fields.map(
+    ([id, label, unit]) =>
+      `<div class="control"><label for="${id}">${label}</label>${number(id, label, light[id], unit)}</div>`,
+  );
+  const presets = [405, 488, 532, 632.8, 1064];
+  panel.querySelector(".heading")!.insertAdjacentHTML(
+    "afterend",
+    `
+    <div class="source">
+      <div class="control"><label><input id="enabled" type="checkbox" ${light.enabled ? "checked" : ""}> Source on</label>
+      <div class="segment"><button id="gaussian" aria-pressed="${light.gaussian}">Gaussian</button><button id="uniform" aria-pressed="${!light.gaussian}">Uniform</button></div></div>
+      ${controls[0]}
+      <div class="presets">${presets.map((n) => `<button data-nm="${n}" aria-pressed="${n === light.wavelengthNm}" title="${n} nm"><i style="background:rgb(${spectrum(n).rgb})"></i>${n}</button>`).join("")}</div>
+      ${spectrum(light.wavelengthNm).falseColor ? "<small>Outside visible range · false color</small>" : ""}
+      ${controls.slice(1, 4).join("")}
+      <details id="moreLight" ${advanced ? "open" : ""}><summary>Direction and spectrum</summary>
+      ${controls.slice(4).join("")}
+      <p>Mount rotation sets azimuth from +X. A negative half-angle converges. Zero bandwidth gives full coherence. Select the screen to add an analyzer.</p></details>
+      ${isDemo() ? "" : '<small id="beamStatus"></small>'}
+      <button id="defaults" class="link">Reset source</button>
+    </div>`,
+  );
+  const more = byId("moreLight") as HTMLDetailsElement;
+  more.ontoggle = () => {
+    advanced = more.open;
+  };
+  input("enabled").onchange = () =>
+    change({ enabled: input("enabled").checked });
+  button("defaults").onclick = () => change(defaults);
+  button("gaussian").onclick = () => change({ gaussian: true });
+  button("uniform").onclick = () => change({ gaussian: false });
+  panel
+    .querySelectorAll<HTMLButtonElement>("[data-nm]")
+    .forEach(
+      (b) => (b.onclick = () => change({ wavelengthNm: Number(b.dataset.nm) })),
+    );
+  for (const [id, , unit, min, max] of fields) {
+    const field = input(id);
+    field.min = String(min);
+    field.max = String(max);
+    field.step = id === "bandwidthNm" ? "0.0001" : "0.1";
+    field.title = `${min} to ${max} ${unit}`;
+    field.onchange = () => {
+      const value = field.valueAsNumber;
+      if (!Number.isFinite(value) || value < min || value > max) {
+        field.value = String(light[id]);
+        notice("Enter " + field.title + ".");
+      } else change({ [id]: value });
+    };
+    field.onkeydown = (e) => {
+      if (e.key === "Enter") field.blur();
+    };
+  }
+}
 function inspect() {
   const a = current();
   if (!a) {
@@ -474,7 +563,7 @@ function inspect() {
  ${a.post ? slider("height", a.optic || a.role ? "Center height" : "Post height", a.heightMm, range.min, range.max, "mm") : ""}
  ${adjustable ? '<button id="align" class="link">Match ' + project.beamHeightMm + " mm beam height</button>" : ""}
  <div class="turns"><span>Rotate assembly</span><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
- ${a.optic || a.role ? slider("rotation", "Mount rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
+  ${a.optic || a.role ? slider("rotation", "Mount rotation", round((a.rotationRad * 180) / Math.PI), -180, 180, "°") : ""}
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
      const info = ["washers", "screws", "mount"].includes(p.key);
@@ -530,6 +619,26 @@ function inspect() {
         '<button id="attach" class="link">+ Add optic to this assembly</button>',
       );
     button("attach").onclick = () => catalog(true);
+  }
+  if (a.optic === "Source") sourceControls(a);
+  if (a.role === "Screen") {
+    panel
+      .querySelector(".heading")!
+      .insertAdjacentHTML(
+        "afterend",
+        `<div class="control"><label><input id="analyzer" type="checkbox" ${a.analyzerDeg !== undefined ? "checked" : ""}> Linear analyzer</label>${number("analyzerDeg", "Analyzer angle", a.analyzerDeg ?? 0, "°")}</div>`,
+      );
+    input("analyzerDeg").disabled = a.analyzerDeg === undefined;
+    input("analyzer").onchange = () =>
+      edit({ ...a, analyzerDeg: input("analyzer").checked ? 0 : undefined });
+    input("analyzerDeg").onchange = () =>
+      edit({
+        ...a,
+        analyzerDeg: clamp(+input("analyzerDeg").value, -180, 180),
+      });
+    input("analyzerDeg").onkeydown = (e) => {
+      if (e.key === "Enter") input("analyzerDeg").blur();
+    };
   }
   if (a.optic && optics[a.optic].type === "Lens") {
     panel
@@ -779,6 +888,8 @@ button("demo").onclick = () => {
   if (!isDemo()) workspace = project;
   selected = 0;
   commit(isDemo() ? workspace : { beamHeightMm: 105, assemblies: michelson() });
+  if (isDemo())
+    (byId("detector") as HTMLDetailsElement).open = innerWidth > 780;
   view.frame("3D", isDemo());
 };
 button("resetDemo").onclick = () => {
@@ -786,16 +897,26 @@ button("resetDemo").onclick = () => {
   commit({ beamHeightMm: 105, assemblies: michelson() });
   view.frame("3D", true);
 };
-input("divergence").oninput = () => {
-  const slider = input("divergence");
-  fill(slider);
-  byId("angle").textContent = slider.value + " mrad";
-  view.divergence(+slider.value);
+button("editSource").onclick = () => {
+  selected = project.assemblies.findIndex((a) => a.role === "Source");
+  view.select(selected);
+  inspect();
+  panel.parentElement!.scrollTop = 0;
 };
-input("divergence").onchange = () => {
+input("beamSize").oninput = () => {
+  const slider = input("beamSize");
+  fill(slider);
+  byId("diameter").textContent = slider.value + " mm";
+  const source = project.assemblies.find((a) => a.role === "Source")!;
+  view.previewLight({ ...lightFor(source), diameterMm: +slider.value });
+};
+input("beamSize").onchange = () => {
   const assemblies = project.assemblies.map((a) =>
     a.role === "Source"
-      ? { ...a, divergenceMrad: +input("divergence").value }
+      ? {
+          ...a,
+          light: { ...lightFor(a), diameterMm: +input("beamSize").value },
+        }
       : a,
   );
   commit({ ...project, assemblies });

@@ -2,7 +2,8 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dispose, makeAssembly, makeTable } from "./hardware";
 import { footprint, offset, table, type Assembly } from "./catalog";
-import { trace, pattern } from "./interference";
+import { trace, traceFree, pattern } from "./interference";
+import { output, spectrum, type Light } from "./source";
 
 export const byId = (id: string) => document.getElementById(id)!;
 const canvas = document.querySelector("canvas")!;
@@ -18,27 +19,159 @@ const scene = new T.Scene();
 const beams = new T.Group();
 scene.add(beams);
 let dirty = false;
+
+// Camera-facing ribbons integrate a soft cross-section through the beam.
+// Width follows the optical envelope. A narrow halo keeps a waist visible at table scale.
+function showPath(
+  beam: ReturnType<typeof traceFree> | ReturnType<typeof trace>["a"],
+  light: Light,
+  skip = 0,
+) {
+  const power = output(light);
+  if (!power) return;
+  const color = new T.Color(spectrum(light.wavelengthNm).color);
+  const { path, radii, spots } = beam;
+  if (byId("paths").getAttribute("aria-pressed") === "true") {
+    for (let i = skip + 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i];
+      if (a.distanceTo(b) < 0.001) continue;
+      const shape = new T.BufferGeometry().setFromPoints([a, a, b, b]);
+      shape.setIndex([0, 1, 2, 2, 1, 3]);
+      const r = Math.max(0.55, radii[i - 1]),
+        s = Math.max(0.55, radii[i]);
+      shape.setAttribute(
+        "edge",
+        new T.Float32BufferAttribute([-r, r, -s, s], 1),
+      );
+      const split = "splitIndex" in beam && i > beam.splitIndex;
+      const material = new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        blending: T.AdditiveBlending,
+        uniforms: {
+          tint: { value: color },
+          power: { value: power * (split ? 0.5 : 1) },
+          gaussian: { value: light.gaussian },
+          axis: { value: b.clone().sub(a).normalize() },
+        },
+        vertexShader: `
+          uniform vec3 axis;
+          attribute float edge;
+          varying vec2 offset;
+          void main(){
+            vec4 p=modelViewMatrix*vec4(position,1.);
+            vec3 dir=mat3(modelViewMatrix)*axis;
+            vec2 normal=vec2(-dir.y,dir.x);
+            p.xy+=normal/max(length(normal),0.0001)*edge*2.7;
+            offset=vec2(edge,abs(edge));
+            gl_Position=projectionMatrix*p;
+          }`,
+        fragmentShader: `
+          uniform vec3 tint;
+          uniform float power;
+          uniform bool gaussian;
+          varying vec2 offset;
+          void main(){
+            float r=2.7*offset.x/offset.y;
+            float profile=gaussian?exp(-2.*r*r):sqrt(max(0.,1.-r*r));
+            float glow=0.16*exp(-0.55*r*r);
+            float brightness=min(0.76,0.215*sqrt(power/offset.y));
+            gl_FragColor=vec4(tint,brightness*(profile+glow));
+            #include <colorspace_fragment>
+          }`,
+      });
+      material.forceSinglePass = true;
+      beams.add(new T.Mesh(shape, material));
+    }
+  }
+  for (const spot of spots) {
+    if (skip && spot.point.distanceTo(path[skip]) < 0.01) continue;
+    const glow = new T.Mesh(
+      new T.PlaneGeometry(1, 1),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+        side: T.DoubleSide,
+        uniforms: {
+          tint: { value: color },
+          intensity: {
+            value: Math.min(1, Math.sqrt(power) / Math.max(1, spot.radius)),
+          },
+        },
+        vertexShader: `varying vec2 v;void main(){v=uv-0.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader: `uniform vec3 tint;uniform float intensity;varying vec2 v;
+        void main(){float r=dot(v,v);gl_FragColor=vec4(tint+vec3(0.4*exp(-90.*r)),intensity*(exp(-55.*r)+0.25*exp(-18.*r)));
+          #include <colorspace_fragment>
+        }`,
+      }),
+    );
+    glow.material.forceSinglePass = true;
+    glow.scale.setScalar(Math.max(5, spot.radius * 5));
+    glow.position.copy(spot.point).addScaledVector(spot.normal, 0.14);
+    glow.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), spot.normal);
+    beams.add(glow);
+  }
+}
+byId("paths").onclick = () => {
+  const b = byId("paths");
+  b.setAttribute(
+    "aria-pressed",
+    String(b.getAttribute("aria-pressed") !== "true"),
+  );
+  dirty = true;
+  draw();
+};
 function simulate() {
   dirty = false;
   dispose(beams);
   beams.clear();
-  const source = items.find((a) => a.role === "Source");
-  if (!source) return;
+  const sources = items.filter((a) => a.optic === "Source");
+  byId("paths").hidden = !sources.length;
+  if (!items.some((a) => a.role === "Beam splitter")) {
+    for (const source of sources) {
+      const beam = traceFree(source, items);
+      showPath(beam, beam.light);
+      if (source === items[selected] && byId("beamStatus"))
+        byId("beamStatus").textContent = output(beam.light)
+          ? (beam.stop || "Table edge") +
+            " · " +
+            beam.length.toFixed(1) +
+            " mm from source" +
+            (beam.clipped
+              ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
+              : "")
+          : "Source off";
+    }
+    return;
+  }
   const result = trace(items);
+  const { light, screen, horizontal, a, b } = result;
+  const { color, falseColor } = spectrum(light.wavelengthNm);
+  showPath(a, light);
+  showPath(b, light, b.splitIndex);
+  byId("readout").textContent =
+    "Detector · " +
+    light.wavelengthNm +
+    " nm" +
+    (falseColor ? " · false color" : "");
   const display = byId("fringes") as HTMLCanvasElement;
   const ctx = display.getContext("2d")!,
     size = display.width;
-  if (result.refracted) {
-    ctx.fillStyle = "#061415";
+  if (result.rayHits) {
+    ctx.fillStyle = "#04080a";
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#57ff87";
-    for (const p of [...result.a.hits, ...result.b.hits])
-      ctx.fillRect(
-        size * (0.5 + (p.x - result.screen.x) / 25.4),
-        size * (0.5 - (p.z - result.screen.z) / 25.4),
-        2,
-        2,
-      );
+    ctx.fillStyle = "#" + color.toString(16).padStart(6, "0");
+    if (output(light) * result.transmission > 1e-8)
+      for (const p of [...a.hits, ...b.hits])
+        ctx.fillRect(
+          size * (0.5 + p.clone().sub(screen).dot(horizontal) / 25.4),
+          size * (0.5 - (p.z - screen.z) / 25.4),
+          2,
+          2,
+        );
   } else {
     const image = ctx.createImageData(size, size);
     pattern(result, image.data, size);
@@ -50,52 +183,27 @@ function simulate() {
     new T.PlaneGeometry(25.4, 25.4),
     new T.MeshBasicMaterial({ map: texture }),
   );
-  monitor.rotation.x = Math.PI / 2;
-  monitor.position.copy(result.screen);
-  monitor.position.y -= 5.55;
+  monitor.rotation.set(
+    Math.PI / 2,
+    0,
+    Math.atan2(horizontal.y, horizontal.x),
+    "ZXY",
+  );
+  monitor.position
+    .copy(screen)
+    .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.55);
   beams.add(monitor);
-  byId("losses").innerHTML = [result.a, result.b]
+  byId("losses").innerHTML = [a, b]
     .map((arm, k) => {
-      let distance = 0;
-      for (let i = 1; i < arm.path.length; i++) {
-        const from = arm.path[i - 1],
-          to = arm.path[i],
-          len = from.distanceTo(to);
-        const slope = (source.divergenceMrad ?? 16) * 0.001;
-        for (const core of result.refracted ? [true] : [true, false]) {
-          const r = core ? 0.8 : distance * slope;
-          const shape = new T.CylinderGeometry(
-            core ? 0.8 : (distance + len) * slope,
-            r,
-            len,
-            20,
-          );
-          const line = new T.Mesh(
-            shape,
-            new T.MeshBasicMaterial({
-              color: core ? 0x10ee62 : 0x00e376,
-              transparent: true,
-              opacity: core ? 0.95 : 0.2,
-              depthWrite: false,
-            }),
-          );
-          line.position.lerpVectors(from, to, 0.5);
-          line.quaternion.setFromUnitVectors(
-            new T.Vector3(0, 1, 0),
-            to.clone().sub(from).normalize(),
-          );
-          beams.add(line);
-        }
-        distance += len;
-      }
       const loss = arm.lost === arm.total ? "Blocked" : "Clipped";
-      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + distance.toFixed(1) + " mm"}</div>`;
+      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + arm.length.toFixed(1) + " mm"}</div>`;
     })
     .join("");
-  if (result.refracted)
+  if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
+  else if (result.rayHits)
     byId("losses").insertAdjacentHTML(
       "beforeend",
-      "<div class='warn'>Lens in path · showing ray hits only.</div>",
+      "<div class='warn'>Showing ray hits only.</div>",
     );
 }
 function backdrop() {
@@ -291,6 +399,7 @@ export function sync(list: Assembly[], index: number) {
 }
 export function select(index: number) {
   selected = index;
+  if (items[index]?.optic === "Source") dirty = true;
   outline.visible = index >= 0;
   if (index >= 0) {
     const { width: w, depth: d } = footprint(items[index]);
@@ -317,9 +426,9 @@ export function update(a: Assembly) {
   items[selected] = a;
   draw();
 }
-export function divergence(value: number) {
+export function previewLight(light: Light) {
   const i = items.findIndex((a) => a.role === "Source");
-  items[i] = { ...items[i], divergenceMrad: value };
+  items[i] = { ...items[i], light };
   dirty = true;
   draw();
 }
@@ -409,8 +518,9 @@ export function frame(mode = "3D", all = false) {
   const full = all || !a;
   const z = full ? 0 : (a.heightMm + offset(a)) / 2;
   const demo = full && !!items[0]?.role && mode === "3D";
+  const narrow = width < 670;
   controls.target.set(
-    full ? (demo ? 235 : table.width / 2) : a.xMm,
+    full ? (demo ? (narrow ? 255 : 200) : table.width / 2) : a.xMm,
     full ? table.depth / 2 : a.yMm,
     demo ? 55 : z,
   );
@@ -428,7 +538,7 @@ export function frame(mode = "3D", all = false) {
           ? [0.52, -1, 0.98]
           : [0.5, -1, 0.47];
   const dist = demo
-    ? Math.max(975, (1100 * height) / width)
+    ? Math.max(1015, ((narrow ? 1240 : 1100) * height) / width)
     : full
       ? extent * 2.35
       : extent * 2.65;

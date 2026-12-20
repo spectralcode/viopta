@@ -43,6 +43,13 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Alignment | `alignment` | How closely the optic or beam matches its target position and direction. |
 | Clearance | `clearanceMm` | Free distance between surfaces. |
 | Source | `source` | Emits a beam. |
+| Wavelength | `wavelengthNm` | Center wavelength of the source. |
+| Power | `powerMw` | Optical power emitted by the source in milliwatts. |
+| Beam diameter | `diameterMm` | Diameter at the source aperture, measured at 1/e² intensity for a Gaussian. |
+| Bandwidth | `bandwidthNm` | Full spectral width at half maximum. |
+| Elevation | `elevationDeg` | Angle of the source above the table plane. |
+| Linear polarization | `polarizationDeg` | Source polarization angle relative to the horizontal. |
+| Linear analyzer | `analyzerDeg` | Optional transmission axis at the screen. |
 | Beam | `beam` | Light traveling through the experiment. |
 | Ray | `ray` | One calculated path used to model light propagation. |
 | Beam splitter | `beamSplitter` | Optic that divides an incoming beam or combines returning beams. |
@@ -52,7 +59,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |
-| Beam half-angle | `divergenceMrad` | Angle from the center ray to the edge of the source cone. |
+| Beam half-angle | `divergenceMrad` | Signed paraxial angle of the edge ray at the source. Positive diverges, negative converges. |
 | Center height | `heightMm` | Actual height of the optical center above the table. For a bare post, show **Post height** to its top. |
 | Optical path length | `opticalPathLengthMm` | Sum of each segment's length times its refractive index. Specify one-way or round trip. |
 | Rendering mode | `renderingMode` | Local display preference, `realistic` or `fast`. |

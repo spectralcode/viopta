@@ -1,5 +1,14 @@
+import type { Light } from "./source";
+
 export const table = { width: 600, depth: 450, pitch: 25 };
 export const optics = {
+  Source: {
+    name: "Light source",
+    type: "Source",
+    mount: "Barrel clamp",
+    offset: 25.4,
+    description: "Adjustable beam",
+  },
   "PF10-03-P01": {
     name: "Silver mirror",
     type: "Mirror",
@@ -52,9 +61,11 @@ export type Assembly = {
   role?: "Source" | "Beam splitter" | "Screen" | "A" | "B";
   pitchRad?: number;
   yawRad?: number;
-  divergenceMrad?: number;
+  light?: Light;
+  analyzerDeg?: number;
 };
 export function title(a: Assembly) {
+  if (a.optic === "Source") return "Light source";
   if (a.role) return a.optic ? "Mirror " + a.role : a.role;
   if (a.optic) return "Mounted " + optics[a.optic].type.toLowerCase();
   if (!a.post) return "Base";
@@ -160,8 +171,14 @@ export function michelson(): Assembly[] {
       rotationRad: -Math.PI / 2,
     },
     { ...support, role: "B", xMm: 287.5, yMm: 387.5 },
-    { ...station, role: "Source", xMm: 112.5, yMm: 187.5, divergenceMrad: 16 },
+    { ...support, optic: "Source", role: "Source", xMm: 112.5, yMm: 187.5 },
     { ...station, role: "Beam splitter", xMm: 287.5, yMm: 187.5 },
     { ...station, role: "Screen", xMm: 287.5, yMm: 62.5 },
+    {
+      ...standardAssembly("BA1/M", "LB1471", 105),
+      xMm: 187.5,
+      yMm: 187.5,
+      rotationRad: Math.PI / 2,
+    },
   ];
 }

@@ -68,12 +68,22 @@
             data-icon="height"
             title="Set beam height"
           ></button>
+          <button
+            class="float"
+            id="paths"
+            aria-pressed="true"
+            title="Toggle light visible in air"
+            data-icon="beam"
+            hidden
+          >
+            Beam path
+          </button>
         </div>
         <div class="compass" aria-hidden="true">
           <svg viewBox="-45 -45 90 90"></svg>
         </div>
         <details id="detector" class="float" hidden open>
-          <summary>Detector · 532 nm</summary>
+          <summary id="readout">Detector</summary>
           <canvas
             id="fringes"
             width="216"
@@ -81,11 +91,14 @@
             aria-label="Interference on a 25.4 mm screen"
           ></canvas>
           <div id="losses"></div>
-          <label for="divergence"
-            >Beam half-angle <output id="angle"></output
+          <label for="beamSize"
+            >Beam diameter <output id="diameter"></output
           ></label>
-          <input id="divergence" type="range" min="5" max="40" step="1" />
-          <button class="link" id="resetDemo">Reset demo</button>
+          <input id="beamSize" type="range" min="0.1" max="12" step="0.1" />
+          <div class="detector-actions">
+            <button class="link" id="editSource">Edit source</button>
+            <button class="link" id="resetDemo">Reset demo</button>
+          </div>
         </details>
         <div id="popup" class="float" hidden></div>
         <p id="message" role="status" hidden></p>
@@ -151,7 +164,9 @@
       </p>
       <p>
         The table uses a 25 mm grid. Positions refer to the center of the base.
-        Rotating an optic turns it about the post.
+        Mount rotation turns the head about the post. R and Shift+R turn the
+        whole assembly 90° in either direction, keeping both screws and their M6
+        flat washers aligned with the grid.
       </p>
       <p>
         Height estimates allow 15 mm of post engagement and reserve 10 mm at the
@@ -159,21 +174,24 @@
         holder.
       </p>
       <p>
-        Placement checks base footprints only. The renderer approximates
-        reflections. The LB1471 and LB1676 lens profiles use Thorlabs Zemax
-        dimensions.
+        Placement checks base footprints only. Realistic mode shows one mirror
+        reflection in perspective view. Beam glow is illustrative. Outside
+        380–780 nm, colors are symbolic. The LB1471 and LB1676 lens profiles use
+        Thorlabs Zemax dimensions.
       </p>
       <p>
-        Michelson uses a coherent expanding point source and an ideal beam
-        splitter. Unequal arm lengths give concentric rings at zero tilt. Equal
-        lengths give a uniform field. The model omits diffraction, polarization
-        and the source return port.
+        The free table traces independent beams through lenses and mirrors.
+        Gaussian beam diameter is measured at 1/e² intensity. Negative
+        half-angles converge. The Michelson example focuses a beam before an
+        ideal splitter. Unequal arms produce rings at zero tilt. Select the
+        screen to add an ideal analyzer for linear polarization.
       </p>
       <p>
-        Clipping checks sample 317 rays per arm against circular apertures and
-        the screen. Extra hardware uses approximate outlines. When a beam meets
-        a catalog lens, viota traces refraction and displays ray hits.
-        Interference through lenses is outside this model.
+        Clipping checks sample 317 rays within the beam diameter. The detector
+        uses paraxial fields and relative intensity. Multiple lens passes or a
+        partially clipped beam with a blocked center switch to ray hits. The
+        model omits aperture diffraction, coating phase and the other output
+        port.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

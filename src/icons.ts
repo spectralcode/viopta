@@ -1,4 +1,5 @@
 const icons: Record<string, string> = {
+  beam: "M3 9h5v6H3zM8 12h13M11 8l10-3m-10 11 10 3",
   undo: "M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2",
   redo: "m15 5 6 6-6 6m6-6H10a6 6 0 0 0-6 6v2",
   sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",

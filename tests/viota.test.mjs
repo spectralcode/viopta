@@ -12,7 +12,8 @@ import {
   turnAssembly,
   footprint,
 } from "../src/catalog.ts";
-import { trace, pattern, throughLens } from "../src/interference.ts";
+import { trace, traceFree, pattern, throughLens } from "../src/interference.ts";
+import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
 
 test("every mounted optic reaches the standard beam height with each support", () => {
   for (const id of Object.keys(optics))
@@ -56,9 +57,8 @@ test("turning the base carries the mount, bolt spacing and collision footprint",
   assert.equal(overlaps(b, [neighbor]), true);
   assert.equal(turnAssembly(b, -1).rotationRad, a.rotationRad);
 });
-function picture(result) {
-  const size = 128,
-    image = new Uint8ClampedArray(size * size * 4);
+function picture(result, size = 128) {
+  const image = new Uint8ClampedArray(size * size * 4);
   pattern(result, image, size);
   return image;
 }
@@ -69,22 +69,28 @@ test("aligned unequal arms produce circular fringes and two centered hits", () =
     assert.equal(arm.hits.length, 317);
     assert.ok(arm.path.at(-1).distanceTo(result.screen) < 1e-8);
   }
-  const pixels = picture(result);
+  const pixels = picture(result, 216);
   const samples = Array.from(
     { length: 35 },
-    (_, x) => pixels[(64 * 128 + 64 + x) * 4 + 1],
+    (_, x) => pixels[(108 * 216 + 108 + x) * 4 + 1],
   );
   assert.ok(Math.max(...samples) - Math.min(...samples) > 200);
   samples.forEach((g, i) =>
-    assert.equal(g, pixels[((64 + i) * 128 + 64) * 4 + 1]),
+    assert.equal(g, pixels[((108 + i) * 216 + 108) * 4 + 1]),
   );
 });
 test("equal arm lengths remove the rings", () => {
   const rig = michelson();
   rig[1].yMm -= 50;
   const result = trace(rig);
-  assert.ok(result.a.image.distanceTo(result.b.image) < 1e-8);
-  const pixels = picture(result);
+  assert.ok(result.a.spot.distanceTo(result.b.spot) < 1e-8);
+  for (const x of [0, 2, 6]) {
+    const p = result.screen.clone().add(new Vector3(x, 0, 0));
+    assert.ok(Math.abs(result.a.field(p).path - result.b.field(p).path) < 1e-9);
+  }
+  // The Gaussian intensity still tapers. A uniform profile gives a flat field.
+  rig[2].light = { ...defaults, gaussian: false };
+  const pixels = picture(trace(rig));
   assert.equal(
     pixels[(64 * 128 + 64) * 4 + 1],
     pixels[(64 * 128 + 92) * 4 + 1],
@@ -101,7 +107,7 @@ test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
 });
 test("clipping can affect the edge while passing the center", () => {
   const rig = michelson();
-  rig[2].divergenceMrad = 30;
+  rig[2].light = { ...defaults, divergenceMrad: 30 };
   const { a } = trace(rig);
   assert.equal(a.centerLoss, "");
   assert.ok(a.lost > 0 && a.lost < a.total);
@@ -119,7 +125,7 @@ test("an opaque post before the beam splitter removes both contributions", () =>
   const { a, b, screen } = trace(rig);
   for (const arm of [a, b]) {
     assert.equal(arm.lost, arm.total);
-    assert.equal(arm.amplitude(screen), 0);
+    assert.equal(arm.field(screen).amplitude, 0);
   }
 });
 test("Zemax singlets refract parallel light to their nominal focal lengths", () => {
@@ -132,5 +138,75 @@ test("Zemax singlets refract parallel light to their nominal focal lengths", () 
       d = new Vector3(0, 1, 0);
     assert.ok(throughLens(p, d, a));
     assert.ok(Math.abs(-0.1 / d.x - f) < 1);
+  }
+});
+
+test("the input lens focuses the beam and sets the returning wavefronts", () => {
+  const rig = michelson();
+  const result = trace(rig);
+  const { a, b } = result;
+  assert.equal(result.rayHits, false);
+  assert.equal(a.lensCount, 1);
+  assert.equal(b.lensCount, 1);
+  const focus = a.path[a.radii.indexOf(Math.min(...a.radii))];
+  assert.ok(Math.abs(focus.x - rig[5].xMm - 50) < 1);
+  assert.ok(a.wave.radius > 8 && b.wave.radius > a.wave.radius);
+  assert.ok(a.wave.curvature > b.wave.curvature);
+  const noLens = trace(rig.slice(0, 5));
+  assert.ok(noLens.a.wave.radius < 1);
+  assert.notDeepEqual(picture(noLens), picture(result));
+  rig[5].optic = "LB1676";
+  assert.ok(trace(rig).a.wave.radius < a.wave.radius / 2);
+});
+
+test("light settings control wavelength, refraction, power and fringe visibility", () => {
+  const rig = michelson();
+  const green = trace(rig);
+  assert.ok(Math.abs(glassIndex(532) - 1.51947) < 0.00001);
+  assert.ok(glassIndex(405) > glassIndex(632.8));
+  assert.equal(spectrum(1064).falseColor, true);
+  assert.equal(spectrum(532).falseColor, false);
+  rig[2].light = { ...defaults, wavelengthNm: 632.8 };
+  const red = trace(rig);
+  assert.notEqual(red.a.wave.radius, green.a.wave.radius);
+  assert.ok(
+    picture(red)[(64 * 128 + 64) * 4] > picture(red)[(64 * 128 + 64) * 4 + 1],
+  );
+  rig[2].light = { ...defaults, bandwidthNm: 0.1 };
+  assert.equal(visibility(rig[2].light, 0), 1);
+  assert.ok(visibility(rig[2].light, 100) < 1e-8);
+  assert.notDeepEqual(picture(trace(rig)), picture(green));
+  rig[2].light = { ...defaults, enabled: false };
+  const dark = picture(trace(rig));
+  assert.ok(dark.every((v, i) => i % 4 === 3 || v <= 10));
+  rig[2].light = { ...defaults, polarizationDeg: 90 };
+  rig[4].analyzerDeg = 0;
+  assert.deepEqual(picture(trace(rig)), dark);
+  rig[4].analyzerDeg = 90;
+  assert.deepEqual(picture(trace(rig)), picture(green));
+});
+
+test("the free table follows a return to the source and samples the lens rim", () => {
+  const [mirror, , source, , , lens] = michelson();
+  const beam = traceFree(source, [source, lens, mirror]);
+  assert.equal(beam.stop, "Source housing");
+  assert.equal(beam.lensCount, 2);
+  assert.equal(beam.clipped, 0);
+  assert.ok(beam.path.at(-1).distanceTo(beam.path[0]) < 1e-8);
+  const edge = traceFree(source, [source, { ...lens, heightMm: 116.2 }]);
+  assert.ok(edge.clipped > 0 && edge.clipped < edge.total);
+  const turned = turnAssembly(source, 1);
+  const end = traceFree(turned, [turned, lens]).path.at(-1);
+  assert.ok(Math.abs(end.x - source.xMm) < 1e-8);
+  assert.equal(end.y, 450);
+  source.light = { ...defaults, elevationDeg: -25 };
+  assert.equal(traceFree(source, [source]).stop, "Table");
+});
+test("source, splitter and screen rotation affect the Michelson trace", () => {
+  for (const i of [2, 3, 4]) {
+    const rig = michelson();
+    rig[i] = turnAssembly(rig[i], 1);
+    const { a, b } = trace(rig);
+    assert.ok(a.lost === a.total || b.lost === b.total);
   }
 });

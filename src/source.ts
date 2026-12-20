@@ -1,0 +1,113 @@
+import { Vector3 as V } from "three";
+import type { Assembly } from "./catalog";
+
+export const defaults = {
+  wavelengthNm: 532,
+  powerMw: 5,
+  diameterMm: 1.8,
+  divergenceMrad: 0,
+  bandwidthNm: 0,
+  elevationDeg: 0,
+  polarizationDeg: 0,
+  gaussian: true,
+  enabled: true,
+};
+export type Light = typeof defaults;
+export const lightFor = (a: Assembly) => a.light ?? defaults;
+export const output = (light: Light) => (light.enabled ? light.powerMw : 0);
+export const axis = new V(0, 0, 1);
+
+export function launch(a: Assembly) {
+  const { elevationDeg } = lightFor(a);
+  const direction = new V(1, 0, 0)
+    .applyAxisAngle(new V(0, 1, 0), (-elevationDeg * Math.PI) / 180)
+    .applyAxisAngle(axis, a.rotationRad);
+  const right = axis.clone().cross(direction).normalize();
+  return { direction, right, up: direction.clone().cross(right) };
+}
+
+// Display colors, including false colors outside the visible band.
+export function spectrum(nm: number) {
+  const stops = [
+    [350, 188, 100, 255],
+    [405, 128, 60, 255],
+    [455, 48, 103, 255],
+    [490, 27, 230, 255],
+    [515, 25, 255, 96],
+    [532, 45, 255, 65],
+    [565, 188, 255, 24],
+    [590, 255, 192, 15],
+    [615, 255, 88, 16],
+    [650, 255, 39, 23],
+    [780, 255, 40, 58],
+    [2000, 255, 93, 152],
+  ];
+  const i = stops.findIndex(([n]) => nm <= n);
+  const a = stops[Math.max(i - 1, 0)],
+    b = stops[Math.max(i, 1)];
+  const rgb = [1, 2, 3].map((k) =>
+    Math.round(a[k] + ((nm - a[0]) / (b[0] - a[0])) * (b[k] - a[k])),
+  );
+  return {
+    rgb,
+    color: (rgb[0] << 16) + (rgb[1] << 8) + rgb[2],
+    falseColor: nm < 380 || nm > 780,
+  };
+}
+
+// SCHOTT N-BK7 Sellmeier coefficients. Wavelength in micrometers.
+export function glassIndex(nm: number) {
+  const s = (nm / 1000) ** 2;
+  return Math.sqrt(
+    1 +
+      (1.03961212 * s) / (s - 0.00600069867) +
+      (0.231792344 * s) / (s - 0.0200179144) +
+      (1.01046945 * s) / (s - 103.560653),
+  );
+}
+
+// A complex marginal ray gives the Gaussian radius, wavefront curvature and
+// Gouy phase. In glass the slopes are reduced angles (index times angle).
+export function envelope(light: Light) {
+  let x = light.diameterMm / 2,
+    y = 0,
+    u = light.divergenceMrad / 1000;
+  let v = light.gaussian ? (light.wavelengthNm * 1e-6) / (Math.PI * x) : 0;
+  function travel(distance: number) {
+    x += distance * u;
+    y += distance * v;
+  }
+  function refract(power: number) {
+    u -= power * x;
+    v -= power * y;
+  }
+  return {
+    travel,
+    lens(radius: number, thickness: number, index: number) {
+      const power = (index - 1) / radius;
+      refract(power);
+      travel(thickness / index);
+      refract(power);
+    },
+    get radius() {
+      return Math.max(0.00001, Math.hypot(x, y));
+    },
+    get focus() {
+      return -(x * u + y * v) / (u * u + v * v);
+    },
+    get curvature() {
+      return (x * u + y * v) / this.radius ** 2;
+    },
+    get gouy() {
+      return Math.atan2(y, x);
+    },
+  };
+}
+
+export function visibility(light: Light, differenceMm: number) {
+  // Magnitude of the Fourier transform of a narrow Gaussian spectrum (FWHM).
+  const a =
+    (Math.PI * differenceMm * 1e6 * light.bandwidthNm) /
+    light.wavelengthNm ** 2;
+  return Math.exp((-a * a) / (4 * Math.LN2));
+}

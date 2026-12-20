@@ -10,6 +10,7 @@ import {
   type Assembly,
 } from "./catalog";
 import lenses from "./lenses.json" with { type: "json" };
+import { lightFor, output, spectrum } from "./source";
 
 const turn = Math.PI * 2;
 
@@ -375,19 +376,64 @@ export function makeAssembly(a: Assembly, real: boolean) {
   const knobs: T.Group[] = [];
   const front = new T.Group();
   mount.add(front);
-  if (a.role && !a.optic) {
-    if (a.role === "Source") {
-      mesh(optic, ring(13, 0, 45), black, -45, 0, 0).rotation.y = Math.PI / 2;
-      mesh(optic, ring(10, 2, 2), steel, -2, 0, 0).rotation.y = Math.PI / 2;
+  if (a.optic === "Source" || (a.role && !a.optic)) {
+    if (a.optic === "Source") {
+      const light = lightFor(a);
+      function barrel(
+        x: number,
+        radius: number,
+        bore: number,
+        length: number,
+        material: T.Material,
+        grip = false,
+        parent = optic,
+      ) {
+        mesh(
+          parent,
+          ring(radius, bore, length, grip && real),
+          material,
+          x,
+          0,
+          0,
+        ).rotation.y = Math.PI / 2;
+      }
+      barrel(-57, 11.9, 0, 54, anodized);
+      barrel(-62, 9, 0, 5, black, true);
+      barrel(-65, 6, 0, 3, steel);
+      barrel(-67, 5.3, 3, 2, anodized);
+      barrel(-54, 12, 11, 1, steel);
+      barrel(-16, 15.2, 12, 11, black, false, mount);
+      barrel(-5, 12.15, 6.1, 4, anodized, true);
+      barrel(-1, 11, 6, 1, steel);
+      barrel(-2.9, 9, 6.1, 2.7, dark);
       mesh(
         optic,
-        new T.CircleGeometry(2, 32),
-        new T.MeshBasicMaterial({ color: 0x58ff86 }),
-        0.1,
-        0,
-        0,
+        new T.CircleGeometry(6.1, 48),
+        finish(0x121f25, 0.65, 0.16, real),
+        -2.85,
       ).rotation.y = Math.PI / 2;
-      mesh(mount, new T.BoxGeometry(15, 14, 16), black, -6, 0, -17.4);
+      mesh(
+        optic,
+        new T.CircleGeometry(light.diameterMm / 2, 40),
+        new T.MeshBasicMaterial({
+          color: output(light) ? spectrum(light.wavelengthNm).color : 0x101419,
+        }),
+        -2.75,
+      ).rotation.y = Math.PI / 2;
+      mesh(
+        mount,
+        plate(rounded(-16, -8, 22, 16, 2), 13.5, edge),
+        black,
+        0,
+        0,
+        -25.4,
+      );
+      if (real) {
+        const label = marking("viota   /   " + light.wavelengthNm + " nm", 27);
+        label.position.set(-35, 0, 11.96);
+        optic.add(label);
+        for (const y of [-5, 5]) bolt(mount, 1, y, -13, 2.4, 2.6, steel);
+      }
     } else if (a.role === "Screen") {
       mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
       mesh(
@@ -438,8 +484,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
       }
       mesh(mount, ring(10, 0, 6), black, 0, 0, -25.4);
     }
-  }
-  if (a.optic) {
+  } else if (a.optic) {
     const face = (
       g: T.BufferGeometry,
       m: T.Material,
@@ -574,6 +619,13 @@ export function makeAssembly(a: Assembly, real: boolean) {
     holder.position.z = baseHeight(data);
     post.position.z = data.heightMm - offset(data);
     post.rotation.z = data.rotationRad;
+    if (data.optic === "Source")
+      optic.rotation.set(
+        0,
+        (-lightFor(data).elevationDeg * Math.PI) / 180,
+        data.rotationRad,
+        "ZYX",
+      );
     const { pitchRad = 0, yawRad = 0 } = data;
     for (const g of [front, glass]) g.rotation.set(pitchRad, 0, yawRad, "ZXY");
     knobs.forEach(

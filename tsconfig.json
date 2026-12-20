@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
     "noUnusedLocals": true,
