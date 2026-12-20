@@ -533,6 +533,8 @@ export function confocal(heightMm = 105): Assembly[] {
 export function michelson(): Assembly[] {
   const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
   const station = { ...support, optic: undefined };
+  // Set the plates across the input beam with the holder knobs toward the front.
+  const inputRow = { yMm: 187.5, baseRotationRad: -Math.PI / 2 };
   return [
     {
       ...support,
@@ -541,7 +543,7 @@ export function michelson(): Assembly[] {
       postHolder: 40,
       stageMm: 0,
       xMm: 437.5,
-      yMm: 187.5,
+      yMm: inputRow.yMm,
       rotationRad: -Math.PI / 2,
     },
     {
@@ -550,13 +552,13 @@ export function michelson(): Assembly[] {
       xMm: 287.5,
       yMm: 387.5,
     },
-    { ...support, optic: "Source", role: "Source", xMm: 112.5, yMm: 187.5 },
-    { ...station, role: "Beam splitter", xMm: 287.5, yMm: 187.5 },
+    { ...support, ...inputRow, optic: "Source", role: "Source", xMm: 112.5 },
+    { ...station, ...inputRow, role: "Beam splitter", xMm: 287.5 },
     { ...station, role: "Screen", xMm: 287.5, yMm: 62.5 },
     {
       ...standardAssembly("BA1/M", "LB1471", 105),
+      ...inputRow,
       xMm: 187.5,
-      yMm: 187.5,
       rotationRad: Math.PI / 2,
     },
   ];

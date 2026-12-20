@@ -413,6 +413,31 @@ test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
   assert.ok(Math.abs(Math.atan2(-exit.z, -exit.y) - 0.002) < 1e-10);
   assert.notDeepEqual(initial, picture(result));
 });
+test("Michelson bases sit across the beam and use separate mounting holes", () => {
+  const rig = michelson();
+  const source = rig.find((a) => a.role === "Source");
+  const holes = new Set();
+  for (const a of rig) {
+    assert.ok(fitsTable(a));
+    const others = rig.filter((b) => b !== a);
+    assert.ok(!overlaps(a, others));
+    const { root } = makeAssembly(a, false);
+    root.updateMatrixWorld();
+    const washers = root.getObjectByName("washers").children;
+    const bolts = washers.map((w) => w.getWorldPosition(new Vector3()));
+    const axis = a.yMm === source.yMm ? "x" : "y";
+    assert.equal(bolts[0][axis], bolts[1][axis]);
+    // Mirror A bolts to the imperial carriage.
+    if (a.stageMm === undefined)
+      for (const { x, y } of bolts) {
+        assert.equal(x % table.pitch, table.pitch / 2);
+        assert.equal(y % table.pitch, table.pitch / 2);
+        assert.ok(!holes.has(`${x},${y}`));
+        holes.add(`${x},${y}`);
+      }
+    dispose(root);
+  }
+});
 test("the PT1 moves mirror A along the beam and changes only its round trip", () => {
   const rig = michelson(),
     a = rig[0];
@@ -438,7 +463,8 @@ test("the PT1 moves mirror A along the beam and changes only its round trip", ()
   assert.equal(snap(a, 600, 0).xMm, a.xMm);
   assert.equal(overlaps(a, rig.slice(1)), false);
   const lens = { ...rig[5], xMm: a.xMm - 75 };
-  assert.equal(overlaps(a, [lens]), true);
+  assert.equal(overlaps(a, [lens]), false);
+  assert.equal(overlaps(a, [turnAssembly(lens, 1)]), true);
   assert.equal(overlaps(a, [{ ...lens, base: "direct" }]), false);
 });
 test("the PT1 drum stays beyond mirror A toward the right edge at both stops", () => {
