@@ -1,6 +1,6 @@
 # viopta — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts, a confocal fluorescence microscope or optical tweezers. Open `dist/viopta.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, swept-source or line-field OCT, a confocal fluorescence microscope or optical tweezers. Open `dist/viopta.html` after building for a standalone version that runs locally with WebGL 2.
 
 **Independent models.** All components are viopta simulations for planning. “Ref.” and part numbers in project files identify nominal sizes or functions for comparison. No manufacturer supplies, certifies or endorses these models. Verify fit and optical performance against the hardware you intend to use.
 
@@ -47,6 +47,7 @@ Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 m
 | --- | --- |
 | **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add a 50 mm biconvex lens before the cube and use unequal arm lengths. |
 | **OCT signal** | Use two 50/50 cubes, a swept source, a sample and the reference mirror pair. Choose **Detector +** and **Detector −** for separate heads or steer both outputs onto one **Balanced detector**. |
+| **Line-field OCT** | Follow the 20 suggested placements to build a line illuminator, interferometer and imaging spectrometer. Search **Add** for “spectral” to find the individual optics. |
 | **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, objective and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
 | **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
@@ -153,6 +154,18 @@ Select **Leaf OCT** or open **Examples → Leaf OCT** on a phone. To assemble it
 - Each output has two steering mirrors and a 40 mm lens. Each lens sits 39.25 mm from its 5 mm active disk in the balanced receiver (Ref. PDB210A/M). The inputs share one housing and are 50.8 mm apart. **Paths** measures from the coating inside the recombiner to each disk. Both paths are about 317.338 mm including glass. The off-grid mirrors and lenses use the base slots. Snapping them to the nearest hole changes alignment.
 - Choose **Leaf depth** to switch between the leaf and a single reflector. The synthetic leaf has a surface at 120 µm and backscatter over another 250 µm of optical depth in air. Advance the stage by 50 µm to move the surface peak to about 70 µm. **Collected return** sets the average power fraction coupled back into the beam.
 - **ND filter** adjusts the reference arm. Increasing optical density by 1 reduces reference power tenfold. At the default 2.40 OD, each reference input carries roughly the mean sample power. The individual powers can differ at the sweep center because the two interference signals are complementary. **Plot** tracks their signed difference.
+
+## Line-field spectral-domain OCT
+
+Open **Line-field OCT** or choose it under **Examples** on smaller screens. For a guided build use **File → New project → Measure → Line-field OCT**. Each assembly is editable. Click either camera image to enlarge the display.
+
+- A broadband source emits at 850 nm with 35 nm FWHM. The two coated faces of a knife-edge prism route the beam to and from a hollow roof mirror. A 175 mm cylindrical lens focuses the vertical axis onto the scanner. The 75 mm sample lens forms a vertical line on the leaf.
+- Select **Galvo**. Drag the angle slider to move across the leaf or choose **Run scan** to preview a ±1° sweep. **Hold scan** keeps the displayed angle. The reflected beam turns by twice the mirror angle. **Center scan** returns to zero.
+- The reference mirror sits on a micrometer stage. Light crosses the ND filter twice, so 1 OD transmits 1% on return. A matching glass window balances delay in the sample arm. Choose **Leaf depth → Single reflector** to check the scale. With a 140 µm reflector depth, advancing the stage by 50 µm moves the peak to about 90 µm.
+- After recombination a relay images the line onto a vertical slit. A collimator, 1200 lines/mm transmission grating and camera lens form the spectrometer. The 512 × 128 sensor records wavelengths across columns and line positions down rows. Select the grating, slit or camera to edit groove density, slit width or pixel pitch.
+- The **B-scan** shows line position across and optical depth in air down. **Peak** reports the strongest return in the section. **+ Diffuser** inserts a weak diffuser between the two prisms. Compare the power reading and fringe visibility, then remove it or undo.
+
+The simulation traces the center wavelength through the placed parts. Blue and red paths after the grating mark the half-maximum wavelengths in false color. The spectrometer uses an ideal first-order grating, paraxial focus and a Gaussian approximation for spectral blur. Each camera row is background-subtracted, resampled uniformly in wavenumber, windowed and Fourier transformed. The display scales brightness to the raw frame. The leaf, scattering, scanner timing and mounts are illustrative. Detector noise, polarization, higher orders, off-axis aberrations and motor dynamics are omitted.
 
 ## Run locally
 

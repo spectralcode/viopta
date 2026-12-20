@@ -1,0 +1,212 @@
+import FFT from "fft.js";
+import { focalLength, isLens, type Assembly } from "./catalog.ts";
+import type { Beam } from "./interference.ts";
+import { sensor, spectralDefaults } from "./spectral.ts";
+import { output } from "./source.ts";
+
+const { columns: n, rows } = sensor;
+const fft = new FFT(n);
+const tau = 2 * Math.PI;
+const gaussian = (x: number) => Math.exp(-2 * x * x);
+const energy = (b?: Beam) =>
+  b ? output(b.light) * b.weight * b.transverse.power : 0;
+export const cameraPower = (camera: Assembly, beams: Beam[]) =>
+  beams.reduce((p, b) => p + (b.receiver === camera ? energy(b) : 0), 0);
+
+// A repeatable synthetic leaf section. The galvo moves perpendicular to the line.
+// Depths are one-way optical distances in air, in mm.
+function section(x: number, y: number) {
+  const vein = gaussian((y - 0.18 * Math.sin(x * 3)) / 0.21);
+  const surface =
+    0.018 * Math.sin(6 * y + 2 * x) +
+    0.01 * Math.sin(y * 12 - x) -
+    0.055 * vein;
+  const thickness = 0.226 + 0.08 * vein + 0.018 * Math.cos(y * 9 + x);
+  const layers = [
+    [surface, 0.65],
+    [surface + 0.026, 0.28],
+    [surface + thickness, 0.39],
+  ];
+  for (let i = 1; i <= 12; i++) {
+    const phase = i * 31 + y * (17 + 3 * i) + x * (8 + i);
+    const z =
+      surface +
+      thickness *
+        (0.08 +
+          0.064 * i +
+          0.07 * Math.sin(phase) +
+          0.05 * Math.cos(1.63 * phase));
+    layers.push([z, 0.09 + 0.085 * Math.sin(phase * 2.7)]);
+  }
+  return layers;
+}
+
+export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
+  const raw = new Float32Array(rows * n),
+    depth = new Float32Array((rows * n) / 2);
+  const image = {
+    raw,
+    depth,
+    rangeMm: 0,
+    scanMm: 0,
+    spanMm: 0,
+    lowNm: 0,
+    highNm: 0,
+    peakMm: 0,
+    peak: 0,
+    status: "",
+  };
+  const warn = (status: string) => ({ ...image, status });
+  if (!camera) return warn("Add a 2D camera at the spectrometer output.");
+  const hits = beams
+    .filter((b) => b.receiver === camera && energy(b) > 0)
+    .sort((a, b) => energy(b) - energy(a));
+  const beam = hits[0];
+  if (!beam)
+    return warn(
+      beams.some((b) => output(b.light))
+        ? "No light on the camera. Check the path, slit and grating."
+        : "Turn on a broadband source.",
+    );
+  const { light, dispersion } = beam;
+  const sample = hits.find(
+    (b) => b.source === beam.source && b.route.some((a) => a.role === "Sample"),
+  );
+  const ref = hits.find(
+    (b) =>
+      b.source === beam.source && !b.route.some((a) => a.role === "Sample"),
+  );
+  const pitch = (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+  const center = (b: Beam) =>
+    (b.spot.x - camera.xMm) * Math.cos(camera.rotationRad) +
+    (b.spot.y - camera.yMm) * Math.sin(camera.rotationRad);
+  const yAt = (row: number) => ((rows - 1) / 2 - row) * pitch;
+  const xAt = (col: number) => (col - (n - 1) / 2) * pitch;
+  const vertical = (b: Beam, y: number) =>
+    gaussian(
+      (y + camera.heightMm - b.spot.z) / (b.line ? b.vertical : b.wave).radius,
+    );
+  if (!dispersion || !light.bandwidthNm || light.sweepNm) {
+    for (const b of hits)
+      for (let r = 0; r < rows; r++) {
+        const level = energy(b) * vertical(b, yAt(r));
+        for (let j = 0; j < n; j++)
+          raw[r * n + j] +=
+            level *
+            gaussian((xAt(j) - center(b)) / Math.max(pitch / 2, b.wave.radius));
+      }
+    return warn(
+      !dispersion
+        ? "Camera intensity · Add a grating to resolve wavelengths."
+        : "Use a broadband source with a nonzero bandwidth.",
+    );
+  }
+
+  // Invert the first-order grating equation at each pixel. Wavelength increases
+  // across columns, so the uniformly spaced k grid runs in descending order.
+  const lens = beam.route
+    .slice(beam.route.findIndex((a) => a.optic === "Grating") + 1)
+    .find(isLens);
+  const f = lens
+    ? Math.abs(focalLength(lens))
+    : beam.spot.distanceTo(beam.path[beam.gratingIndex]);
+  const { sinIn, sinOut, grooves } = dispersion;
+  const angle = Math.asin(sinOut),
+    offset = center(beam);
+  const lambda = (j: number) =>
+    ((Math.sin(angle + Math.atan((xAt(j) - offset) / f)) - sinIn) * 1e6) /
+    grooves;
+  image.lowNm = lambda(0);
+  image.highNm = lambda(n - 1);
+  if (image.lowNm <= 0 || image.highNm <= image.lowNm)
+    return warn("Check grating and camera alignment.");
+  const k = Float64Array.from({ length: n }, (_, i) => (tau * 1e6) / lambda(i));
+  const dk = (k[0] - k[n - 1]) / (n - 1);
+  const bin = Math.PI / (n * dk);
+  image.rangeMm = (n / 2) * bin;
+  image.scanMm = sample?.scanMm ?? 0;
+  const scale = sample ? sample.lineRadius / sample.vertical.radius : 1;
+  image.spanMm = rows * pitch * scale;
+  const envelope = k.map((v) =>
+    gaussian(
+      (Math.sqrt(2 * Math.LN2) * ((tau * 1e6) / v - light.wavelengthNm)) /
+        light.bandwidthNm,
+    ),
+  );
+  const grid = new Float64Array(n);
+  for (let i = 0, j = 0; i < n; i++) {
+    const target = k[0] - dk * i;
+    while (j < n - 2 && k[j + 1] > target) j++;
+    grid[i] = j + Math.min(1, (k[j] - target) / (k[j] - k[j + 1]));
+  }
+  const opd = sample && ref ? sample.opticalLength - ref.opticalLength : 0;
+  const sigma =
+    Math.hypot(
+      pitch / Math.sqrt(12),
+      beam.wave.radius / 2,
+      beam.slitWidth / Math.sqrt(12),
+    ) / pitch;
+  const overlap =
+    sample && ref
+      ? gaussian(
+          (center(sample) - center(ref)) /
+            Math.hypot(sample.wave.radius, ref.wave.radius),
+        )
+      : 0;
+  const ac = new Float64Array(n),
+    line = new Float64Array(n),
+    spectrum = new Float64Array(2 * n);
+  for (let row = 0; row < rows; row++) {
+    const y = yAt(row);
+    const s = sample ? energy(sample) * vertical(sample, y) : 0;
+    const r = ref ? energy(ref) * vertical(ref, y) : 0;
+    const base = s + r;
+    const contrast = 2 * Math.sqrt(s * r) * overlap;
+    ac.fill(0);
+    if (contrast > 0) {
+      const layers = sample?.leaf ? section(image.scanMm, y * scale) : [[0, 1]];
+      for (const [z, amplitude] of layers) {
+        const delay = opd + 2 * z;
+        const strength =
+          contrast * amplitude * gaussian((sigma * dk * delay) / 2);
+        for (let i = 0; i < n; i++) ac[i] += strength * Math.cos(k[i] * delay);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      raw[row * n + i] = envelope[i] * Math.max(0, base + ac[i]);
+      ac[i] = envelope[i] * Math.max(-base, ac[i]);
+    }
+    if (!contrast) continue;
+    for (let i = 0; i < n; i++) {
+      const j = Math.min(n - 2, Math.floor(grid[i]));
+      line[i] =
+        (ac[j] + (grid[i] - j) * (ac[j + 1] - ac[j])) *
+        (0.5 - 0.5 * Math.cos((tau * i) / (n - 1)));
+    }
+    fft.realTransform(spectrum, line);
+    for (let i = 0; i < n / 2; i++) {
+      const amplitude =
+        (Math.hypot(spectrum[i * 2], spectrum[i * 2 + 1]) * 2) / n;
+      depth[i * rows + row] = amplitude;
+      if (amplitude > image.peak) {
+        image.peak = amplitude;
+        image.peakMm = i * bin;
+      }
+    }
+  }
+  if (!sample || !ref)
+    return warn("Only one arm reaches the sensor. Check both returns.");
+  if (!beam.line)
+    return warn("Point illumination · Add a cylindrical lens for a line.");
+  if (Math.abs(opd) / 2 >= image.rangeMm)
+    return warn(
+      "Outside the depth range. Move the reference stage toward equal paths.",
+    );
+  if (!overlap || image.peak < 1e-10)
+    return warn("Low visibility. Check focus, attenuation and alignment.");
+  if (!beam.slitWidth)
+    return warn("Slit missing · Stray light is not modeled.");
+  if (sample.clipped || ref.clipped)
+    return warn("Some rays miss the sensor. Check focus and apertures.");
+  return image;
+}

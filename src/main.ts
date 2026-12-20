@@ -72,6 +72,7 @@ import {
 import {
   instruments,
   assemblyFor,
+  alignmentDiffuser,
   isInstrument,
   instrumentName,
   uniquePart,
@@ -99,6 +100,7 @@ import { lensAlignment } from "./interference";
 import {
   defaults,
   sweptSource,
+  broadband,
   lightLimits,
   wavelengthLimits,
   diameterLimits,
@@ -119,6 +121,7 @@ import {
   type KitPart,
 } from "./kit";
 import { resetTrap, trapControls } from "./trap-camera";
+import { spectralDefaults } from "./spectral";
 import {
   bindRange,
   bindSelect,
@@ -208,8 +211,16 @@ function refresh(moved?: Assembly) {
   const items = project.assemblies;
   const active = measurement();
   const swept = active === "OCT signal";
+  const line = active === "Line-field OCT";
   const demo = isDemo();
-  for (const id of ["examples", "confocal", "oct", "leafOct", "tweezers"])
+  for (const id of [
+    "examples",
+    "confocal",
+    "oct",
+    "leafOct",
+    "lineOct",
+    "tweezers",
+  ])
     button(id).hidden = demo;
   button("demo").title = demo
     ? "Return to your table"
@@ -219,7 +230,14 @@ function refresh(moved?: Assembly) {
   button("demo").setAttribute("aria-pressed", String(demo));
   button("demo").innerHTML =
     icon(demo ? "back" : "orbit") + (demo ? "Exit demo" : "Michelson");
-  byId("detector").hidden = !(swept || active === "Interferogram");
+  byId("detector").hidden = !(swept || line || active === "Interferogram");
+  byId("lineDisplay").hidden = !line;
+  const diffuser = line && alignmentDiffuser(items);
+  button("insertDiffuser").hidden =
+    !diffuser || !!placementProblem(diffuser, items) || !travel(diffuser).fits;
+  button("insertDiffuser").onclick = () => {
+    if (diffuser) addPlacement(diffuser);
+  };
   byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
   const lenses = items.filter((a) => isObjective(a.optic));
   byId("microscope").hidden = active !== "Confocal image";
@@ -265,10 +283,10 @@ function refresh(moved?: Assembly) {
       items.find((a) => a.kit === b.dataset.kit),
     );
   openPart(button("editStage"), stage);
-  openPart(button("editSample"), swept ? sample : undefined);
+  openPart(button("editSample"), swept || line ? sample : undefined);
   openPart(
     button("editND"),
-    swept ? items.find((a) => a.optic === "ND") : undefined,
+    swept || line ? items.find((a) => a.optic === "ND") : undefined,
   );
   openPart(
     button("editReceiver"),
@@ -284,6 +302,7 @@ function refresh(moved?: Assembly) {
   byId("losses").textContent = "";
   if (
     !byId("detector").hidden &&
+    !line &&
     byId("michelsonDisplay").hidden &&
     byId("octDisplay").hidden &&
     !document.querySelector(".buildStep:not([hidden])")
@@ -295,17 +314,20 @@ function refresh(moved?: Assembly) {
         : "Add a balanced detector or both separate heads (+ and −).";
   }
   const pair = !!stage && foldMirror(stage);
-  byId("stageLabel").textContent = pair
-    ? "Reference · Stage"
-    : stage?.role === "A"
-      ? "Mirror A · Stage"
-      : "Mirror · Stage";
+  byId("stageLabel").textContent =
+    pair || line
+      ? "Reference · Stage"
+      : stage?.role === "A"
+        ? "Mirror A · Stage"
+        : "Mirror · Stage";
   button("editStage").title = pair
     ? "Move both reference mirrors"
     : "Adjust the stage micrometer";
   beamSize.hidden = byId("diameter").parentElement!.hidden = !source;
   button("resetDemo").hidden =
-    !interferometer() && project.example !== "Leaf OCT";
+    !interferometer() &&
+    project.example !== "Leaf OCT" &&
+    project.example !== "Line-field OCT";
   if (source && !byId("detector").hidden) {
     beamSize.value = String(lightFor(source).diameterMm);
     byId("diameter").textContent = lightFor(source).diameterMm + " mm";
@@ -594,13 +616,22 @@ function catalog(attach = false) {
   const groups: Record<string, (Optic | Instrument)[]> = {
     Optics: [],
     Interferometry: [],
+    "Line-field OCT": [],
     Lenses: [],
     Microscopy: [],
   };
   for (const id of opticList) {
     const { type } = optics[id];
     if (attach && id === "Slide") continue;
-    if (fixed && (id === "Source" || type === "Microscopy")) continue;
+    if (
+      fixed &&
+      (id === "Source" || type === "Microscopy" || type === "Spectral")
+    )
+      continue;
+    if (type === "Spectral") {
+      groups["Line-field OCT"].push(id);
+      continue;
+    }
     if (type === "Lens") groups.Lenses.push(id);
     else if (type === "Microscopy" && id !== "Photodiode")
       groups.Microscopy.push(id);
@@ -643,6 +674,7 @@ function catalog(attach = false) {
         detail += " · " + greenFilterReference;
       const row = addRow({ name, detail, image, action });
       row.dataset.group = (
+        (type === "Spectral" ? "line-field oct spectral spectrometer " : "") +
         optics[id].mount +
         (type === "Mirror" && !attach && !fixed ? " " + micrometer.id : "")
       ).toLowerCase();
@@ -691,7 +723,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
   addMenu(
     `<p>${isInstrument(id) ? instruments[id] : optics[id].description + " · " + optics[id].mount}<br>Choose an assembly for <b>${target} mm</b>.</p>`,
   );
-  if (id === "Generic")
+  if (id === "Generic" || id === "Cylinder")
     addMenu(
       control("newFocal", "Focal length", defaultFocalLengthMm) +
         "<small>Positive converges, negative diverges.</small>",
@@ -708,7 +740,10 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
       ...standardAssembly("BA1/M", optic, target),
       centered: true,
     });
-    choices.push(standardAssembly("BA1/M", optic, target, { stageMm: 0 }));
+    for (const centered of [false, true])
+      choices.push(
+        standardAssembly("BA1/M", optic, target, { stageMm: 0, centered }),
+      );
   }
   if (attach && current().post) {
     const { post, postHolder } = current();
@@ -729,15 +764,17 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
     addRow({
       name: foldMirror(a)
         ? "Mirror pair on micrometer stage"
-        : a.centered
-          ? "Steering mirror · Centered over post"
-          : a.stageMm !== undefined
-            ? "Micrometer stage"
-            : id === "Slide"
-              ? "XYZ stage"
-              : existing
-                ? "Keep current support"
-                : bases[a.base].name,
+        : a.centered && a.stageMm !== undefined
+          ? "Micrometer stage · Centered mirror"
+          : a.centered
+            ? "Steering mirror · Centered over post"
+            : a.stageMm !== undefined
+              ? "Micrometer stage"
+              : id === "Slide"
+                ? "XYZ stage"
+                : existing
+                  ? "Keep current support"
+                  : bases[a.base].name,
       detail:
         id === "Slide"
           ? "Upright slide adapter · Ref. " + xyzStage.id
@@ -751,7 +788,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
         : `Out of range · ${min}–${max} mm`,
       action: fits
         ? () => {
-            if (id === "Generic") {
+            if (id === "Generic" || id === "Cylinder") {
               if (!validFocal(input("newFocal"))) return;
               a.focalLengthMm = input("newFocal").valueAsNumber;
             }
@@ -946,6 +983,7 @@ let advanced = false;
 function sourceControls(a: Assembly) {
   const light = lightFor(a);
   const swept = light.sweepNm > 0;
+  const line = measurement() === "Line-field OCT";
   const change = (patch: Partial<Light>) => {
     advanced = details("moreLight").open;
     edit({ ...a, light: { ...light, ...patch } });
@@ -969,15 +1007,16 @@ function sourceControls(a: Assembly) {
     );
     fields.push(["dutyPercent", "Active sweep", "%"]);
   }
-  const visible = swept ? 6 : 4;
+  const visible = swept || line ? 6 : 4;
   const controls = fields.map(([id, label, unit]) =>
     control(id, label, light[id], unit),
   );
-  const presets = swept
-    ? [850, 1060, 1310, 1550]
-    : !byId("microscope").hidden
-      ? labelOptions
-      : [405, 488, 532, 632.8, 1064];
+  const presets =
+    swept || line
+      ? [850, 1060, 1310, 1550]
+      : !byId("microscope").hidden
+        ? labelOptions
+        : [405, 488, 532, 632.8, 1064];
   addControls(`
     <div class="source">
       <div class="control"><label><input id="enabled" type="checkbox" ${light.enabled ? "checked" : ""}> Source on</label>
@@ -1014,7 +1053,8 @@ function sourceControls(a: Assembly) {
   }
   input("enabled").onchange = () =>
     change({ enabled: input("enabled").checked });
-  button("defaults").onclick = () => change(swept ? sweptSource : defaults);
+  button("defaults").onclick = () =>
+    change(swept ? sweptSource : line ? broadband : defaults);
   button("gaussian").onclick = () => change({ gaussian: true });
   button("uniform").onclick = () => change({ gaussian: false });
   panel
@@ -1326,9 +1366,9 @@ function pinholeControls(a: Assembly) {
     edit({ ...a, offsetUm: 0, verticalUm: 0, axialUm: 0 });
 }
 function opticControls(a: Assembly) {
-  const generic = a.optic === "Generic";
+  const generic = a.optic === "Generic" || a.optic === "Cylinder";
   const profile = lensData(a);
-  const lens = isLens(a);
+  const lens = isLens(a) || a.optic === "Cylinder";
   let info = description(a);
   if (generic)
     info =
@@ -1341,6 +1381,14 @@ function opticControls(a: Assembly) {
     ${profile?.plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
   if (a.optic === "Slide") xyzControls(a);
   if (a.optic === "Pinhole") pinholeControls(a);
+  if (a.optic === "Cylinder") {
+    addControls(
+      '<label class="control">Focus axis<select id="cylinderAxis"><option>Vertical</option><option>Horizontal</option></select></label>',
+    );
+    const field = select("cylinderAxis");
+    field.selectedIndex = a.horizontal ? 1 : 0;
+    field.onchange = () => edit({ ...a, horizontal: !!field.selectedIndex });
+  }
   if (band(a)) filterControls(a);
   if (isObjective(a.optic)) {
     const { focalLengthMm, pupilMm, designNm } = objectives[a.optic];
@@ -1385,6 +1433,48 @@ function screenControls(a: Assembly) {
       analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
     });
 }
+const partDefaults = { ...kitDefaults, ...spectralDefaults };
+function setting(
+  a: Assembly,
+  key: keyof typeof partDefaults,
+  label: string,
+  unit: string,
+  step = "1",
+) {
+  const [min, max] = settingLimits[key];
+  addControls(slider(key, label, a[key] ?? partDefaults[key], min, max, unit));
+  bindSlider(key, (v) => ({ ...a, [key]: v }), step);
+}
+function galvoControls(a: Assembly) {
+  addControls(`<div class="detector-actions">
+    <button class="link" id="runGalvo" title="Preview a ±1° mechanical sweep">Run scan</button>
+    <button class="link" id="zeroScan">Center scan</button></div>`);
+  setting(a, "scanDeg", "Galvo angle", "°", "0.001");
+  const run = button("runGalvo"),
+    range = rangeFor("scanDeg");
+  button("zeroScan").onclick = () => edit({ ...a, scanDeg: 0 });
+  let timer = 0;
+  run.onclick = () => {
+    if (timer) {
+      clearInterval(timer);
+      range.dispatchEvent(new Event("change"));
+      return;
+    }
+    run.textContent = "Hold scan";
+    const start = performance.now();
+    timer = window.setInterval(() => {
+      if (!run.isConnected || current() !== a) {
+        clearInterval(timer);
+        if (!placing) view.sync(project.assemblies, selected);
+        return;
+      }
+      range.value = Math.sin(
+        ((performance.now() - start) * Math.PI) / 4000,
+      ).toFixed(3);
+      range.dispatchEvent(new Event("input"));
+    }, 120);
+  };
+}
 function kitControls(a: Assembly, id: KitPart) {
   const home = kitPart(id);
   if (a.xMm !== home.xMm || a.yMm !== home.yMm || a.rotationRad) {
@@ -1394,20 +1484,10 @@ function kitControls(a: Assembly, id: KitPart) {
     button("reseat").onclick = () =>
       edit({ ...a, ...home, baseRotationRad: 0 });
   }
-  function setting(
-    key: keyof typeof kitDefaults,
-    label: string,
-    unit: string,
-    step = "1",
-  ) {
-    const [min, max] = settingLimits[key];
-    addControls(slider(key, label, a[key] ?? kitDefaults[key], min, max, unit));
-    bindSlider(key, (v) => ({ ...a, [key]: v }), step);
-  }
   if (id === "stage") {
     const axes = ["trapXUm", "trapYUm", "trapZUm"] as const;
-    setting("viscosityMpaS", "Viscosity", "mPa·s", "0.01");
-    setting("beadUm", "Particle Ø", "µm", "0.01");
+    setting(a, "viscosityMpaS", "Viscosity", "mPa·s", "0.01");
+    setting(a, "beadUm", "Particle Ø", "µm", "0.01");
     addControls(
       `<h3>Sample in liquid</h3><select id="suspension" aria-label="Sample in liquid"><option>Silica beads</option><option ${a.cream ? "selected" : ""}>Cream droplets</option></select><div class="trapButtons">${[1, 2.06, 3].map((d) => `<button data-size="${d}">${d} µm</button>`).join("")}</div>`,
     );
@@ -1415,7 +1495,7 @@ function kitControls(a: Assembly, id: KitPart) {
       edit({ ...a, cream: select("suspension").selectedIndex === 1 });
     for (const b of panel.querySelectorAll<HTMLButtonElement>("[data-size]"))
       b.onclick = () => edit({ ...a, beadUm: Number(b.dataset.size) });
-    setting("speedUmPerS", "XY speed", "µm/s");
+    setting(a, "speedUmPerS", "XY speed", "µm/s");
     addControls(
       `<h3>Stage target</h3>${knobSliders(a, axes, 10)}<button id="centerStage" class="link">Zero XYZ</button><small>Type up to ±6 mm in X and Y or ±6.5 mm in Z. Use the sliders for fine movement.</small>`,
     );
@@ -1430,15 +1510,15 @@ function kitControls(a: Assembly, id: KitPart) {
     }
     button("centerStage").onclick = () =>
       edit({ ...a, trapXUm: 0, trapYUm: 0, trapZUm: 0 });
-  } else if (id === "laser") setting("trapMw", "658 nm laser", "mW", "0.1");
-  else if (id === "led") setting("illuminationPercent", "White LED", "%");
+  } else if (id === "laser") setting(a, "trapMw", "658 nm laser", "mW", "0.1");
+  else if (id === "led") setting(a, "illuminationPercent", "White LED", "%");
   else if (id === "camera") {
-    setting("exposurePercent", "Exposure", "%");
-    setting("sensorYMm", "Sensor Y", "mm", "0.01");
-    setting("sensorXMm", "Sensor X", "mm", "0.01");
-    setting("cameraShiftMm", "Camera focus", "mm", "0.01");
+    setting(a, "exposurePercent", "Exposure", "%");
+    setting(a, "sensorYMm", "Sensor Y", "mm", "0.01");
+    setting(a, "sensorXMm", "Sensor X", "mm", "0.01");
+    setting(a, "cameraShiftMm", "Camera focus", "mm", "0.01");
   } else if (id === "short")
-    setting("lensShiftMm", "Lens position", "mm", "0.01");
+    setting(a, "lensShiftMm", "Lens position", "mm", "0.01");
   else {
     const target = controlledPart[id];
     if (!target) return;
@@ -1587,8 +1667,15 @@ function inspect() {
     button("attach").onclick = () => catalog(true);
   }
   if (a.optic === "Source") sourceControls(a);
-  else if (isMicroscopy(a) || isLens(a)) opticControls(a);
-  else if (mirror) mirrorControls(a);
+  else if (isMicroscopy(a) || isLens(a) || opticType(a.optic) === "Spectral") {
+    opticControls(a);
+    if (a.optic === "Galvo") galvoControls(a);
+    if (a.optic === "Grating") setting(a, "grooves", "Groove density", "/mm");
+    if (a.optic === "Slit") setting(a, "slitUm", "Slit width", "µm");
+    if (a.optic === "Camera") setting(a, "pixelUm", "Pixel pitch", "µm", "0.1");
+    if (a.optic === "Diffuser")
+      setting(a, "scatterDeg", "Scatter half-angle", "°", "0.1");
+  } else if (mirror) mirrorControls(a);
   else if (a.role === "Sample") sampleControls(a);
   else if (a.role === "Beam splitter" && !interferometer()) {
     addControls(
@@ -2112,13 +2199,15 @@ function showProject(next: Project) {
   if (name === "Confocal microscope") select("scanGain").value = "1";
   view.detector.reset();
   selected = next.assemblies.findIndex((a) =>
-    name === "Optical tweezers"
-      ? a.kit === "stage"
-      : name && examples[name] === "OCT signal"
-        ? foldMirror(a)
-        : name === "Confocal microscope"
-          ? a.optic === "Slide"
-          : true,
+    name === "Line-field OCT"
+      ? a.optic === "Galvo"
+      : name === "Optical tweezers"
+        ? a.kit === "stage"
+        : name && examples[name] === "OCT signal"
+          ? foldMirror(a)
+          : name === "Confocal microscope"
+            ? a.optic === "Slide"
+            : true,
   );
   if (selected < 0 && next.assemblies.length) selected = 0;
   commit(name ? { ...next, workspace: project.workspace ?? project } : next);
@@ -2133,6 +2222,7 @@ function showProject(next: Project) {
 button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
 button("leafOct").onclick = () => example("Leaf OCT");
+button("lineOct").onclick = () => example("Line-field OCT");
 button("tweezers").onclick = button("resetTrap").onclick = () =>
   example("Optical tweezers");
 button("toggleLaser").onclick = () => {
@@ -2150,12 +2240,13 @@ trapControls((next) => {
   if (stage) updatePart(stage, next);
 });
 button("confocal").onclick = () => example("Confocal microscope");
-const enlarge = button("enlargeScan");
-enlarge.onclick = () =>
-  enlarge.setAttribute(
-    "aria-pressed",
-    String(enlarge.getAttribute("aria-pressed") !== "true"),
-  );
+for (const enlarge of [button("enlargeScan"), button("lineZoom")])
+  enlarge.onclick = () =>
+    enlarge.setAttribute(
+      "aria-pressed",
+      String(enlarge.getAttribute("aria-pressed") !== "true"),
+    );
+byId("rawFrame").onclick = () => button("lineZoom").click();
 button("resetMicroscope").onclick = button("resetDemo").onclick = () =>
   example(project.example);
 button("examples").onclick = () => {

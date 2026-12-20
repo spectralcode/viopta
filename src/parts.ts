@@ -88,7 +88,7 @@ export function partList(a: Assembly) {
   }
   if (a.optic) {
     const o = optics[a.optic];
-    const micro = o.type === "Microscopy";
+    const micro = o.type === "Microscopy" || o.type === "Spectral";
     parts.push({
       key: "optic",
       name: micro || o.type === "Filter" ? o.name : o.type,

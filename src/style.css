@@ -562,6 +562,46 @@ details canvas {
 #detector canvas {
   height: auto;
 }
+#detector[open]:has(#lineDisplay:not([hidden])) {
+  width: min(312px, calc(100% - 32px));
+}
+#detector[open]:has(#lineDisplay:not([hidden]) #lineZoom[aria-pressed="true"]) {
+  width: min(540px, calc(100% - 32px));
+}
+#lineDisplay {
+  margin: 12px 0 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+#lineDisplay span,
+#lineStats {
+  color: var(--muted);
+}
+#lineDisplay .trapButtons {
+  flex-wrap: wrap;
+}
+#sectionFrame {
+  cursor: inherit;
+}
+#rawFrame,
+#lineZoom {
+  display: block;
+  width: 100%;
+  margin: 5px 0 10px;
+  background: #080f19;
+  padding: 0;
+  cursor: zoom-in;
+}
+#lineZoom[aria-pressed="true"],
+#lineDisplay:has([aria-pressed="true"]) #rawFrame {
+  cursor: zoom-out;
+}
+#detector #sectionFrame {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.55;
+}
 #fringes {
   cursor: crosshair;
   margin: 12px 0 6px;
@@ -1418,13 +1458,13 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1440px) {
+@media (max-width: 1540px) {
   #oct span,
   #confocal span {
     display: none;
   }
 }
-@media (max-width: 1340px) {
+@media (max-width: 1440px) {
   .hints {
     display: none;
   }
@@ -1433,7 +1473,7 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1140px) {
+@media (max-width: 1270px) {
   header .divider,
   .name {
     display: none;
@@ -1584,7 +1624,8 @@ dialog::backdrop {
     font-size: 16px;
   }
 }
-@media (max-width: 1010px) {
+@media (max-width: 1140px) {
+  #lineOct,
   #leafOct,
   #confocal,
   #oct,

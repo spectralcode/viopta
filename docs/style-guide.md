@@ -33,6 +33,11 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
+| Line-field OCT | `Line-field OCT` | Spectral-domain OCT with simultaneous acquisition along a line on a 2D sensor. |
+| B-scan | `depth` | Section of optical depth versus lateral position along the illuminated line. |
+| Galvo angle | `scanDeg` | Mechanical scanner angle in degrees relative to the mount. The reflected beam turns twice as far. |
+| Groove density | `grooves` | Grating lines per millimeter. |
+| Pixel pitch | `pixelUm` | Distance between neighboring camera pixel centers in µm. |
 | Confocal image | `Confocal image` | Optical section measured through each fluorescence detection path. |
 | Optical tweezers | `tweezers` | Portable kit that focuses a laser to trap particles on a moving sample stage. |
 | Trap camera | `Trap camera` | Live image and particle measurements for the optical tweezers. |
@@ -108,7 +113,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Output paths | `plusPathMm`, `minusPathMm` | Optical lengths from the recombiner coating to the two receiver disks. |
 | Spot separation | `separationMm` | Distance between the centers of the sample and reference beams on one receiver disk. Show in µm. |
 | Sample depth | `depthMm` | Reflector displacement from the nominal sample plane in air. |
-| A-scan | `profile` | Depth profile recovered from one sweep. |
+| A-scan | `profile` | Depth profile at one lateral position, recovered from a sweep or a spectrum. |
 | Arm length | `armLengthMm` | One-way geometric distance from the splitting plane to the mirror face. |
 | Micrometer stage | `stageMm` | Signed carriage displacement from mid-travel in millimeters. Show the value in micrometers. |
 | Path difference | `pathDifferenceMm` | Optical path length of B minus A in the Michelson example and sample minus reference in OCT. |

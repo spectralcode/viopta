@@ -34,6 +34,7 @@ import {
 import {
   trace,
   traceBranches,
+  traceFree,
   incident,
   type Fields,
   type Beam,
@@ -47,6 +48,7 @@ import {
   formatSignal,
 } from "./detector";
 import { balanced, diodePower, receiverChannels, scan } from "./oct";
+import { cameraPower, lineImage } from "./line-oct";
 import { trapOptics } from "./trap";
 import { showTrap } from "./trap-camera";
 import { createPlot, draggable } from "./plot";
@@ -82,7 +84,8 @@ let activeScreen = 0;
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
 function showPath(
-  beam: Pick<Beam, "path" | "radii" | "spots" | "sections">,
+  beam: Pick<Beam, "path" | "radii" | "spots" | "sections"> &
+    Partial<Pick<Beam, "line" | "heights" | "dispersion">>,
   light: Light,
   skip = 0,
 ) {
@@ -91,7 +94,8 @@ function showPath(
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (paths.getAttribute("aria-pressed") === "true") {
-    const oct = light.sweepNm > 0;
+    const oct = light.sweepNm > 0 || beam.line;
+    const heights = beam.line ? beam.heights! : radii;
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i],
@@ -111,9 +115,11 @@ function showPath(
       const inverse = rotation.clone().invert();
       const r = Math.hypot(0.26, radii[i - 1]),
         s = Math.hypot(0.26, radii[i]);
+      const h = Math.hypot(0.26, heights[i - 1]),
+        k = Math.hypot(0.26, heights[i]);
       const geometry = new T.CylinderGeometry(
-        2.6 * s,
-        2.6 * r,
+        2.6 * Math.max(s, k),
+        2.6 * Math.max(r, h),
         length,
         real ? 24 : 10,
       );
@@ -155,6 +161,13 @@ function showPath(
           segment: {
             value: new T.Vector4(length, r * r, s * s, section.spread),
           },
+          vertical: {
+            value: new T.Vector3(
+              h * h,
+              k * k,
+              beam.line ? section.verticalSpread : section.spread,
+            ),
+          },
           densityMap: { value: map },
           fieldWidth: { value: image?.width ?? 0 },
           right: { value: section.right.clone().applyQuaternion(inverse) },
@@ -173,28 +186,29 @@ function showPath(
         fragmentShader: `
           varying vec3 start,ray;
           uniform vec4 segment;
-          uniform vec3 tint,right,up;
+          uniform vec3 tint,right,up,vertical;
           uniform float power,fieldWidth;
           uniform bool gaussian;
           uniform sampler2D densityMap;
-          float width2(float y){
+          vec2 width2(float y){
             float f=clamp(y/segment.x+0.5,0.,1.);
-            return max(0.06,mix(segment.y,segment.z,f)-segment.w*f*(1.-f));
+            return max(vec2(0.06),mix(vec2(segment.y,vertical.x),vec2(segment.z,vertical.y),f)-vec2(segment.w,vertical.z)*f*(1.-f));
           }
           void main(){
             vec3 d=normalize(ray);
             float slope=max(0.000001,dot(d.xz,d.xz));
             float end=(segment.x*0.5-sign(d.y)*start.y)/max(abs(d.y),0.000001);
             float closest=clamp(-dot(start.xz,d.xz)/slope,0.,end);
-            float w2=width2(start.y+d.y*closest);
-            float halfSpan=2.6*sqrt(w2/slope);
+            vec2 w2=width2(start.y+d.y*closest);
+            float halfSpan=2.6*sqrt(max(w2.x,w2.y)/slope);
             float first=max(0.,closest-halfSpan);
             float stride=(min(end,closest+halfSpan)-first)/float(SAMPLES);
             float density=0.;
             for(int j=0;j<SAMPLES;j++){
               vec3 p=start+d*(first+(float(j)+0.5)*stride);
-              float radius2=width2(p.y);
-              float r2=dot(p.xz,p.xz)/radius2;
+              vec2 widths=width2(p.y);
+              float radius2=sqrt(widths.x*widths.y);
+              float r2=dot(p.xz,p.xz)/widths.x+pow(abs(dot(p,up)),2.)*(1./widths.y-1./widths.x);
               float value=gaussian?exp(-2.*r2):0.5*step(r2,1.);
               if(fieldWidth>0.){
                 vec2 uv=vec2(dot(p,right),dot(p,up))/(sqrt(radius2)*fieldWidth)+0.5;
@@ -244,6 +258,19 @@ function showPath(
     glow.scale.setScalar(Math.max(5, spot.radius * 5));
     glow.position.copy(spot.point).addScaledVector(spot.normal, 0.14);
     glow.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), spot.normal);
+    if (beam.line && Math.abs(spot.normal.z) < 0.001) {
+      glow.rotation.set(
+        Math.PI / 2,
+        0,
+        Math.atan2(spot.normal.x, -spot.normal.y),
+        "ZXY",
+      );
+      glow.scale.set(
+        Math.max(0.6, spot.radius * 5),
+        Math.max(0.6, beam.heights![spot.index] * 5),
+        1,
+      );
+    }
     beams.add(glow);
   }
 }
@@ -266,15 +293,17 @@ function buildMeters(previous: Assembly[]) {
   meterList.innerHTML = items
     .map((a, i) => {
       const name =
-        a.optic === "Photodiode"
-          ? "Detector " + ++number
-          : a.role === "Screen" && screens.length > 1
-            ? "Screen " + (screens.indexOf(a) + 1)
-            : a.role === "Balanced detector"
-              ? "PD+ − PD−"
-              : a.role === "Screen" || isDetector(a)
-                ? a.role
-                : "";
+        a.optic === "Camera"
+          ? "2D camera"
+          : a.optic === "Photodiode"
+            ? "Detector " + ++number
+            : a.role === "Screen" && screens.length > 1
+              ? "Screen " + (screens.indexOf(a) + 1)
+              : a.role === "Balanced detector"
+                ? "PD+ − PD−"
+                : a.role === "Screen" || isDetector(a)
+                  ? a.role
+                  : "";
       return name
         ? `<div><button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>
           <label title="Plot ${name} over time"><input type="checkbox" data-plot="${i}" value="${name}" aria-label="Plot ${name} over time">Plot</label></div>`
@@ -327,8 +356,44 @@ function simulate() {
     let best = -1;
     const sample = items.find((a) => a.optic === "Slide");
     const direct = sources.flatMap((source) => traceBranches(source, items));
+    // Trace the two half-maximum wavelengths through the grating and camera lens.
+    const dispersed = new Set<Assembly>();
     for (const beam of direct) {
       showPath(beam, beam.light, beam.skip);
+      if (
+        beam.dispersion &&
+        beam.light.bandwidthNm &&
+        paths.getAttribute("aria-pressed") === "true"
+      ) {
+        const grating = beam.route.find((a) => a.optic === "Grating")!;
+        if (!dispersed.has(grating)) {
+          dispersed.add(grating);
+          for (const sign of [-1, 1]) {
+            const light = {
+              ...beam.light,
+              wavelengthNm:
+                beam.light.wavelengthNm + (sign * beam.light.bandwidthNm) / 2,
+            };
+            const ray = traceFree(
+              { ...beam.source, light },
+              items,
+              beam.branch,
+              undefined,
+              true,
+            );
+            if (ray.gratingIndex)
+              showPath(
+                ray,
+                {
+                  ...light,
+                  wavelengthNm: sign < 0 ? 475 : 640,
+                  powerMw: light.powerMw / 2,
+                },
+                ray.gratingIndex,
+              );
+          }
+        }
+      }
       if (beam.source === items[selected] && byId("beamStatus") && !beam.skip) {
         const branches = direct.filter((b) => b.source === beam.source);
         byId("beamStatus").textContent = !output(beam.light)
@@ -347,12 +412,12 @@ function simulate() {
                 : "");
       }
       if (byId("microscope").hidden && !sample) continue;
-      const { scans, paths } = detectorScans(beam, items);
-      for (const emission of paths) showPath(emission, emission.light);
+      const { scans, paths: emissions } = detectorScans(beam, items);
+      for (const emission of emissions) showPath(emission, emission.light);
       const score =
         (scans.some((s) => s.image) ? 100 : 0) +
         beam.route.length +
-        Math.max(0, ...paths.map((p) => p.route.length));
+        Math.max(0, ...emissions.map((p) => p.route.length));
       if (score > best) {
         results = scans;
         best = score;
@@ -508,7 +573,71 @@ function showScreen(
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
 }
+function showLine(camera: Assembly | undefined, beams: Beam[]) {
+  const image = lineImage(camera, beams);
+  const paint = (id: string, data: Float32Array, log = false) => {
+    const canvas = byId(id) as HTMLCanvasElement;
+    const context = canvas.getContext("2d")!;
+    const frame = context.createImageData(canvas.width, canvas.height);
+    const max =
+      image.raw.reduce((a, b) => Math.max(a, b), 1e-10) * (log ? 0.12 : 1);
+    for (let i = 0; i < data.length; i++) {
+      const ratio = data[i] / max;
+      const level = log
+        ? Math.max(0, 1 + Math.log10(ratio) / 2)
+        : Math.sqrt(ratio);
+      const j = i * 4;
+      frame.data[j] = 6 + 249 * level;
+      frame.data[j + 1] = 13 + 242 * level;
+      frame.data[j + 2] = 22 + 233 * level;
+      frame.data[j + 3] = 255;
+    }
+    context.putImageData(frame, 0, 0);
+  };
+  paint("rawFrame", image.raw);
+  paint("sectionFrame", image.depth, true);
+  byId("losses").textContent = image.status;
+  byId("spectrumSpan").textContent = image.lowNm
+    ? Math.round(image.lowNm) + "–" + Math.round(image.highNm) + " nm →"
+    : "";
+  byId("depthSpan").textContent = image.rangeMm
+    ? "0–" + image.rangeMm.toFixed(2) + " mm ↓"
+    : "";
+  const position = Math.abs(image.scanMm) < 0.005 ? 0 : image.scanMm;
+  byId("lineStats").textContent = image.spanMm
+    ? `Line ${image.spanMm.toFixed(2)} mm · Scan ${position.toFixed(2)} mm` +
+      (image.peak > 1e-10
+        ? ` · Peak ${Math.round(image.peakMm * 1000)} µm`
+        : "")
+    : "";
+}
+function armLabels() {
+  const sample = items.find((a) => a.role === "Sample");
+  byId("sampleLabel").textContent = sample?.leaf
+    ? "Leaf depth"
+    : "Sample depth";
+  const filter = items.find((a) => a.optic === "ND");
+  if (filter)
+    byId("filterOD").textContent = opticalDensity(filter).toFixed(2) + " OD";
+  if (sample)
+    byId("sampleDepth").textContent =
+      Math.round(sample.depthMm! * 1000) + " µm";
+}
 function showInstruments(beams: Beam[]) {
+  const cameras = items.filter((a) => a.optic === "Camera");
+  for (const camera of cameras) {
+    const power = cameraPower(camera, beams);
+    reading(
+      camera,
+      power,
+      "Area sensor · Incident power",
+      power / (beams.reduce((p, b) => Math.max(p, output(b.light)), 0) || 1),
+    );
+  }
+  if (!byId("lineDisplay").hidden && !byId("detector").hidden) {
+    armLabels();
+    showLine(cameras.find((c) => c === items[selected]) ?? cameras[0], beams);
+  }
   const losses = byId("losses");
   const screens = items.filter((a) => a.role === "Screen");
   if (activeScreen >= screens.length) activeScreen = 0;
@@ -668,16 +797,7 @@ function renderScan(
       power / (output(light) || 1),
     );
   }
-  const sample = items.find((a) => a.role === "Sample");
-  byId("sampleLabel").textContent = sample?.leaf
-    ? "Leaf depth"
-    : "Sample depth";
-  const filter = items.find((a) => a.optic === "ND");
-  if (filter)
-    byId("filterOD").textContent = opticalDensity(filter).toFixed(2) + " OD";
-  if (sample)
-    byId("sampleDepth").textContent =
-      Math.round(sample.depthMm! * 1000) + " µm";
+  armLabels();
   byId("readout").textContent = "Balanced detector";
   byId("power").textContent = result.integrated
     ? `PD+ ${formatPower(plusMw)} · PD− ${formatPower(minusMw)}`
@@ -1179,7 +1299,8 @@ export function select(
       : target;
   rotationGuide.classList.toggle("knob", !!activeKnob);
   markKnob();
-  if (items[index]?.optic === "Source") dirty = true;
+  if (items[index]?.optic === "Source" || items[index]?.optic === "Camera")
+    dirty = true;
   outline.visible = index >= 0;
   if (index >= 0) {
     const { width: w, depth: d } = footprint(
@@ -1667,6 +1788,8 @@ export function renderThumbnail(a: Assembly, part = "") {
   );
   const obj = part ? sample.root.getObjectByName(part)! : sample.root;
   const preview = new T.Scene();
+  if (part === "optic" && a.optic === "Galvo")
+    obj.attach(sample.root.getObjectByName("mount")!);
   preview.add(obj);
   const bounds = new T.Box3().setFromObject(obj);
   const center = bounds.getCenter(new T.Vector3());
@@ -1677,7 +1800,11 @@ export function renderThumbnail(a: Assembly, part = "") {
     ? new T.PerspectiveCamera(24, 1, 1, 2000)
     : new T.OrthographicCamera(-r, r, r, -r, 1, 1000);
   cam.up.set(0, 0, 1);
-  cam.position.set(100, a.optic === "Photodiode" ? 175 : -175, 112);
+  cam.position.set(
+    100,
+    a.optic === "Photodiode" || a.optic === "Camera" ? 175 : -175,
+    112,
+  );
   if (cam instanceof T.PerspectiveCamera)
     cam.position.setLength(r / Math.sin(T.MathUtils.degToRad(cam.fov / 2)));
   cam.position.add(center);

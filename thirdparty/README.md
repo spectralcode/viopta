@@ -31,6 +31,10 @@ The MIT license in the project root covers original viopta work. Other authors r
 - The portable kit specification (Ref. EDU-OT3/M) informed the component choices, layout and stage motion. Camera scale uses a 100 mm tube lens with an objective rated at 63× for 165 mm (EDU-OT3 guide, revision C, pp. 71–72).
 - The [Leiden optical tweezers manual](https://home.physics.leidenuniv.nl/~eliel/Optical%20Tweezers%20Manual.pdf#page=6) covers drag and escape. Coupling efficiency, spring strength, capture radius and droplet buoyancy are illustrative.
 
+## Line-field OCT
+
+The [line-field Fourier-domain OCT design](https://doi.org/10.1038/s41598-023-37646-4) informed the line illumination, single-axis scanning and slit spectrometer. The prism fold, mechanical layout, optical model and synthetic leaf sections are original. The reconstruction uses the existing fft.js dependency. No external images, measurements or hardware files are included.
+
 ## Leaf OCT
 
 - The balanced receiver uses nominal sensor geometry, spectral range, bandwidth and saturation values (Ref. PDB210A/M, V21 p. 1584). Housing details and the first-order response are approximate. The adjustable attenuator uses a generic 2 mm glass delay and constant transmission across the sweep.

@@ -18,6 +18,11 @@ export const settingLimits = {
   trapXUm: [-6000, 6000],
   trapYUm: [-6000, 6000],
   opticalDensity: [0, 4],
+  grooves: [100, 1800],
+  scanDeg: [-3, 3],
+  slitUm: [5, 500],
+  scatterDeg: [0.1, 20],
+  pixelUm: [2, 20],
   pinholeUm: [1, 100],
   axialUm: [-1000, 1000],
   analyzerDeg: [-180, 180],
@@ -182,7 +187,63 @@ export const xyzStage = {
   driveMm: 158.2 - 30 + 2,
   clampMm: 39 + 2 + 0.4,
 };
+const spectral = (name: string, mount: string, description: string) =>
+  ({
+    name,
+    type: "Spectral",
+    mount,
+    offset: 25.4,
+    description,
+  }) as const;
+export const spectralOptics = {
+  Cylinder: spectral(
+    "Cylindrical lens",
+    "Rotating rectangular holder",
+    "Focus one axis · Adjustable focal length",
+  ),
+  Knife: spectral(
+    "Knife-edge right-angle prism mirror",
+    "Prism platform",
+    "Two coated faces · 90° ridge",
+  ),
+  Roof: spectral(
+    "Hollow roof prism mirror",
+    "Roof mirror cradle",
+    "Two reflections · Parallel return",
+  ),
+  Galvo: spectral(
+    "Galvo scanner",
+    "Split clamp and motor bracket",
+    "Single axis · ±3° mechanical",
+  ),
+  Slit: spectral(
+    "Spectrometer slit",
+    "Slit holder",
+    "Vertical entrance slit · Adjustable width",
+  ),
+  Grating: spectral(
+    "Transmission grating",
+    "Grating holder",
+    "Vertical grooves · First diffraction order",
+  ),
+  Camera: spectral(
+    "2D camera",
+    "Camera bracket",
+    "Area sensor · 512 × 128 pixels",
+  ),
+  Diffuser: spectral(
+    "Ground glass diffuser",
+    "Diffuser ring",
+    "Adjustable scattering angle",
+  ),
+  Window: spectral(
+    "Compensation window",
+    "Window holder",
+    "2 mm crown glass · Match the ND substrate",
+  ),
+};
 export const optics = {
+  ...spectralOptics,
   Source: {
     name: "Light source",
     type: "Source",
@@ -301,6 +362,12 @@ export type Assembly = Partial<typeof kitDefaults> & {
   leaf?: boolean;
   glassCube?: boolean;
   focalLengthMm?: number;
+  grooves?: number;
+  scanDeg?: number;
+  slitUm?: number;
+  scatterDeg?: number;
+  pixelUm?: number;
+  horizontal?: boolean;
   pinholeUm?: number;
   offsetUm?: number;
   verticalUm?: number;
@@ -399,7 +466,11 @@ export function title(a: Assembly) {
   if (a.leaf) return "Plant leaf";
   if (a.role === "Recombiner") return "Recombining splitter";
   if (a.role) return a.optic ? "Mirror " + a.role : a.role;
-  if (isMicroscopy(a) || opticType(a.optic) === "Filter")
+  if (
+    isMicroscopy(a) ||
+    opticType(a.optic) === "Filter" ||
+    opticType(a.optic) === "Spectral"
+  )
     return optics[a.optic!].name;
   if (a.optic) return "Mounted " + optics[a.optic].type.toLowerCase();
   if (!a.post) return "Base";
@@ -471,7 +542,7 @@ export function standardAssembly(
   base: Base,
   optic?: Optic,
   heightMm = 85,
-  support?: Pick<Assembly, "role" | "stageMm">,
+  support?: Pick<Assembly, "role" | "stageMm" | "centered">,
 ): Assembly {
   const seed = {
     ...support,

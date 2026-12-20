@@ -58,6 +58,12 @@
         Leaf OCT
       </button>
       <button
+        id="lineOct"
+        title="Line-field spectral-domain OCT with a 2D spectrometer"
+      >
+        Line-field OCT
+      </button>
+      <button
         id="confocal"
         title="Open the confocal fluorescence microscope example"
       >
@@ -260,6 +266,45 @@
             <div id="power"></div>
             <button id="editReceiver" hidden></button>
           </div>
+          <div id="lineDisplay" hidden>
+            <div class="detector-actions">
+              <b>2D spectrum</b><span id="spectrumSpan"></span>
+            </div>
+            <canvas
+              id="rawFrame"
+              width="512"
+              height="128"
+              aria-label="Camera image, wavelength across and line position down"
+            ></canvas>
+            <div class="detector-actions">
+              <b>B-scan</b><span id="depthSpan"></span>
+            </div>
+            <button
+              id="lineZoom"
+              aria-pressed="false"
+              title="Enlarge the spectrum and B-scan"
+            >
+              <canvas
+                id="sectionFrame"
+                width="128"
+                height="256"
+                aria-label="OCT section, position across and optical depth down"
+              ></canvas>
+            </button>
+            <div class="detector-actions" id="lineStats"></div>
+            <div class="trapButtons">
+              <button data-optic="Galvo">Galvo</button>
+              <button data-optic="Grating">Grating</button>
+              <button data-optic="Camera">Camera</button>
+              <button
+                id="insertDiffuser"
+                title="Insert a weak diffuser between the knife edge and the roof mirror"
+              >
+                + Diffuser
+              </button>
+              <button data-optic="Diffuser">Diffuser</button>
+            </div>
+          </div>
           <div id="losses"></div>
           <button id="editSample" hidden>
             <span id="sampleLabel">Sample depth</span>
@@ -449,6 +494,12 @@
         Realistic mode shows one mirror reflection in perspective view. Beam
         glow is illustrative. Outside 380–780 nm, colors are symbolic. viopta
         calculates its own lens profiles from nominal focal lengths.
+      </p>
+      <p>
+        Line-field OCT records wavelengths across a 2D camera and position down
+        each column. The B-scan shows optical depth down the image. Select Galvo
+        to scan across the sample. The blue and red rays after the grating show
+        the edges of the source bandwidth in false color.
       </p>
       <p>
         Choose File → New project, then Measure for step-by-step placement. Drag

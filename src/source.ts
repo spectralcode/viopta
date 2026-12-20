@@ -18,6 +18,12 @@ export const defaults = {
   gaussian: true,
   enabled: true,
 };
+export const broadband = {
+  ...defaults,
+  wavelengthNm: 850,
+  bandwidthNm: 35,
+  diameterMm: 4,
+};
 export const sweptSource = {
   ...defaults,
   wavelengthNm: 850,
@@ -35,7 +41,7 @@ export const lightLimits = (swept: boolean) =>
     diameterMm: diameterLimits,
     divergenceMrad: [-100, 100],
     elevationDeg: [-30, 30],
-    bandwidthNm: [0, 20],
+    bandwidthNm: [0, swept ? 20 : 200],
     polarizationDeg: [-180, 180],
     sweepNm: swept ? ([1, 300] as const) : ([0, 0] as const),
     sweepRateKhz: [0.1, 2000],
@@ -111,6 +117,12 @@ export function envelope(light: Light) {
   }
   return {
     travel,
+    scatter(slope: number) {
+      // Approximate a diffuser by adding angular variance to the beam.
+      const scale = Math.hypot(u, v, slope) / Math.max(1e-12, Math.hypot(u, v));
+      u *= scale;
+      v *= scale;
+    },
     thinLens(focalLengthMm: number) {
       refract(1 / focalLengthMm);
     },

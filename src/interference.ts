@@ -1,5 +1,13 @@
 import { Box3, Line3, Quaternion, Ray, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
+import {
+  diffract,
+  prismHit,
+  scanAngle,
+  sensor,
+  spectralDefaults,
+  gratingAngle,
+} from "./spectral.ts";
 import { band, chlorophyllNm } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
 import {
@@ -141,10 +149,13 @@ export function beamPath(start: V, source: Assembly) {
   const transverse = spatialField(light.gaussian);
   const { right, up } = launch(source);
   const wave = envelope(light),
+    vertical = envelope(light),
+    heights = [vertical.radius],
     path = [start.clone()],
     radii = [wave.radius];
   const spots: { point: V; radius: number; normal: V; index: number }[] = [];
   const sections: {
+    verticalSpread: number;
     weight: number;
     spread: number;
     fraction: number;
@@ -159,6 +170,14 @@ export function beamPath(start: V, source: Assembly) {
     sections,
     spots,
     wave,
+    vertical,
+    heights,
+    line: false,
+    dispersion: undefined as ReturnType<typeof diffract>,
+    gratingIndex: 0,
+    scanMm: 0,
+    lineRadius: 0,
+    slitWidth: 0,
     transverse,
     receiver: undefined as Assembly | undefined,
     port: undefined as DetectorPort | undefined,
@@ -181,6 +200,7 @@ export function beamPath(start: V, source: Assembly) {
   function add(p: V, medium: Medium = "air") {
     const length = p.distanceTo(path.at(-1)!);
     sections.push({
+      verticalSpread: vertical.slopeSquared * length ** 2,
       weight: beam.weight,
       spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
       fraction: transverse.power,
@@ -194,6 +214,7 @@ export function beamPath(start: V, source: Assembly) {
     });
     path.push(p.clone());
     radii.push(wave.radius);
+    heights.push(vertical.radius);
   }
   // Follow the chief ray even if a stop covers its center. The aperture
   // acts on the entire complex field at this plane, before the next flight.
@@ -212,7 +233,9 @@ export function beamPath(start: V, source: Assembly) {
         .addScaledVector(d, -v.dot(normal) / d.dot(normal))
         .multiplyScalar(wave.radius);
     const h = project(right),
-      v = project(up);
+      v = project(up).multiplyScalar(
+        beam.line ? vertical.radius / wave.radius : 1,
+      );
     const span = Math.max(h.length(), v.length());
     if (offset.length() + 2.5 * span < clear) return;
     transverse.advance(wave.gouy);
@@ -246,12 +269,20 @@ export function beamPath(start: V, source: Assembly) {
       distance = last.distanceTo(p);
     beam.length += distance;
     beam.opticalLength += distance;
-    const focus = wave.focus;
+    const focus =
+      beam.line && vertical.focus > 0.001 && vertical.focus < distance - 0.001
+        ? vertical.focus
+        : wave.focus;
     if (focus > 0.001 && focus < distance - 0.001) {
       wave.travel(focus);
+      vertical.travel(focus);
       add(last.clone().lerp(p, focus / distance));
       wave.travel(distance - focus);
-    } else wave.travel(distance);
+      vertical.travel(distance - focus);
+    } else {
+      wave.travel(distance);
+      vertical.travel(distance);
+    }
     add(p);
     if (normal)
       spots.push({
@@ -284,16 +315,18 @@ export function beamPath(start: V, source: Assembly) {
     if (!data) {
       const f = focalLength(a);
       wave.thinLens(f);
+      vertical.thinLens(f);
       beam.opticalLength -= p.distanceToSquared(front) / (2 * f);
       return;
     }
-    wave.lens(
-      data.radiusMm,
-      data.thicknessMm,
-      n,
-      forward || !data.plano,
-      !forward || !data.plano,
-    );
+    for (const plane of [wave, vertical])
+      plane.lens(
+        data.radiusMm,
+        data.thicknessMm,
+        n,
+        forward || !data.plano,
+        !forward || !data.plano,
+      );
     inside(p, "glass", n);
   }
   return beam;
@@ -346,14 +379,17 @@ function throughObjective(
   const radius = pupilMm / 2;
   if (offset.length() > radius) return false;
   beam?.wave.travel(before);
+  beam?.vertical.travel(before);
   beam?.aperture(p, d, plane, normal, radius);
   d.divideScalar(Math.abs(d.dot(normal)))
     .addScaledVector(offset, -1 / focalLengthMm)
     .normalize();
   beam?.wave.thinLens(focalLengthMm);
+  beam?.vertical.thinLens(focalLengthMm);
   const after = ((forward ? lengthMm : -lengthMm) - toPlane) / d.dot(normal);
   p.addScaledVector(d, after);
   beam?.wave.travel(after);
+  beam?.vertical.travel(after);
   beam?.inside(p, "objective");
   return true;
 }
@@ -439,7 +475,7 @@ export function nearest(
     normal = axis;
   }
   for (const a of items) {
-    if (a === skip || a.kit) continue;
+    if ((a === skip && a.optic !== "Roof") || a.kit) continue;
     const u =
       ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,
@@ -495,10 +531,25 @@ export function nearest(
       }
       if (h >= a.heightMm - heightMm / 2) continue;
     }
+    if (a.optic === "Roof" || a.optic === "Knife") {
+      const face = prismHit(a, p, d);
+      if (face && face.distance < distance) {
+        distance = face.distance;
+        normal = face.normal;
+        hit = a;
+        kind = face.ridge
+          ? a.optic === "Knife"
+            ? "Knife edge"
+            : "Roof ridge"
+          : "Prism";
+      }
+      continue;
+    }
     if (a.optic && a.optic !== "Source") {
       const lens = isLens(a);
       const type = opticType(a.optic);
       const plane = type === "Mirror" ? mirrorPlane(a) : opticPlane(a, d);
+      if (a.optic === "Galvo") plane.normal.applyAxisAngle(axis, scanAngle(a));
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
@@ -506,7 +557,7 @@ export function nearest(
           radial < (lens ? lensMount.radiusMm : a.optic === "Pinhole" ? 18 : 22)
         ) {
           kind =
-            type === "Microscopy" || type === "Filter"
+            type === "Microscopy" || type === "Filter" || type === "Spectral"
               ? type
               : lens
                 ? radial <= lensMount.clearRadiusMm
@@ -544,6 +595,7 @@ type Flight = {
   target?: { point: V; normal: V } | "detector";
   route?: Assembly[];
   source?: Emitter;
+  scatter?: V;
   split?: () => boolean | undefined;
 };
 function flight(
@@ -551,7 +603,7 @@ function flight(
   d: V,
   items: Assembly[],
   n: number,
-  { beam, target, route, source, split }: Flight,
+  { beam, target, route, source, split, scatter }: Flight,
 ) {
   let previous = source;
   const plane = target === "detector" ? undefined : target;
@@ -604,7 +656,11 @@ function flight(
           const extra = hit.glassCube ? (n - 1) * cubeWidthMm : 0;
           beam.splitterLength = beam.opticalLength + extra / 2;
           beam.opticalLength += extra;
-        } else beam.leaf = !!hit.leaf;
+        } else {
+          beam.leaf = !!hit.leaf;
+          beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
+          beam.lineRadius = beam.vertical.radius;
+        }
         beam.weight *= cube ? 0.5 : hit.reflectivity!;
       }
       const reflect = cube ? split?.() : true;
@@ -629,6 +685,101 @@ function flight(
       )
         return hit.role + " housing";
       return target === "detector" ? "" : (port ?? hit.role!);
+    }
+    if (kind === "Roof ridge" && hit) {
+      // Limit of the two reflections when the path between them shrinks to zero.
+      route?.push(hit);
+      d.x *= -1;
+      d.y *= -1;
+      if (beam) {
+        beam.right.applyAxisAngle(axis, Math.PI);
+        beam.up.applyAxisAngle(axis, Math.PI);
+      }
+      continue;
+    }
+    if (kind === "Knife edge" && normal) {
+      const other = split?.();
+      if (other === undefined) return "Split limit";
+      if (other) normal.applyAxisAngle(axis, Math.PI / 2);
+      if (beam) beam.weight *= 0.5;
+    }
+    if ((kind === "Prism" || kind === "Knife edge") && normal) {
+      beam?.reflect(normal);
+      d.reflect(normal);
+      continue;
+    }
+    if (kind === "Spectral" && hit && normal && source) {
+      const offset = p.clone().sub(center(hit));
+      const side = axis.clone().cross(normal);
+      const x = offset.dot(side);
+      if (hit.optic === "Camera") {
+        const pitch = (hit.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+        if (
+          d.dot(normal) <= 0 ||
+          Math.abs(x) > (pitch * sensor.columns) / 2 ||
+          Math.abs(offset.z) > (pitch * sensor.rows) / 2
+        )
+          return "Camera housing";
+        if (beam) beam.receiver = hit;
+        return "2D camera";
+      }
+      if (hit.optic === "Galvo") {
+        if (d.dot(normal) >= 0 || Math.abs(x) > 7 || Math.abs(offset.z) > 5)
+          return "Scanner mount";
+        beam?.reflect(normal);
+        d.reflect(normal);
+        continue;
+      }
+      if (Math.abs(x) > 11.5 || Math.abs(offset.z) > 11.5) return "Mount";
+      if (hit.optic === "Cylinder") {
+        const f = focalLength(hit);
+        const height = hit.horizontal ? x : offset.z;
+        d.divideScalar(Math.abs(d.dot(normal)))
+          .addScaledVector(hit.horizontal ? side : axis, -height / f)
+          .normalize();
+        if (beam) {
+          beam.line = true;
+          (hit.horizontal ? beam.wave : beam.vertical).thinLens(f);
+          beam.opticalLength -= height ** 2 / (2 * f);
+        }
+      } else if (hit.optic === "Slit") {
+        const width = (hit.slitUm ?? spectralDefaults.slitUm) / 1000;
+        if (Math.abs(x) > width / 2 || Math.abs(offset.z) > 5)
+          return "Slit blades";
+        if (beam) {
+          beam.slitWidth = width;
+          beam.weight *= Math.min(1, width / (1.25 * beam.wave.radius));
+        }
+      } else if (hit.optic === "Grating") {
+        const dispersion = diffract(
+          d,
+          normal,
+          lightFor(source).wavelengthNm,
+          hit.grooves ?? spectralDefaults.grooves,
+        );
+        if (!dispersion) return "No transmitted first order";
+        if (beam) {
+          beam.dispersion = dispersion;
+          beam.gratingIndex = beam.path.length - 1;
+          beam.weight *= 0.75;
+          beam.right.copy(axis).cross(d).normalize();
+        }
+      } else if (hit.optic === "Window") {
+        if (beam) beam.opticalLength += (n - 1) * ndThicknessMm;
+      } else if (hit.optic === "Diffuser") {
+        const slope = Math.tan(
+          ((hit.scatterDeg ?? spectralDefaults.scatterDeg) * Math.PI) / 180,
+        );
+        if (beam) {
+          beam.weight *= 0.8;
+          beam.wave.scatter(slope);
+          beam.vertical.scatter(slope);
+        } else if (scatter)
+          d.addScaledVector(side, slope * scatter.x)
+            .addScaledVector(axis, slope * scatter.y)
+            .normalize();
+      }
+      continue;
     }
     if (kind === "Filter" && hit && normal) {
       const radius = hit.optic === "ND" ? 11.5 : 4;
@@ -734,7 +885,10 @@ function flight(
   return "Bounce limit";
 }
 
-function sample(source: Emitter, walk: (p: V, d: V) => void) {
+function sample(
+  source: Emitter,
+  walk: (p: V, d: V, i: number, j: number) => void,
+) {
   const { right, up, direction } = launch(source),
     light = lightFor(source);
   let total = 0;
@@ -753,7 +907,7 @@ function sample(source: Emitter, walk: (p: V, d: V) => void) {
           source.collectionNa ?? light.divergenceMrad / 1000,
         )
         .normalize();
-      walk(p, d);
+      walk(p, d, i, j);
       total++;
     }
   return total;
@@ -764,6 +918,7 @@ export function traceFree(
   items: Assembly[],
   choices = "",
   fork?: (choices: string, skip: number) => void,
+  chiefOnly = false,
 ) {
   const p = center(source),
     light = lightFor(source),
@@ -790,21 +945,28 @@ export function traceFree(
     split,
   });
   let clipped = 0;
-  const total = sample(source, (p, d) => {
-    const other: Assembly[] = [];
-    let pass = 0;
-    const loss = flight(p, d, items, n, {
-      route: other,
-      source,
-      split: () => (pass < branch.length ? branch[pass++] === "R" : undefined),
-    });
-    if (
-      stop !== loss ||
-      route.length !== other.length ||
-      route.some((a, i) => a !== other[i])
-    )
-      clipped++;
-  });
+  const diffuse = route.some((a) => a.optic === "Diffuser");
+  const total = chiefOnly
+    ? 0
+    : sample(source, (p, d, i, j) => {
+        const other: Assembly[] = [];
+        let pass = 0;
+        const loss = flight(p, d, items, n, {
+          scatter: diffuse
+            ? new V(i / 10, j / 10, 0).applyAxisAngle(axis, i * 7 + j * 3)
+            : undefined,
+          route: other,
+          source,
+          split: () =>
+            pass < branch.length ? branch[pass++] === "R" : undefined,
+        });
+        if (
+          stop !== loss ||
+          route.length !== other.length ||
+          route.some((a, i) => a !== other[i])
+        )
+          clipped++;
+      });
   return {
     ...beam,
     route,
@@ -954,11 +1116,23 @@ export function lensAlignment(items: Assembly[]) {
       if (
         a.role === "Sample" ||
         isDetector(a) ||
-        opticType(a.optic) === "Mirror"
+        opticType(a.optic) === "Mirror" ||
+        a.optic === "Roof" ||
+        a.optic === "Galvo"
       )
         rotationRad += Math.PI;
       if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
       if (a.optic === "Channel") rotationRad += Math.PI / 4;
+      if (a.optic === "Knife") rotationRad += Math.PI / 2;
+      if (a.optic === "Galvo") rotationRad += Math.PI / 4;
+      if (a.optic === "Grating") {
+        const source = items.find((b) => b.optic === "Source");
+        if (source)
+          rotationRad += gratingAngle(
+            lightFor(source).wavelengthNm,
+            a.grooves ?? spectralDefaults.grooves,
+          );
+      }
       if (rotationRad > Math.PI) rotationRad -= 2 * Math.PI;
       if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
       if (

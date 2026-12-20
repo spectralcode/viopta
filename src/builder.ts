@@ -21,7 +21,12 @@ import {
   type Base,
   type Optic,
 } from "./catalog.ts";
-import { defaults, glassIndex, sweptSource } from "./source.ts";
+import { broadband, defaults, glassIndex, sweptSource } from "./source.ts";
+import {
+  gratingAngle,
+  spectralDefaults,
+  spectrometerBend,
+} from "./spectral.ts";
 import { tweezers } from "./kit.ts";
 
 export const measurements = {
@@ -37,6 +42,10 @@ export const measurements = {
     detail: "Balanced detector signal and depth profile",
     build: oct,
   },
+  "Line-field OCT": {
+    detail: "2D spectrometer · Raw spectrum and B-scan",
+    build: lineOct,
+  },
   "Confocal image": {
     detail: "Fluorescence scan from each photodetector",
     build: confocal,
@@ -48,6 +57,7 @@ export const examples = {
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
   "Leaf OCT": "OCT signal",
+  "Line-field OCT": "Line-field OCT",
   "Confocal microscope": "Confocal image",
 } as const;
 export type Example = keyof typeof examples;
@@ -55,6 +65,7 @@ export const exampleLayout = (name: Example) =>
   name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
   if (items.some((a) => a.kit)) return "Trap camera";
+  if (items.some((a) => a.optic === "Camera")) return "Line-field OCT";
   if (items.some((a) => a.role === "Screen")) return "Interferogram";
   if (items.some(isDetector)) return "OCT signal";
   if (
@@ -67,6 +78,7 @@ export function automaticMeasurement(items: Assembly[]): Measurement {
 }
 
 export const instruments = {
+  "Broadband source": "850 nm · 35 nm bandwidth · Line-field OCT",
   "Beam splitter": "50/50 cube · Split or recombine beams",
   Screen: "25.4 mm · Spot and interferogram",
   "Swept source": `${sweptSource.wavelengthNm} nm · ${sweptSource.sweepNm} nm sweep · ${sweptSource.sweepRateKhz} kHz`,
@@ -87,9 +99,9 @@ export const uniquePart = (a: Assembly) =>
   !!a.kit || foldMirror(a) || isDetector(a);
 export function instrumentUsed(
   items: Assembly[],
-  role: Assembly["role"] | "Swept source",
+  role: Assembly["role"] | Instrument,
 ) {
-  if (role === "Swept source") return false;
+  if (role === "Swept source" || role === "Broadband source") return false;
   return items.some((a) => {
     if (a.role === role) return uniquePart(a);
     // A common housing occupies both inputs of the balanced readout.
@@ -111,10 +123,10 @@ export function assemblyFor(
   heightMm = defaultHeightMm,
 ): Assembly {
   if (!isInstrument(id)) return standardAssembly(base, id, heightMm);
-  if (id === "Swept source")
+  if (id === "Swept source" || id === "Broadband source")
     return {
       ...standardAssembly(base, "Source", heightMm),
-      light: { ...sweptSource },
+      light: { ...(id === "Swept source" ? sweptSource : broadband) },
     };
   if (id === "Reference 1")
     return {
@@ -303,6 +315,82 @@ export function leafOct(heightMm = defaultHeightMm): Assembly[] {
   ];
 }
 
+// Vertical line, horizontal dispersion. The two 250 mm arms share the cube.
+export function lineOct(heightMm = defaultHeightMm): Assembly[] {
+  const place = layout(heightMm);
+  const q = Math.PI / 2;
+  const at = (
+    id: Optic | Instrument,
+    x: number,
+    y: number,
+    rotationRad = 0,
+    baseRotationRad = 0,
+  ) => ({ ...place(id, x, y), rotationRad, baseRotationRad });
+  const lens = (x: number, y: number, focalLengthMm: number, angle = 0) => ({
+    ...at("Generic", x, y, angle, angle === 0 ? 0 : q),
+    focalLengthMm,
+  });
+  const steer = (x: number, y: number, rotationRad: number) => ({
+    ...at(defaultMirror, x, y, rotationRad),
+    centered: true,
+  });
+  // Two grid steps down for each step left, so both lens and sensor bolt down.
+  const cameraAngle = spectrometerBend - q;
+  const grating =
+    gratingAngle(broadband.wavelengthNm, spectralDefaults.grooves) - q;
+  return [
+    at("Broadband source", 62.5, 237.5),
+    at("Knife", 137.5, 237.5, Math.PI),
+    at("Roof", 137.5, 337.5),
+    { ...at("Cylinder", 212.5, 237.5, q), focalLengthMm: 175 },
+    at("Beam splitter", 287.5, 237.5),
+    at("Window", 337.5, 237.5, q, q),
+    at("Galvo", 387.5, 237.5, -q / 2),
+    lens(387.5, 162.5, 75),
+    {
+      ...at("Sample", 387.5, 87.5, Math.PI),
+      leaf: true,
+      depthMm: 0.14,
+      reflectivity: 0.01,
+    },
+    { ...at("ND", 287.5, 287.5), opticalDensity: 1 },
+    steer(287.5, 337.5, q / 2),
+    lens(362.5, 337.5, 75, q),
+    {
+      ...standardAssembly("BA1/M", defaultMirror, heightMm, {
+        stageMm: 0,
+        centered: true,
+      }),
+      xMm: 437.5,
+      yMm: 337.5,
+      rotationRad: -q,
+    },
+    steer(287.5, 187.5, -1.5 * q),
+    lens(237.5, 187.5, 50, -q),
+    at("Slit", 187.5, 187.5, -q, q),
+    lens(137.5, 187.5, 50, -q),
+    at("Grating", 87.5, 187.5, grating, q),
+    {
+      ...at("Generic", 62.5, 137.5, cameraAngle),
+      focalLengthMm: Math.hypot(25, 50),
+    },
+    at("Camera", 37.5, 87.5, cameraAngle),
+  ];
+}
+
+export function alignmentDiffuser(items: Assembly[]) {
+  const knife = items.find((a) => a.optic === "Knife"),
+    roof = items.find((a) => a.optic === "Roof");
+  if (!knife || !roof || items.some((a) => a.optic === "Diffuser")) return;
+  return {
+    ...standardAssembly("BA1/M", "Diffuser", knife.heightMm),
+    scatterDeg: 0.1,
+    xMm: (knife.xMm + roof.xMm) / 2,
+    yMm: (knife.yMm + roof.yMm) / 2,
+    rotationRad: roof.rotationRad,
+  };
+}
+
 // Keep physical heads and shared hardware, remove the demo's fixed path assignments.
 export function freeLayout(items: Assembly[]) {
   return items.map((a): Assembly => {
@@ -319,13 +407,17 @@ function kind(a: Assembly) {
   if (isObjective(a.optic)) return "Objective";
   if (a.optic === "Source") return title(a);
   const type = opticType(a.optic);
-  return type === "Microscopy" || type === "Filter" ? a.optic : type;
+  return type === "Microscopy" || type === "Filter" || type === "Spectral"
+    ? a.optic
+    : type;
 }
 export function stepName(a: Assembly) {
   if (foldMirror(a)) return instrumentName("Reference 1");
   if (a.stageMm !== undefined) return "Mirror on micrometer stage";
   if (a.role === "Sample") return instrumentName(a.role);
-  if (isLens(a)) return focalLength(a) + " mm lens";
+  if (a.optic === "Source" && a.light?.bandwidthNm && !a.light.sweepNm)
+    return "Broadband source";
+  if (isLens(a)) return Number(focalLength(a).toFixed(2)) + " mm lens";
   return title(a);
 }
 

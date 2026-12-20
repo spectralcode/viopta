@@ -98,7 +98,12 @@ function validSetting(key: string, value: unknown) {
   if (key === "specimen") return keyOf(specimens, value);
   if (key === "labelNm")
     return typeof value === "number" && Object.hasOwn(labels, value);
-  if (key === "chlorophyll" || key === "cream" || key === "laserOff")
+  if (
+    key === "chlorophyll" ||
+    key === "cream" ||
+    key === "laserOff" ||
+    key === "horizontal"
+  )
     return typeof value === "boolean";
   if (key === "scanWidthUm")
     return typeof value === "number" && scanWidths.includes(value);
@@ -151,7 +156,10 @@ function validAssembly(
     if (
       role !== undefined &&
       !pair &&
-      (optic || !keyOf(instruments, role) || role === "Swept source")
+      (optic ||
+        !keyOf(instruments, role) ||
+        role === "Swept source" ||
+        role === "Broadband source")
     )
       return false;
   }

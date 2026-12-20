@@ -1,0 +1,61 @@
+import { Vector3 as V } from "three";
+import { axis } from "./source.ts";
+import type { Assembly } from "./catalog.ts";
+
+export const spectralDefaults = {
+  grooves: 1200,
+  scanDeg: 0,
+  slitUm: 30,
+  pixelUm: 10,
+  scatterDeg: 2,
+};
+export const sensor = { columns: 512, rows: 128 };
+export const prismHalfMm = 18;
+export const spectrometerBend = Math.atan2(2, 1);
+export const scanAngle = (a: Assembly) =>
+  ((a.scanDeg ?? spectralDefaults.scanDeg) * Math.PI) / 180;
+export const gratingAngle = (nm: number, grooves: number) =>
+  spectrometerBend / 2 +
+  Math.acos(
+    Math.min(1, (nm * 1e-6 * grooves) / (2 * Math.sin(spectrometerBend / 2))),
+  );
+
+// Opposite faces of a convex pickoff and a concave roof. The ridge runs along Z.
+export function prismHit(a: Assembly, p: V, d: V) {
+  const front = new V(0, -1, 0).applyAxisAngle(axis, a.rotationRad);
+  const side = axis.clone().cross(front);
+  const ridge = new V(a.xMm, a.yMm, a.heightMm);
+  const roof = a.optic === "Roof";
+  if (!roof) ridge.addScaledVector(front, prismHalfMm / 2);
+  const delta = ridge.sub(p);
+  for (const sign of [-1, 1]) {
+    const normal = front
+      .clone()
+      .addScaledVector(side, roof ? -sign : sign)
+      .normalize();
+    const dot = d.dot(normal);
+    if (dot >= -1e-9) continue;
+    const distance = delta.dot(normal) / dot;
+    if (distance <= 0.001) continue;
+    const x = sign * (d.dot(side) * distance - delta.dot(side));
+    if (
+      x >= -1e-8 &&
+      x <= prismHalfMm &&
+      Math.abs(d.z * distance - delta.z) <= 12.5
+    )
+      return { distance, normal, ridge: Math.abs(x) < 1e-8 };
+  }
+}
+
+// Conserve tangential wavevector plus one reciprocal grating vector.
+export function diffract(d: V, normal: V, nm: number, grooves: number) {
+  const side = axis.clone().cross(normal);
+  const sinIn = d.dot(side);
+  const sinOut = sinIn + nm * 1e-6 * grooves;
+  const cos2 = 1 - sinOut ** 2 - d.z ** 2;
+  if (cos2 <= 0 || d.dot(normal) <= 0) return;
+  const z = d.z;
+  d.copy(normal).multiplyScalar(Math.sqrt(cos2)).addScaledVector(side, sinOut);
+  d.z = z;
+  return { sinIn, sinOut, grooves };
+}

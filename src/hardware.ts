@@ -1,4 +1,10 @@
 import * as T from "three";
+import {
+  prismHalfMm,
+  scanAngle,
+  spectralDefaults,
+  sensor,
+} from "./spectral.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -960,6 +966,7 @@ export function makeAssembly(
   else if (a.role === "Screen") addScreen();
   else if (a.role === "Beam splitter" || a.role === "Recombiner") addSplitter();
   else if (opticType(a.optic) === "Mirror") addMirror();
+  else if (opticType(a.optic) === "Spectral") addSpectral();
   else if (isMicroscopy(a) || opticType(a.optic) === "Filter") addMicroscopy();
   else if (a.optic) addLens();
 
@@ -1582,17 +1589,137 @@ export function makeAssembly(
     }
   }
 
+  function addSpectral() {
+    if (a.optic === "Diffuser" || a.optic === "Window") return addMicroscopy();
+    const glass = new T.MeshPhongMaterial({
+      color: 0x9bd9e8,
+      transparent: true,
+      opacity: 0.46,
+      shininess: 110,
+    });
+    const silver = finish(0xd0e2ee, 0.82, 0.13, real);
+    const block = (
+      parent: T.Group,
+      w: number,
+      d: number,
+      h: number,
+      x: number,
+      y: number,
+      z: number,
+      m: T.Material = black,
+    ) => mesh(parent, new T.BoxGeometry(w, d, h), m, x, y, z);
+    block(mount, 15, 12, 10, 0, 0, -20.4);
+    if (a.optic === "Knife" || a.optic === "Roof") {
+      const roof = a.optic === "Roof",
+        w = prismHalfMm;
+      const y = roof ? -6 : 0;
+      mesh(
+        mount,
+        plate(rounded(-22, y - 15, 44, 30, 2), 5, edge),
+        anodized,
+        0,
+        0,
+        -17.5,
+      );
+      for (const sign of [-1, 1]) {
+        bolt(mount, sign * 19, y + 10, -12.5, 2, 2, steel);
+        block(mount, 2, 9, 5, sign * 19, y - 5, -10);
+      }
+      if (!roof) {
+        const shape = new T.Shape();
+        shape.moveTo(0, -w / 2);
+        shape.lineTo(w, w / 2);
+        shape.lineTo(-w, w / 2);
+        shape.closePath();
+        mesh(optic, plate(shape, 25, 0), glass, 0, 0, -12.5);
+      } else block(mount, 36, 3, 25, 0, 3.7, 0);
+      for (const sign of [-1, 1]) {
+        const angle = ((roof ? -1 : 1) * sign * Math.PI) / 4;
+        const arm = part("face", optic);
+        arm.rotation.z = angle;
+        arm.position.set((sign * w) / 2, roof ? -w / 2 : 0, 0);
+        if (roof) block(arm, w * Math.SQRT2, 2.4, 25, 0, 1.2, 0, glass);
+        block(arm, w * Math.SQRT2, 0.08, 25, 0, -0.04, 0, silver);
+      }
+    } else if (a.optic === "Galvo") {
+      // Vertical shaft, split clamp around the stationary motor, mirror on the rotor.
+      mesh(mount, ring(12, 7, 10), anodized, 0, 0, -23);
+      mesh(mount, ring(7, 0, 16), steel, 0, 0, -24);
+      for (const x of [-3, 3]) block(mount, 5, 7, 9, x, 13, -18);
+      bolt(mount, 3, 13, -13.5, 2, 1.5, steel);
+      mesh(mount, ring(4, 0, 2), brass, 0, 0, -8);
+      mesh(optic, ring(1.6, 0, 3), steel, 0, 0, -6);
+      block(optic, 14, 1.5, 10, 0, 0.75, 0, anodized);
+      block(optic, 14, 0.1, 10, 0, -0.05, 0, silver);
+    } else if (a.optic === "Camera") {
+      block(mount, 30, 26, 4, 0, -8, -16);
+      mesh(
+        optic,
+        plate(rounded(-15, -12, 30, 24, 2), 28, edge),
+        anodized,
+        0,
+        -13,
+        -14,
+      );
+      face(ring(12, 8, 10, true), black, 0, 9, 0);
+      face(ring(8, 0, 1), dark, 0, 0, 0, optic);
+      const pitch = (a.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+      block(
+        optic,
+        sensor.columns * pitch,
+        0.3,
+        sensor.rows * pitch,
+        0,
+        0,
+        0,
+        glass,
+      );
+      for (const x of [-12, 12])
+        for (const z of [-11, 11])
+          face(ring(1.3, 0.7, 1), steel, x, 0, z, optic);
+      if (real) marking(optic, "viopta CMOS", 19, 0, -25.1, 4);
+    } else {
+      const frame = rounded(-17, -17, 34, 34, 2);
+      frame.holes.push(rounded(-11.5, -11.5, 23, 23, 0.6));
+      face(plate(frame, 7, edge), anodized, 0, 3.5, 0);
+      for (const x of [-14, 14])
+        for (const z of [-14, 14]) face(ring(1.6, 0.8, 1), steel, x, -3.5, z);
+      if (a.optic === "Cylinder") {
+        const cross = new T.Shape();
+        cross.moveTo(-2, -12);
+        cross.lineTo(1, -12);
+        cross.quadraticCurveTo(4, 0, 1, 12);
+        cross.lineTo(-2, 12);
+        cross.closePath();
+        const body = mesh(optic, plate(cross, 24, 0, 32), glass);
+        body.geometry.center();
+        body.rotation.set(Math.PI / 2, 0, Math.PI / 2, "ZXY");
+      } else if (a.optic === "Grating") {
+        block(optic, 25, 2, 25, 0, 0, 0, glass);
+        if (real)
+          for (let x = -11; x <= 11; x += 0.7)
+            block(optic, 0.055, 0.06, 23, x, 1, 0, silver);
+      } else {
+        const gap = (a.slitUm ?? spectralDefaults.slitUm) / 1000;
+        for (const sign of [-1, 1])
+          block(optic, 12, 0.8, 24, sign * (6 + gap / 2), 0, 0, steel);
+        mesh(mount, ring(4, 0, 7, true), steel, 0, 0, 17);
+      }
+    }
+  }
   function addMicroscopy() {
     const limits = band(a);
     const glass = new T.MeshPhongMaterial({
       color:
-        a.optic === "ND"
-          ? 0x222533
-          : a.optic === "Dichroic"
-            ? 0xcb78cb
-            : limits
-              ? spectrum((limits[0] + limits[1]) / 2).color
-              : 0x49d5a5,
+        a.optic === "Diffuser"
+          ? 0xeeeeea
+          : a.optic === "ND"
+            ? 0x222533
+            : a.optic === "Dichroic"
+              ? 0xcb78cb
+              : limits
+                ? spectrum((limits[0] + limits[1]) / 2).color
+                : 0x49d5a5,
       transparent: true,
       opacity: a.optic === "Slide" ? 0.3 : 0.65,
       shininess: 100,
@@ -1644,7 +1771,11 @@ export function makeAssembly(
       }
     } else {
       const t =
-        a.optic === "ND" ? ndThicknessMm : a.optic === "Excitation" ? 5 : 3.5;
+        a.optic === "ND" || a.optic === "Window"
+          ? ndThicknessMm
+          : a.optic === "Excitation"
+            ? 5
+            : 3.5;
       face(ring(16, 11.5, 9), black, 0, 4.5, 0);
       face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
       face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
@@ -1836,6 +1967,9 @@ export function makeAssembly(
       if (centeredMirror(data)) group.translateY(mirrorOffsetMm);
     }
     moveSlide?.(data);
+    if (data.optic === "Galvo") optic.rotation.z += scanAngle(data);
+    if (data.optic === "Cylinder")
+      optic.rotation.y = data.horizontal ? Math.PI / 2 : 0;
     if (data.optic === "Pinhole") {
       optic.position.set(0, 0, data.heightMm + (data.verticalUm ?? 0) / 1000);
       optic.translateX((data.offsetUm ?? 0) / 1000);
