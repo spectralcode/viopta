@@ -33,6 +33,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
 | Confocal image | `Confocal image` | Optical section measured through each fluorescence detection path. |
+| Optical tweezers | `tweezers` | Portable kit that focuses a laser to trap particles on a moving sample stage. |
+| Trap camera | `Trap camera` | Live image and particle measurements for the optical tweezers. |
+| Trap stiffness | `stiffness` | Approximate lateral restoring force per unit displacement near focus, in pN/µm. |
 | Layout | `layout` | Positions, orientations and connections of parts on the table. |
 | Table | `table` | Mounting surface. A breadboard is one type of table. |
 | Table size | `table.width`, `table.depth` | Width along X and depth along Y in millimeters, saved with the project. |

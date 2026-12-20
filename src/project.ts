@@ -22,6 +22,7 @@ import {
   type Assembly,
 } from "./catalog.ts";
 import { validBand } from "./channels.ts";
+import { kit } from "./kit.ts";
 import { isKnob, knobs } from "./knobs.ts";
 import {
   examples,
@@ -96,7 +97,8 @@ function validSetting(key: string, value: unknown) {
   if (key === "specimen") return keyOf(specimens, value);
   if (key === "labelNm")
     return typeof value === "number" && Object.hasOwn(labels, value);
-  if (key === "chlorophyll") return typeof value === "boolean";
+  if (key === "chlorophyll" || key === "cream" || key === "laserOff")
+    return typeof value === "boolean";
   if (key === "scanWidthUm")
     return typeof value === "number" && scanWidths.includes(value);
   return key === "bandNm" && validBand(value);
@@ -109,6 +111,7 @@ function validAssembly(
 ): v is Assembly {
   if (!record(v)) return false;
   const {
+    kit: part,
     base,
     post,
     postHolder,
@@ -185,6 +188,18 @@ function validAssembly(
     return false;
   if (!Object.entries(settings).every(([k, value]) => validSetting(k, value)))
     return false;
+  if (part !== undefined)
+    return (
+      keyOf(kit, part) &&
+      !fixed &&
+      !role &&
+      !optic &&
+      base === "direct" &&
+      post === 0 &&
+      postHolder === 0 &&
+      heightMm === kit[part].z &&
+      rotationRad === (v.baseRotationRad ?? 0)
+    );
   if (optic === "Slide")
     return base === "direct" && post === 0 && postHolder === 0;
   if (post === 0) return !optic && !role && postHolder === 0 && heightMm === 10;
@@ -236,6 +251,7 @@ export function parseProject(text: string): Project {
   for (const a of assemblies) {
     if (
       !validAssembly(a, !!stations.length, stations[items.length]) ||
+      (a.kit && items.some((b) => b.kit === a.kit)) ||
       (a.role && instrumentUsed(items, a.role)) ||
       !fitsTable(a, table) ||
       overlaps(a, items) ||

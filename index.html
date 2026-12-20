@@ -61,6 +61,9 @@
       >
         Confocal<span> microscope</span>
       </button>
+      <button id="tweezers" title="Open the EDU-OT3/M optical tweezers example">
+        Optical tweezers
+      </button>
       <button id="examples">Examples</button>
       <div class="segment" id="mode" aria-label="Rendering mode">
         <button id="realistic" data-icon="sun">Realistic</button>
@@ -171,6 +174,61 @@
         <div class="compass" aria-hidden="true">
           <svg viewBox="-45 -45 90 90"></svg>
         </div>
+        <details id="trap" class="float" hidden open>
+          <summary title="Drag to move the measurement. Click to collapse.">
+            Trap camera
+          </summary>
+          <div class="buildStep" hidden></div>
+          <canvas
+            id="beads"
+            width="720"
+            height="540"
+            aria-label="Live bead camera. Drag the sample or click a bead to bring it to the trap."
+          ></canvas>
+          <strong id="capture"></strong>
+          <div
+            id="trapStats"
+            title="D is the diffusion coefficient. Stiffness k and force are illustrative estimates."
+          ></div>
+          <div class="trapButtons">
+            <button id="toggleLaser">Laser</button
+            ><button id="pauseTrap">Pause</button>
+            <button id="zoomTrap">Enlarge</button>
+          </div>
+          <div id="trapStage">
+            <small
+              >Click a bead to center it or drag the sample. Hold Shift for fine
+              movement.</small
+            >
+            <div class="trapButtons">
+              <button data-jog="-1,0" aria-label="Move stage left">←</button>
+              <button data-jog="1,0" aria-label="Move stage right">→</button>
+              <button data-jog="0,1" aria-label="Move stage up">↑</button>
+              <button data-jog="0,-1" aria-label="Move stage down">↓</button>
+              <button data-jog="0,0,-1" aria-label="Lower stage">Z−</button>
+              <button data-jog="0,0,1" aria-label="Raise stage">Z+</button>
+            </div>
+            <output id="trapPosition"></output>
+          </div>
+          <div class="trapButtons">
+            <button data-kit="laser">Laser</button
+            ><button data-kit="stage">XYZ stage</button>
+            <button data-kit="led">LED</button
+            ><button data-kit="camera">Camera</button>
+          </div>
+          <div class="trapButtons">
+            <button
+              id="runStage"
+              title="Move X at the selected speed to test escape"
+            >
+              Run 50 µm
+            </button>
+            <button id="newBeads">New beads</button
+            ><button id="trapCSV" title="Download tracked bead positions">
+              CSV</button
+            ><button id="resetTrap">Reset demo</button>
+          </div>
+        </details>
         <details id="detector" class="float" hidden open>
           <summary
             id="readout"
@@ -413,6 +471,14 @@
         A-scan shows optical depth in air relative to equal paths. Beam geometry
         and spatial overlap use the center wavelength. Beam path brightens weak
         OCT returns for visibility without changing the detector readings.
+      </p>
+      <p>
+        Optical tweezers use a fixed 658 nm trap. Click a bead to move it to the
+        focus. Turn the laser off to observe diffusion or raise the XY speed and
+        run the stage to test escape. CSV exports the blue-ringed particle and
+        stage positions. The synthetic camera uses a 130 × 98 µm field. Stokes
+        drag and a finite spring approximate trapping in the kit. Force and
+        stiffness are illustrative and uncalibrated.
       </p>
       <p>
         The confocal microscope simulates an Arabidopsis root, fluorescent beads

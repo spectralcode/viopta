@@ -22,6 +22,7 @@ import {
 } from "./catalog.ts";
 import { description } from "./channels.ts";
 import { lightFor } from "./source.ts";
+import { kit } from "./kit.ts";
 
 export const baseList = Object.keys(bases) as Base[];
 export const opticList = Object.keys(optics) as Optic[];
@@ -34,6 +35,10 @@ type Part = {
   focus?: string;
 };
 export function partList(a: Assembly) {
+  if (a.kit) {
+    const { name, model } = kit[a.kit];
+    return [{ key: "", name, id: model, details: "EDU-OT3/M · " + model }];
+  }
   const parts: Part[] = [];
   const onStage = a.stageMm !== undefined;
   const slide = a.optic === "Slide";

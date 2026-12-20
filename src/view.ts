@@ -47,6 +47,8 @@ import {
   formatSignal,
 } from "./detector";
 import { balanced, diodePower, receiverChannels, scan } from "./oct";
+import { trapOptics } from "./trap";
+import { showTrap } from "./trap-camera";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
@@ -80,7 +82,7 @@ let activeScreen = 0;
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
 function showPath(
-  beam: Beam | ReturnType<typeof trace>["a"],
+  beam: Pick<Beam, "path" | "radii" | "spots" | "sections">,
   light: Light,
   skip = 0,
 ) {
@@ -256,7 +258,8 @@ paths.onclick = () => {
 };
 const meterList = byId("meterList");
 const plot = createPlot(byId("livePlot"), meterList);
-for (const id of ["detector", "microscope"]) draggable(byId(id));
+const panels = ["detector", "microscope", "trap"].map(details);
+for (const panel of panels) draggable(panel);
 function buildMeters(previous: Assembly[]) {
   let number = 0;
   const screens = items.filter((a) => a.role === "Screen");
@@ -306,7 +309,14 @@ function simulate() {
   dispose(beams);
   beams.clear();
   const sources = items.filter((a) => a.optic === "Source");
-  paths.hidden = !sources.length;
+  const trap = !byId("trap").hidden;
+  const kitLaser = items.some((a) => a.kit === "laser");
+  paths.hidden = !sources.length && !kitLaser;
+  if (trap || kitLaser) {
+    const t = trapOptics(items);
+    if (t.beam) showPath(t.beam, t.light);
+    if (trap) showTrap(t);
+  }
   detector.show(undefined);
   const stageMm = items.find((a) => a.stageMm !== undefined)?.stageMm;
   if (stageMm !== undefined)
@@ -1029,7 +1039,7 @@ export function setMode(realistic: boolean) {
   sync(items, selected, true);
 }
 
-function buildTable() {
+function buildTable(portable = items.some((a) => a.kit === "handles")) {
   const { width, depth } = table;
   const scale = Math.max(
     1,
@@ -1060,7 +1070,7 @@ function buildTable() {
     scene.remove(surface.root);
     dispose(surface.root);
   }
-  surface = makeTable(real);
+  surface = makeTable(real, portable);
   if (real) shadeTable(surface.root, light);
   surface.screw.visible = lost;
   scene.add(surface.root);
@@ -1087,15 +1097,16 @@ function resize() {
   orthographic.bottom = -100;
   orthographic.updateProjectionMatrix();
   if (changed && overview) {
-    if (width < 640)
-      for (const id of ["detector", "microscope"]) details(id).open = false;
+    if (width < 640) for (const panel of panels) panel.open = false;
     frame(overview, true);
   } else draw();
 }
 new ResizeObserver(resize).observe(canvas);
 
 export function sync(list: Assembly[], index: number, rebuild = false) {
-  if (surface.table !== table) buildTable();
+  const portable = list.some((a) => a.kit === "handles");
+  if (surface.table !== table || surface.portable !== portable)
+    buildTable(portable);
   dirty = true;
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
@@ -1213,10 +1224,8 @@ function project(p: T.Vector3) {
   return { x: ((1 + q.x) * width) / 2, y: ((1 - q.y) * height) / 2 };
 }
 function detectorInset() {
-  const panel = byId(
-    byId("microscope").hidden ? "detector" : "microscope",
-  ) as HTMLDetailsElement;
-  return panel.open && !panel.hidden && panel.offsetLeft < width / 4
+  const panel = panels.find((p) => !p.hidden);
+  return panel?.open && panel.offsetLeft < width / 4
     ? panel.offsetLeft + panel.offsetWidth
     : 0;
 }
@@ -1481,11 +1490,8 @@ function tableDistance(direction: T.Vector3, aspect: number) {
 export function frame(mode = "3D", all = false) {
   const a = items[selected];
   const full = all || !a;
-  const z = full ? 0 : (a.heightMm + offset(a)) / 2;
-  const demo =
-    full &&
-    (!byId("detector").hidden || !byId("microscope").hidden) &&
-    mode === "3D";
+  const z = full ? 0 : a.kit ? a.heightMm : (a.heightMm + offset(a)) / 2;
+  const demo = full && panels.some((p) => !p.hidden) && mode === "3D";
   overview = full ? mode : "";
   const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");
   const inset =
@@ -1498,7 +1504,7 @@ export function frame(mode = "3D", all = false) {
     controls.target.set(
       table.width / 2,
       table.depth / 2,
-      items.length && mode !== "Top" ? 55 : 0,
+      items.length && mode !== "Top" ? (surface.portable ? 140 : 55) : 0,
     );
   else {
     const shift = footprintOffset(a);
@@ -1512,7 +1518,7 @@ export function frame(mode = "3D", all = false) {
   const direction = new T.Vector3();
   if (mode === "Top") direction.set(0, -0.00001, 1);
   else if (mode === "Side") direction.set(0, -1, 0.00001);
-  else if (demo) direction.set(0.52, -1, 0.98);
+  else if (demo) direction.set(0.52, -1, surface.portable ? 0.54 : 0.98);
   else direction.set(0.5, -1, 0.47);
   direction.normalize();
   const dist = !full

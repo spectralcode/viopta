@@ -109,6 +109,17 @@ import {
 } from "./source";
 import * as view from "./view";
 import {
+  kitIds,
+  kitDefaults,
+  controlledPart,
+  kit,
+  kitTable,
+  kitPart,
+  turningMirror,
+  type KitPart,
+} from "./kit";
+import { resetTrap, trapControls } from "./trap-camera";
+import {
   bindRange,
   bindSelect,
   byId,
@@ -198,7 +209,7 @@ function refresh(moved?: Assembly) {
   const active = measurement();
   const swept = active === "OCT signal";
   const demo = isDemo();
-  for (const id of ["examples", "confocal", "oct", "leafOct"])
+  for (const id of ["examples", "confocal", "oct", "leafOct", "tweezers"])
     button(id).hidden = demo;
   button("demo").title = demo
     ? "Return to your table"
@@ -212,6 +223,11 @@ function refresh(moved?: Assembly) {
   byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
   const lenses = items.filter((a) => isObjective(a.optic));
   byId("microscope").hidden = active !== "Confocal image";
+  byId("trap").hidden = active !== "Trap camera";
+  byId("resetTrap").hidden = project.example !== "Optical tweezers";
+  byId("toggleLaser").hidden =
+    !items.some((a) => a.kit === "laser") ||
+    !items.some((a) => a.kit === "driver");
   showStep();
   objectiveSelect.parentElement!.hidden = lenses.length !== 1;
   if (lenses.length === 1) {
@@ -243,6 +259,11 @@ function refresh(moved?: Assembly) {
       items.find((a) => a.optic === b.dataset.optic),
     );
   openPart(button("editSource"), source);
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-kit]"))
+    openPart(
+      b,
+      items.find((a) => a.kit === b.dataset.kit),
+    );
   openPart(button("editStage"), stage);
   openPart(button("editSample"), swept ? sample : undefined);
   openPart(
@@ -377,13 +398,15 @@ const heading = (label: string, back = false) =>
 const preview = (url: string) => `<img class="thumb" src="${url}" alt="">`;
 const thumbnail = (a: Assembly, part = "") =>
   preview(
-    part === "optic" &&
-      a.optic &&
-      (a.optic === "Photodiode" ||
-        isObjective(a.optic) ||
-        opticType(a.optic) === "Mirror")
-      ? thumbnails[a.optic]
-      : view.thumbnailUrl(a, part),
+    a.kit
+      ? thumbnails[a.kit]
+      : part === "optic" &&
+          a.optic &&
+          (a.optic === "Photodiode" ||
+            isObjective(a.optic) ||
+            opticType(a.optic) === "Mirror")
+        ? thumbnails[a.optic]
+        : view.thumbnailUrl(a, part),
   );
 type Row = {
   name: string;
@@ -400,6 +423,7 @@ function addRow({ name, detail, image = "", action, note, active }: Row) {
   b.innerHTML = `${image}<span>${name}<small>${detail}</small>${note ? `<small class="note">${note}</small>` : ""}</span>${active ? icon("check") : action ? icon("next") : ""}`;
   if (action) b.onclick = action;
   popup.append(b);
+  return b;
 }
 function addMenu(html: string) {
   popup.insertAdjacentHTML("beforeend", html);
@@ -413,7 +437,13 @@ function menu(label: string, back?: () => void) {
 }
 let suggestions = true;
 function measurementPanel(active: Measurement) {
-  return details(active === "Confocal image" ? "microscope" : "detector");
+  return details(
+    active === "Trap camera"
+      ? "trap"
+      : active === "Confocal image"
+        ? "microscope"
+        : "detector",
+  );
 }
 function unlock(active: Measurement) {
   showProject({
@@ -428,7 +458,9 @@ function chooseMeasurement(active: Measurement) {
   suggestions = true;
   if (isDemo() && active !== "Off" && active !== defaultMeasurement()) {
     unlock(active);
-  } else if (active !== project.measurement)
+  } else if (active === "Trap camera" && startKit())
+    commit({ ...project, measurement: active, table: kitTable });
+  else if (active !== project.measurement)
     commit({ ...project, measurement: active });
   else {
     close();
@@ -501,7 +533,10 @@ function showStep() {
   step.hidden = false;
   const { fits, min, max } = travel(next);
   const blocked = placementProblem(next, project.assemblies);
-  step.innerHTML = `<button class="dismiss" aria-label="Hide suggestions" title="Hide suggestions">${icon("close")}</button><small>Suggested next part</small><button class="placeStep">+ ${stepName(next)}</button><small>${!fits ? "Needs " + min + "–" + max + " mm beam height" : blocked ? "Choose an open position" : coordinates(next)}</small>`;
+  const prompt = next.kit
+    ? `EDU-OT3/M · Step ${kitIds.indexOf(next.kit) + 1} of ${kitIds.length}`
+    : "Suggested next part";
+  step.innerHTML = `<button class="dismiss" aria-label="Hide suggestions" title="Hide suggestions">${icon("close")}</button><small>${prompt}</small><button class="placeStep">+ ${stepName(next)}</button><small>${!fits ? "Needs " + min + "–" + max + " mm beam height" : blocked ? "Choose an open position" : coordinates(next)}</small>`;
   step.querySelector<HTMLButtonElement>(".dismiss")!.onclick = () => {
     suggestions = false;
     refresh();
@@ -540,7 +575,9 @@ function catalog(attach = false) {
   search.oninput = () => {
     const query = search.value.trim().toLowerCase();
     popup.querySelectorAll<HTMLButtonElement>(".row").forEach((row) => {
-      row.hidden = !row.textContent!.toLowerCase().includes(query);
+      row.hidden =
+        !row.textContent!.toLowerCase().includes(query) &&
+        !row.dataset.group?.includes(query);
     });
     byId("noMatch").hidden = !!popup.querySelector(".row:not([hidden])");
     popup.querySelectorAll<HTMLElement>("h3").forEach((h) => {
@@ -601,6 +638,28 @@ function catalog(attach = false) {
     }
   }
   if (attach) return;
+  if (!fixed) {
+    addMenu("<h3>Optical tweezers · EDU-OT3/M</h3>");
+    for (const id of kitIds) {
+      const { name, model } = kit[id];
+      const used = project.assemblies.some((a) => a.kit === id);
+      const row = addRow({
+        name,
+        detail: model,
+        image: preview(thumbnails[id]),
+        note: used ? "Already on table" : undefined,
+        action: used
+          ? undefined
+          : () => {
+              const next = kitPart(id);
+              if (!startKit() && placementProblem(next, project.assemblies))
+                place(next);
+              else addPlacement(next);
+            },
+      });
+      row.dataset.group = "optical tweezers edu-ot3/m";
+    }
+  }
   addMenu("<h3>Standard assemblies</h3>");
   for (const [id, a] of starters)
     addRow({
@@ -795,6 +854,7 @@ function place(a: Assembly) {
   placing = alignLens?.(a) ?? a;
   byId("detector").hidden = true;
   byId("microscope").hidden = true;
+  byId("trap").hidden = true;
   view.sync(
     [...project.assemblies, ...placement(placing)],
     project.assemblies.length,
@@ -834,10 +894,20 @@ function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
   canvas.style.cursor = "";
   addPlacement(next);
 }
+function startKit() {
+  return (
+    !project.assemblies.length &&
+    (table === defaultTable ||
+      table.width < kitTable.width ||
+      table.depth < kitTable.depth)
+  );
+}
 function addPlacement(next: Assembly) {
   selected = project.assemblies.length;
   commit({
     ...project,
+    ...(next.kit &&
+      startKit() && { table: kitTable, measurement: "Trap camera" }),
     assemblies: [...project.assemblies, ...placement(next)],
   });
   view.frame(
@@ -1196,10 +1266,19 @@ function stageControls(a: Assembly) {
   });
   button("centerStage").onclick = () => edit(setStage(a, 0));
 }
-function knobSliders(a: Assembly, keys: readonly Knob[], spanUm?: number) {
+type Axis = Knob | "trapXUm" | "trapYUm";
+function axisInfo(key: Axis) {
+  return key === "trapXUm" || key === "trapYUm"
+    ? {
+        label: key === "trapXUm" ? "X · Motor" : "Y · Motor",
+        limit: settingLimits[key][1],
+      }
+    : knobs[key];
+}
+function knobSliders(a: Assembly, keys: readonly Axis[], spanUm?: number) {
   return keys
     .map((key) => {
-      const { label, limit } = knobs[key];
+      const { label, limit } = axisInfo(key);
       const value = a[key] ?? 0;
       const span = spanUm ?? limit;
       const center = clamp(value, -limit + span, limit - span);
@@ -1292,6 +1371,72 @@ function screenControls(a: Assembly) {
       analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
     });
 }
+function kitControls(a: Assembly, id: KitPart) {
+  const home = kitPart(id);
+  if (a.xMm !== home.xMm || a.yMm !== home.yMm || a.rotationRad) {
+    addControls(
+      '<button class="link" id="reseat">Restore kit placement</button>',
+    );
+    button("reseat").onclick = () =>
+      edit({ ...a, ...home, baseRotationRad: 0 });
+  }
+  function setting(
+    key: keyof typeof kitDefaults,
+    label: string,
+    unit: string,
+    step = "1",
+  ) {
+    const [min, max] = settingLimits[key];
+    addControls(slider(key, label, a[key] ?? kitDefaults[key], min, max, unit));
+    bindSlider(key, (v) => ({ ...a, [key]: v }), step);
+  }
+  if (id === "stage") {
+    const axes = ["trapXUm", "trapYUm", "trapZUm"] as const;
+    setting("viscosityMpaS", "Viscosity", "mPa·s", "0.01");
+    setting("beadUm", "Particle Ø", "µm", "0.01");
+    addControls(
+      `<h3>Sample in liquid</h3><select id="suspension" aria-label="Sample in liquid"><option>Silica beads</option><option ${a.cream ? "selected" : ""}>Cream droplets</option></select><div class="trapButtons">${[1, 2.06, 3].map((d) => `<button data-size="${d}">${d} µm</button>`).join("")}</div>`,
+    );
+    select("suspension").onchange = () =>
+      edit({ ...a, cream: select("suspension").selectedIndex === 1 });
+    for (const b of panel.querySelectorAll<HTMLButtonElement>("[data-size]"))
+      b.onclick = () => edit({ ...a, beadUm: Number(b.dataset.size) });
+    setting("speedUmPerS", "XY speed", "µm/s");
+    addControls(
+      `<h3>Stage target</h3>${knobSliders(a, axes, 10)}<button id="centerStage" class="link">Zero XYZ</button><small>Type up to ±6 mm in X and Y or ±6.5 mm in Z. Use the sliders for fine movement.</small>`,
+    );
+    for (const key of axes) {
+      bindSlider(key, (v) => ({ ...a, [key]: v }), "0.01", axisInfo(key).limit);
+      const motor =
+        key === "trapXUm" ? "motorX" : key === "trapYUm" ? "motorY" : undefined;
+      if (motor && !project.assemblies.some((b) => b.kit === motor)) {
+        input(key).disabled = rangeFor(key).disabled = true;
+        input(key).title = "Add the " + kit[motor].name;
+      }
+    }
+    button("centerStage").onclick = () =>
+      edit({ ...a, trapXUm: 0, trapYUm: 0, trapZUm: 0 });
+  } else if (id === "laser") setting("trapMw", "658 nm laser", "mW", "0.1");
+  else if (id === "led") setting("illuminationPercent", "White LED", "%");
+  else if (id === "camera") {
+    setting("exposurePercent", "Exposure", "%");
+    setting("sensorYMm", "Sensor Y", "mm", "0.01");
+    setting("sensorXMm", "Sensor X", "mm", "0.01");
+    setting("cameraShiftMm", "Camera focus", "mm", "0.01");
+  } else if (id === "short")
+    setting("lensShiftMm", "Lens position", "mm", "0.01");
+  else {
+    const target = controlledPart[id];
+    if (!target) return;
+    const i = project.assemblies.findIndex((b) => b.kit === target);
+    if (i < 0)
+      return addControls(`<p>Add the ${kit[target].name.toLowerCase()}.</p>`);
+    addControls(
+      `<button id="device" class="link">${kit[target].name} controls</button>`,
+    );
+    button("device").onclick = () => inspectPart(i);
+  }
+}
 function mirrorControls(a: Assembly) {
   for (const key of ["pitchRad", "yawRad"] as const) {
     const { label, limit } = knobs[key];
@@ -1362,7 +1507,8 @@ function inspect() {
   }
   const parts = partList(a),
     range = travel(a);
-  const mirror = opticType(a.optic) === "Mirror";
+  const mirror =
+    opticType(a.optic) === "Mirror" || turningMirror(a) || a.kit === "laser";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
   const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
   const offGrid =
@@ -1373,7 +1519,7 @@ function inspect() {
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${(a.role && interferometer()) || uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}" ${a.role && interferometer() ? "hidden" : ""}>${icon("bin")}</button>
  </div>
- ${mirror ? `<details class="tilt" ${a.role || a.centered ? "open" : ""}><summary>Mirror alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
+ ${mirror ? `<details class="tilt" ${a.role || a.centered || a.kit ? "open" : ""}><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${numberField("x", "X", a.xMm)}${numberField("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
@@ -1419,7 +1565,8 @@ function inspect() {
   };
   button("copy").onclick = () => place(a);
   button("delete").onclick = remove;
-  if (!a.optic && !a.role) {
+  if (a.kit) kitControls(a, a.kit);
+  else if (!a.optic && !a.role) {
     addControls(
       '<button id="attach" class="link">+ Add optic to this assembly</button>',
     );
@@ -1932,7 +2079,7 @@ function example(name?: Example) {
   showProject(
     name
       ? {
-          table: defaultTable,
+          table: name === "Optical tweezers" ? kitTable : defaultTable,
           beamHeightMm: defaultHeightMm,
           assemblies: exampleLayout(name),
           example: name,
@@ -1945,14 +2092,17 @@ function showProject(next: Project) {
   cancelPlacement();
   suggestions = true;
   const name = next.example;
+  resetTrap();
   if (name === "Confocal microscope") select("scanGain").value = "1";
   view.detector.reset();
   selected = next.assemblies.findIndex((a) =>
-    name && examples[name] === "OCT signal"
-      ? foldMirror(a)
-      : name === "Confocal microscope"
-        ? a.optic === "Slide"
-        : true,
+    name === "Optical tweezers"
+      ? a.kit === "stage"
+      : name && examples[name] === "OCT signal"
+        ? foldMirror(a)
+        : name === "Confocal microscope"
+          ? a.optic === "Slide"
+          : true,
   );
   if (selected < 0 && next.assemblies.length) selected = 0;
   commit(name ? { ...next, workspace: project.workspace ?? project } : next);
@@ -1967,6 +2117,22 @@ function showProject(next: Project) {
 button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
 button("leafOct").onclick = () => example("Leaf OCT");
+button("tweezers").onclick = button("resetTrap").onclick = () =>
+  example("Optical tweezers");
+button("toggleLaser").onclick = () => {
+  const a = project.assemblies.find((a) => a.kit === "laser");
+  if (!a) return;
+  const power = a.trapMw ?? kitDefaults.trapMw;
+  updatePart(a, {
+    ...a,
+    trapMw: power || kitDefaults.trapMw,
+    laserOff: !!power && !a.laserOff,
+  });
+};
+trapControls((next) => {
+  const stage = project.assemblies.find((a) => a.kit === "stage");
+  if (stage) updatePart(stage, next);
+});
 button("confocal").onclick = () => example("Confocal microscope");
 const enlarge = button("enlargeScan");
 enlarge.onclick = () =>

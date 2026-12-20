@@ -21,8 +21,13 @@ import {
   type Optic,
 } from "./catalog.ts";
 import { defaults, glassIndex, sweptSource } from "./source.ts";
+import { tweezers } from "./kit.ts";
 
 export const measurements = {
+  "Trap camera": {
+    detail: "Optical tweezers · Trap and move microbeads",
+    build: tweezers,
+  },
   Interferogram: {
     detail: "Screen intensity and interference fringes",
     build: michelson,
@@ -38,6 +43,7 @@ export const measurements = {
 };
 export type Measurement = keyof typeof measurements | "Off";
 export const examples = {
+  "Optical tweezers": "Trap camera",
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
   "Leaf OCT": "OCT signal",
@@ -47,6 +53,7 @@ export type Example = keyof typeof examples;
 export const exampleLayout = (name: Example) =>
   name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
+  if (items.some((a) => a.kit)) return "Trap camera";
   if (items.some((a) => a.role === "Screen")) return "Interferogram";
   if (items.some(isDetector)) return "OCT signal";
   if (
@@ -75,7 +82,8 @@ export const instrumentName = (id: Instrument) =>
     : id === "Sample"
       ? "OCT sample"
       : id;
-export const uniquePart = (a: Assembly) => foldMirror(a) || isDetector(a);
+export const uniquePart = (a: Assembly) =>
+  !!a.kit || foldMirror(a) || isDetector(a);
 export function instrumentUsed(
   items: Assembly[],
   role: Assembly["role"] | "Swept source",
@@ -305,6 +313,7 @@ export function freeLayout(items: Assembly[]) {
 }
 
 function kind(a: Assembly) {
+  if (a.kit) return a.kit;
   if (a.role) return a.role;
   if (isObjective(a.optic)) return "Objective";
   if (a.optic === "Source") return title(a);

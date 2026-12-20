@@ -1,10 +1,23 @@
 import type { Light } from "./source.ts";
+import { kit, kitDefaults, type KitPart } from "./kit.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
 export const defaultHeightMm = 105;
 export const beamHeightLimits = [1, 300] as const;
 export const maxDepthMm = 2;
 export const settingLimits = {
+  trapMw: [0, 40],
+  illuminationPercent: [0, 100],
+  exposurePercent: [1, 300],
+  beadUm: [1, 10],
+  viscosityMpaS: [0.5, 10],
+  speedUmPerS: [1, 500],
+  lensShiftMm: [-5, 5],
+  cameraShiftMm: [-10, 10],
+  sensorXMm: [-2, 2],
+  sensorYMm: [-2, 2],
+  trapXUm: [-6000, 6000],
+  trapYUm: [-6000, 6000],
   opticalDensity: [0, 4],
   pinholeUm: [1, 100],
   axialUm: [-1000, 1000],
@@ -257,7 +270,13 @@ export const micrometer = {
   driveHeightMm: 9.7,
   holePitchMm: 12.7,
 };
-export type Assembly = {
+export type Assembly = Partial<typeof kitDefaults> & {
+  kit?: KitPart;
+  cream?: boolean;
+  laserOff?: boolean;
+  trapXUm?: number;
+  trapYUm?: number;
+  trapZUm?: number;
   xMm: number;
   yMm: number;
   heightMm: number;
@@ -363,6 +382,7 @@ export const receiverFor = (a: Assembly) =>
   a.role === "Balanced detector" ? balancedReceiver : detectorHead;
 export const screenWidthMm = 25.4;
 export function title(a: Assembly) {
+  if (a.kit) return kit[a.kit].name;
   if (a.optic === "Source")
     return a.light?.sweepNm ? "Swept source" : "Light source";
   if (foldMirror(a)) return "Reference mirror " + a.role!.slice(-1);
@@ -422,6 +442,10 @@ export const clamp = (n: number, min: number, max: number) =>
 
 // Planning allowance: at least 15 mm engaged, 10 mm reserved at the bore floor.
 export function travel(a: Assembly) {
+  if (a.kit) {
+    const height = kit[a.kit].z;
+    return { min: height, max: height, height, fits: a.heightMm === height };
+  }
   const top = baseHeight(a) + a.postHolder + offset(a);
   const slide = a.optic === "Slide";
   const min = slide ? 85 : round(top + Math.max(2, a.post - a.postHolder + 10));
@@ -485,7 +509,10 @@ export function turnAssembly(a: Assembly, steps: number) {
   return rotate(a, (steps * Math.PI) / 2);
 }
 const directMount = (a: Assembly) =>
-  a.base === "direct" && a.stageMm === undefined && a.optic !== "Slide";
+  a.base === "direct" &&
+  a.stageMm === undefined &&
+  a.optic !== "Slide" &&
+  !a.kit;
 export function gridCorrection(a: Assembly) {
   if (directMount(a)) return 0;
   const angle = a.baseRotationRad ?? 0;
@@ -508,14 +535,16 @@ export function rotate(a: Assembly, deltaRad: number, postOnly = false) {
 }
 export function footprint(a: Assembly, axesRad = 0) {
   if (directMount(a)) return { width: 25, depth: 25 };
-  const width =
-    a.optic === "Slide"
+  const width = a.kit
+    ? kit[a.kit].width
+    : a.optic === "Slide"
       ? xyzStage.driveMm + 30
       : a.stageMm !== undefined
         ? micrometer.totalMm + 2 * micrometer.limitMm
         : 75;
-  const depth =
-    a.optic === "Slide"
+  const depth = a.kit
+    ? kit[a.kit].depth
+    : a.optic === "Slide"
       ? xyzStage.driveMm + xyzStage.clampMm
       : foldMirror(a)
         ? adapter.depth
@@ -554,15 +583,18 @@ export function snap(
 ) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
-  const pitch = mode === "fine" ? fineStepMm : table.pitch;
+  const pitch = mode === "fine" ? fineStepMm : size.pitch;
+  // Cage optics register to their supports, which can be between holes.
+  const mount = a.kit && kit[a.kit];
   function axis(
     n: number,
     length: number,
     size: number,
     offset: number,
     start: number,
+    reference = pitch / 2,
   ) {
-    const origin = mode === "step" ? start : mode === "grid" ? pitch / 2 : 0;
+    const origin = mode === "step" ? start : mode === "grid" ? reference : 0;
     const step = clamp(
       Math.round((n - origin) / pitch),
       Math.ceil((size / 2 - offset - origin) / pitch - 1e-8),
@@ -572,8 +604,8 @@ export function snap(
   }
   return {
     ...a,
-    xMm: axis(xMm, size.width, width, shift.x, a.xMm),
-    yMm: axis(yMm, size.depth, depth, shift.y, a.yMm),
+    xMm: axis(xMm, size.width, width, shift.x, a.xMm, mount?.x),
+    yMm: axis(yMm, size.depth, depth, shift.y, a.yMm, mount?.y),
   };
 }
 
@@ -646,6 +678,12 @@ export function translation(a: Assembly, start: { x: number; y: number }) {
 export function overlaps(a: Assembly, others: Assembly[]) {
   const shift = footprintOffset(a);
   return others.some((b) => {
+    if (a.kit === "handles" || b.kit === "handles") return false;
+    if (a.kit && b.kit) {
+      const u = kit[a.kit],
+        v = kit[b.kit];
+      if (u.bottom >= v.top || v.bottom >= u.top) return false;
+    }
     if (foldMirror(a) && foldMirror(b) && a.role !== b.role) return false;
     const other = footprintOffset(b);
     const x = a.xMm + shift.x - b.xMm - other.x;

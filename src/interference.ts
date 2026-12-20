@@ -136,7 +136,7 @@ function mirrorPlane(a: Assembly) {
 }
 
 type Medium = "air" | "glass" | "objective";
-function beamPath(start: V, source: Assembly) {
+export function beamPath(start: V, source: Assembly) {
   const light = lightFor(source);
   const transverse = spatialField(light.gaussian);
   const { right, up } = launch(source);
@@ -420,7 +420,7 @@ function detectorHit(
 }
 
 // Find the nearest additional optic or obstruction on a flight to the next plane.
-function nearest(
+export function nearest(
   p: V,
   d: V,
   max: number,
@@ -439,7 +439,7 @@ function nearest(
     normal = axis;
   }
   for (const a of items) {
-    if (a === skip) continue;
+    if (a === skip || a.kit) continue;
     const u =
       ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,

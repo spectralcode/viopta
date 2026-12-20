@@ -1,6 +1,6 @@
 # viota — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts or a confocal fluorescence microscope. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, two swept-source OCT layouts, a confocal fluorescence microscope or optical tweezers. Open `dist/viota.html` after building for a standalone version that runs locally with WebGL 2.
 
 ## Try it
 
@@ -46,6 +46,7 @@ Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 m
 | **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add the LB1471 before the cube and use unequal arm lengths. |
 | **OCT signal** | Use two 50/50 cubes, a swept source, a sample and the PT1 reference pair. Choose **Detector +** and **Detector −** for separate heads or steer both outputs onto one **Balanced detector**. |
 | **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, objective and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
+| **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
 
 **Add → Silver mirror** and **Gold mirror** include a PT1 mounting option. The same cube splits or recombines beams. Rotate it 90° to switch the reflected direction. When placing a mirror or detector on a beam, viota turns its face toward the incoming light. Press **R** to override automatic alignment.
@@ -73,6 +74,17 @@ The horizontal axis shows elapsed time while you work. A steady beam gives a fla
 - A photodetector measures optical power through its 4 mm front aperture. The bar shows the fraction of source power collected. Try increasing **Beam diameter** to 6 mm or shifting the detector across the beam. Independent sources add in power. Swept sources use the center wavelength.
 - A confocal channel shows relative fluorescence at the center of the scan. **Display gain** only changes the image. When a direct beam hits the same sensor, the sidebar shows its optical power and the scan panel keeps the fluorescence reading separate.
 - The Michelson screen estimates power across the full screen, independent of zoom. The OCT heads show separate powers at the sweep center. The balanced display plots their difference over the sweep.
+
+## Optical tweezers
+
+Open **Optical tweezers** or build it with **File → New project → Measure → Trap camera**. The [Thorlabs EDU-OT3/M](https://www.thorlabs.com/de/portable-optical-tweezers-educational-kit) layout uses a 600 × 300 mm breadboard. A 20 mm and a 100 mm lens expand the 658 nm beam fivefold. Two turning mirrors and a dichroic route it down the 63×, NA 0.8 objective. A white LED illuminates the slide from below. The camera looks through the rejection filter and a 100 mm tube lens.
+
+- **Move the sample.** The laser stays fixed. Drag the camera image or click a particle to bring it to the focus. The blue ring marks the tracked particle. The arrows move XY by 5 µm and Z by 1 µm. Hold **Shift** for one-tenth steps. The inspector shows the target and the camera shows the current position.
+- **Test capture.** Start with 3 µm silica beads and 40 mW. Choose **Run 50 µm** at 20 µm/s, then try 300 µm/s. Raise viscosity or lower laser power and repeat. **New beads** starts a fresh sample with one particle at the center.
+- **Observe diffusion.** Switch the laser off and compare 1 µm and 3 µm beads. **CSV** saves up to 3,600 simulated samples of the tracked particle, stage and laser power. Picking a particle or changing the sample starts a new trace. Project files keep the settings. Reopening starts a new particle simulation.
+- **Adjust focus.** Select **Cream droplets** and release a droplet to see it rise out of focus. Adjust the Z micrometer or the camera focus. Use **Enlarge** to inspect the image. Select the laser or a turning mirror to adjust pitch and yaw. A displaced part offers **Restore kit placement**.
+
+The model follows the kit’s cage path through its actual assembly positions. It uses paraxial lenses, a synthetic 130 × 98 µm field, Brownian motion, Stokes drag and a finite spring near focus. Force, stiffness, brightness and escape speed are illustrative estimates. Mechanical envelopes and mount locations are approximate. One kit fits per project. The simulation omits wiring, separate fasteners, wall corrections, particle collisions and high-NA electromagnetic fields.
 
 ## Confocal fluorescence microscope
 

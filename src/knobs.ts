@@ -26,6 +26,7 @@ const axis = {
 };
 const pinhole = { ...axis, limit: 30, perTurn: 50, fineTurn: fineScale };
 export const knobs = {
+  trapZUm: { ...axis, limit: 6500, perTurn: 150, label: "Z · Focus" },
   pitchRad: { ...mirror, label: "Pitch" },
   yawRad: { ...mirror, label: "Yaw" },
   stageMm: {

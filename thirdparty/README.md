@@ -28,6 +28,11 @@ The refractive index at each source wavelength is calculated from the Sellmeier 
 - [BelMetric M6 ISO 7089 flat washer drawing](https://belmetric.com/content/A-PDF_Drawings/WFHV-ISO7089-6-SS.pdf) supplies the nominal washer dimensions. The generic M6 × 20 mm screws are a planning choice.
 - The [Thorlabs PT1 drawing, 2824-E0W, revision K](https://media.thorlabs.com/globalassets/items/p/pt/pt1/pt1/2824-e0w.pdf) gives the nominal envelope, hole pattern and 25.4 mm travel. The [150-811ST micrometer specifications](https://www.thorlabs.com/catalogpages/obsolete/2016/150-801ST.PDF#page=1) give 0.025 in per turn and 0.001 in per division. viota treats the illustrated length as mid-travel. The rails, fasteners, scale and transverse BA1/M mounting arrangement are approximate.
 
+## Optical tweezers references
+
+- The [Thorlabs EDU-OT3/M product page](https://www.thorlabs.com/de/portable-optical-tweezers-educational-kit) supplies the component list, optical layout, stage specifications and experiment descriptions. The model uses the MCWHL7 listed in the parts table. Hardware, textures, previews and the particle image are original viota drawings and calculations. The project includes no vendor CAD, photos, manuals, drivers or firmware.
+- The [EDU-OT3 user guide, revision C, pp. 71–72](https://studylib.net/doc/28388104/user-guide-edu-ot3-portable-optical-tweezers-thorlabs) describes camera scale. The simulation uses a 100 mm tube lens with an objective rated at 63× for 165 mm. The [Leiden optical tweezers manual](https://home.physics.leidenuniv.nl/~eliel/Optical%20Tweezers%20Manual.pdf#page=6) covers drag and escape. Coupling efficiency, spring strength, capture radius and droplet buoyancy are illustrative choices in viota.
+
 ## Leaf OCT references
 
 - The [Thorlabs PDB210A/M catalog](https://www.thorlabs.com/catalogpages/V21/1584.pdf) supplies the detector spacing, disk diameter, case width, silicon wavelength range, 3 dB bandwidth and CW saturation reference at 920 nm. The case depth, port recess, mounting details, connectors and first-order response are approximations. The [Thorlabs neutral density filter guide](https://www.thorlabs.com/catalogpages/V21/828.PDF) defines optical density. viota uses a generic adjustable attenuator with a 2 mm glass delay and constant transmission across the sweep.

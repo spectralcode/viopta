@@ -39,11 +39,13 @@ import {
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
 import { michelson, instruments } from "../src/builder.ts";
+import { kitIds } from "../src/kit.ts";
 
 test("every Add menu entry has an offline preview", () => {
   const ids = [
     ...Object.keys(optics),
     ...Object.keys(instruments),
+    ...kitIds,
     ...starters.map(([id]) => id),
   ];
   assert.deepEqual(Object.keys(thumbnails).sort(), ids.sort());

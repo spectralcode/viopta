@@ -1,0 +1,135 @@
+import type { Assembly } from "./catalog.ts";
+
+// EDU-OT3/M. Position, footprint and occupied height are in mm.
+// The vertical intervals let independently removable optics share one axis.
+type Pair = [number, number];
+const part = (
+  name: string,
+  model: string,
+  [x, y, z]: [number, number, number],
+  [width, depth]: Pair,
+  [bottom, top] = [0, z + 20],
+) => ({ name, model, x, y, z, width, depth, bottom, top });
+const tower = (name: string, model: string, z: number, span: Pair) =>
+  part(name, model, [162.5, 162.5, z], [45, 45], span);
+const mirror = (name: string, z: number, span: Pair) =>
+  part(name, "KCB1C/M · PF10-03-P01", [242.5, 162.5, z], [50, 45], span);
+export const kit = {
+  handles: part(
+    "Portable breadboard",
+    "MB3060/M · BBH1 handles · RDF1 feet",
+    [300, 150, 30],
+    [600, 300],
+    [0, 45],
+  ),
+  mast: part(
+    "Damped support post",
+    "DP14A/M · C1498/M clamps",
+    [162.5, 237.5, 180],
+    [75, 75],
+    [0, 356],
+  ),
+  led: tower("White LED", "MCWHL7 · DG10-600 diffuser", 60, [0, 85]),
+  stage: part(
+    "Sample stage",
+    "2 × MT1/M-Z9 · MT1B/M · slide holder",
+    [162.5, 87.5, 100],
+    [125, 90],
+    [0, 142],
+  ),
+  objective: tower(
+    "63× objective",
+    "Zeiss 63× · NA 0.8 · WD 0.3 mm",
+    145,
+    [100.3, 168],
+  ),
+  splitter: tower(
+    "Shortpass dichroic",
+    "DMSP605R · CM1-DCH/M",
+    190,
+    [168, 212],
+  ),
+  stop: tower(
+    "Laser rejection filter",
+    "FES0650 · 650 nm shortpass",
+    222,
+    [212, 230],
+  ),
+  tube: tower("Tube lens", "LB1676 · 100 mm · CP33/M", 245, [230, 256]),
+  camera: tower(
+    "Color camera",
+    "CS165CU/M · SPT1C/M · 1440 × 1080",
+    345,
+    [256, 370],
+  ),
+  upper: mirror("Upper turning mirror", 190, [153, 220]),
+  lower: mirror("Lower turning mirror", 115, [90, 153]),
+  long: part(
+    "Expander output lens",
+    "LA1509-A · 100 mm · CP45/M · PH75/M",
+    [287.5, 162.5, 115],
+    [35, 40],
+  ),
+  short: part(
+    "Expander input lens",
+    "LA1074-A · 20 mm · CP45/M",
+    [407.5, 162.5, 115],
+    [32, 40],
+    [90, 140],
+  ),
+  laser: part(
+    "Trap laser",
+    "L658P040 · LTN330-A · KC1T/M",
+    [512.5, 162.5, 115],
+    [60, 55],
+  ),
+  lamp: part("LED driver", "LEDD1B", [62.5, 62.5, 25], [60, 92]),
+  motorX: part("X motor controller", "KDC101", [287.5, 62.5, 25], [64, 100]),
+  motorY: part("Y motor controller", "KDC101", [362.5, 62.5, 25], [64, 100]),
+  driver: part("Laser driver", "KLD101", [487.5, 62.5, 25], [120, 100]),
+};
+export const kitDefaults = {
+  trapMw: 40,
+  illuminationPercent: 65,
+  exposurePercent: 100,
+  beadUm: 3,
+  viscosityMpaS: 1,
+  speedUmPerS: 20,
+  lensShiftMm: 0,
+  cameraShiftMm: 0,
+  sensorXMm: 0,
+  sensorYMm: 0,
+};
+export const ledLevel = (a: Assembly) =>
+  (a.illuminationPercent ?? kitDefaults.illuminationPercent) /
+  kitDefaults.illuminationPercent;
+export type KitPart = keyof typeof kit;
+export const controlledPart: Partial<Record<KitPart, KitPart>> = {
+  driver: "laser",
+  lamp: "led",
+  motorX: "stage",
+  motorY: "stage",
+};
+export const kitIds = Object.keys(kit) as KitPart[];
+export const kitTable = {
+  width: kit.handles.width,
+  depth: kit.handles.depth,
+  pitch: 25,
+} as const;
+export const turningMirror = (a: Assembly) =>
+  a.kit === "upper" || a.kit === "lower";
+export const slideOffset = kit.objective.y - kit.stage.y;
+export function kitPart(id: KitPart): Assembly {
+  const { x, y, z } = kit[id];
+  return {
+    kit: id,
+    xMm: x,
+    yMm: y,
+    heightMm: z,
+    rotationRad: 0,
+    base: "direct",
+    post: 0,
+    postHolder: 0,
+  };
+}
+export const tweezers = () => kitIds.map(kitPart);
