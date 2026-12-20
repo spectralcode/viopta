@@ -154,6 +154,23 @@ test("equal arm lengths remove the rings", () => {
     assert.ok(Math.abs(a.field(p).im - b.field(p).im) < 1e-8);
   }
 });
+test("both mirror shafts bridge the gap from collar to knob", () => {
+  const a = standardAssembly("BA1/M", "PF10-03-P01", 105);
+  const { root } = makeAssembly({ ...a, pitchRad: 0.01, yawRad: -0.01 }, false);
+  root.updateMatrixWorld();
+  const mount = root.getObjectByName("mount");
+  for (const name of ["pitchRad", "yawRad"]) {
+    const knob = mount.getObjectByName(name);
+    for (const y of [9.1, 10, 10.9]) {
+      const p = mount.localToWorld(
+        new Vector3(knob.position.x + 8, y, knob.position.z),
+      );
+      const ray = new Raycaster(p, new Vector3(-1, 0, 0), 0, 8);
+      assert.ok(ray.intersectObject(mount).length > 0);
+    }
+  }
+  dispose(root);
+});
 test("mirror tilt doubles the angular deviation and shifts the pattern", () => {
   const rig = michelson();
   const initial = picture(trace(rig));

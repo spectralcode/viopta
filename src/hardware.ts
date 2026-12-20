@@ -794,9 +794,12 @@ export function makeAssembly(a: Assembly, real: boolean) {
         [13, -20],
         [-20, -20],
       ]) {
-        face(ring(3.25, 0, 16), steel, x, 8, z);
-        if (x + z > -30) {
-          face(ring(4.6, 0, 5), brass, x, 9, z);
+        const adjustable = x > 0 || z > 0;
+        // The shaft passes through the collar and seats inside the knob at y = 11.
+        const end = adjustable ? 12 : 8;
+        face(ring(3.25, 0, end + 8), steel, x, end, z);
+        if (adjustable) {
+          face(ring(4.6, 3.2, 5), brass, x, 9, z);
           const knob = new T.Group();
           knob.position.set(x, 20, z);
           knob.name = knobs.length ? "yawRad" : "pitchRad";
