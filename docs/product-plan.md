@@ -1,6 +1,6 @@
-# viota — Virtual Optical Table
+# viota product plan
 
-[Style guide and glossary](STYLE.md) · [Engineering plan](docs/engineering-plan.md)
+[Engineering plan](engineering-plan.md) · [Style guide and glossary](style-guide.md)
 
 Plan an experiment in a browser. Place mounted optics on a 3D table, check the space they need and follow the light. Take a dimensioned layout and a parts list to the lab.
 

@@ -1,6 +1,6 @@
 # viota engineering plan
 
-[Product plan](../PLAN.md) · [Style guide and glossary](../STYLE.md)
+[Product plan](product-plan.md) · [Style guide and glossary](style-guide.md)
 
 ## 1. Reference experiment
 

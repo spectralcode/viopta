@@ -111,4 +111,6 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 ## Project
 
-See the [plan](PLAN.md), [engineering notes](docs/engineering-plan.md), [style and commit guide](STYLE.md) and [third-party inventory](thirdparty/README.md). Original work is available under the [MIT license](LICENSE).
+See the [product plan](docs/product-plan.md), [engineering plan](docs/engineering-plan.md), [style guide and glossary](docs/style-guide.md) and [commit conventions](docs/style-guide.md#commits).
+
+Original work is available under the [MIT license](LICENSE). See the [third-party inventory](thirdparty/README.md) for dependencies and their licenses.
