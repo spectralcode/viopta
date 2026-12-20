@@ -27,5 +27,16 @@ const fft = readFileSync("node_modules/fft.js/README.md", "utf8").split(
 if (!fft?.includes("Copyright")) throw Error("Check the fft.js notice");
 writeFileSync("thirdparty/fft-LICENSE.txt", fft.trim() + "\n");
 cpSync("node_modules/vite/LICENSE.md", "thirdparty/vite-LICENSE.md");
-cpSync("thirdparty", "dist/thirdparty", { recursive: true });
-cpSync("LICENSE", "dist/LICENSE");
+// Only reviewed notices belong in the site. Keep local research files out.
+export const licenses = [
+  "LICENSE",
+  "thirdparty/three-LICENSE.txt",
+  "thirdparty/fft-LICENSE.txt",
+  "thirdparty/vite-LICENSE.md",
+];
+for (const path of [
+  ...licenses,
+  "thirdparty/README.md",
+  "thirdparty/packages.md",
+])
+  cpSync(path, "dist/" + path);

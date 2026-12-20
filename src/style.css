@@ -1201,6 +1201,12 @@ h3 small {
 .row:disabled small {
   color: var(--disabled);
 }
+.modelNote {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 8px 0;
+}
 #info {
   margin: auto auto -8px -8px;
   color: var(--muted);

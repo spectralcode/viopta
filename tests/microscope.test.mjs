@@ -396,7 +396,7 @@ test("sample translation changes the scanned target and focus independently", ()
   assert.deepEqual(relative().toArray(), [0, 0, 105]);
   dispose(root);
 });
-test("the NanoMax envelope includes the extended drives and rotates about the slide", () => {
+test("the XYZ stage envelope includes the extended drives and rotates about the slide", () => {
   const items = confocal(),
     slide = items[4];
   const limit = xyzStage.limitUm;

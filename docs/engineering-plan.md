@@ -18,21 +18,21 @@ Use a 600 × 450 mm table. The origin is the front left corner of the top surfac
 
 Both ideal arms measure 150 mm. Either geometric path to the screen measures 175 + 300 + 125 = 600 mm. Show light returning toward the source too.
 
-### Candidate Thorlabs catalog
+### Compatibility references
 
-The [archived Michelson kit](https://www.thorlabs.com/catalogpages/obsolete/2018/EDU-MINT1.pdf#page=5) was discontinued. Verify each candidate with the proposed table and supports.
+Use the former Michelson kit (Ref. EDU-MINT1) for comparison. Check each interface independently before claiming a fit.
 
-| Role | Candidate parts | Information to establish before marking the assembly checked |
+| Role | Comparison codes or specifications | Information to establish before marking the assembly checked |
 | --- | --- | --- |
-| Table | MB4560/M or a generic metric table | Actual tapped sites, first-hole offsets, clearance holes, thickness and edge limits. The [breadboard catalog](https://www.thorlabs.com/catalogPages/119.pdf#page=2) distinguishes tapped and clearance holes. |
-| Mirror, twice | PF10-03-P01 in KM100 | Seat depth, reflective face relative to the post, clear aperture, mounting side, pivot, tilt travel and knob envelope. Check the [mount family](https://www.thorlabs.com/images/Catalog/V19_02_Optomech.pdf#page=66). |
+| Table | MB4560/M or a generic metric table | Actual tapped sites, first-hole offsets, clearance holes, thickness and edge limits. Distinguish tapped and clearance holes. |
+| Mirror, twice | PF10-03-P01 in KM100 | Seat depth, reflective face relative to the post, clear aperture, mounting side, pivot, tilt travel and knob envelope. |
 | Beam splitter | CCM1-BS013/M | External envelope, bottom attachment, four port axes, splitting plane orientation, apertures and spectral range. Treat the packaged cube as one purchased item. Verify a current equivalent if necessary. |
-| Supports | BA1/M or BA2/M, PH50/M, TR50/M and a second post length | Slot geometry, screw access, post holder bore and depth, usable insertion range, stud removal and hardware for each connection. Compare [base dimensions](https://www.thorlabs.com/catalogpages/V21/88.PDF) and [post options](https://www.thorlabs.com/catalogpages/obsolete/2018/ESK03_M.pdf#page=2). |
+| Supports | BA1/M or BA2/M, PH50/M, TR50/M and a second post length | Slot geometry, screw access, post holder bore and depth, usable insertion range, stud removal and hardware for each connection. |
 | Source | 532 nm reference emitter, then CPS532-C2 and AD11NT with a compatible mount | Emission origin, housing, adapter retention, cable clearance and axis. Require measured or entered beam parameters for Gaussian results. |
 | Observation | Virtual screen with a finite active area, then EDU-VS1/M or a checked alternative | Plane, orientation, usable area, supporting hardware and physical thickness. A virtual plane has no physical footprint or procurement entry. |
-| Focusing example | LB1471 and LMR1/M | [Lens mounting](https://www.thorlabs.com/catalogPages/154.pdf), retaining ring, thickness and lens orientation. Separate nominal focal length from the full prescription. |
+| Focusing example | LB1471 and LMR1/M | Lens mounting, retaining ring, thickness and lens orientation. Separate nominal focal length from the full prescription. |
 
-**First check** — Start with the mirror face and work down to the table. The KM100 has a [counterbored interface](https://www.thorlabs.com/catalogpages/v20/295.pdf). Account for stud removal and a cap screw where required. Check thread, length, head clearance, engagement and adjuster access. Repeat for the beam splitter, source and screen. Choose a beam height all assemblies can reach. Change supports if their ranges do not overlap.
+**First check** — Start with the mirror face and work down to the table. The KM100 has a counterbored interface. Account for stud removal and a cap screw where required. Check thread, length, head clearance, engagement and adjuster access. Repeat for the beam splitter, source and screen. Choose a beam height all assemblies can reach. Change supports if their ranges do not overlap.
 
 ## 2. Catalog
 
@@ -40,14 +40,14 @@ Start with only the fields needed by the first real assembly. Add the rest as th
 
 | Data | Record |
 | --- | --- |
-| Identity | Stable ID, revision, manufacturer, part number, aliases, drawing reference, review status and asset rights. |
+| Identity | Stable ID, revision, optional comparison code, aliases, drawing reference, review status and asset rights. |
 | Display | Original geometry in a common scale, local axes, material and optional licensed detail. Generate thumbnails from the same model. |
 | Mechanics | Contact surfaces, hole patterns, slots, threads, bores, seats, connection points, joint limits, pivots, locks and required fasteners. |
 | Space | Bounding box, tighter solids where needed, intended contacts and access space for tools, fingers and cables. |
 | Optics | Surface positions, normals, clear apertures, port roles, supported models, wavelength data, valid ranges and assumptions. |
 | Assembly | Editable parts, connections, included hardware, quantities and alternatives. |
 
-Match parts by interfaces and dimensions. Never assume a fit from a name, suffix or visible contact. Adding an equivalent post from another manufacturer should require only catalog data.
+Match parts by interfaces and dimensions. Never assume a fit from a name, suffix or visible contact. Adding an equivalent post should require only catalog data.
 
 Source critical dimensions from drawings and cross-check samples when available. Mark each as checked, approximate or unknown. Bundle vendor assets only with redistribution rights. Future local imports need separate mechanical and optical definitions.
 
@@ -83,7 +83,7 @@ Calculate optical path length per branch. Document medium, wavelength and phase 
 
 ### Gaussian propagation and spatial interference
 
-Propagate a circular fundamental Gaussian with specified wavelength, waist radius and position using [ABCD matrices](https://www.rp-photonics.com/abcd_matrix.html). Show the 1/e² intensity radius, waist position and Rayleigh range. Flag visual exaggeration, truncation and unsupported off-axis or astigmatic cases. Account for amplitude, relative phase, tilt, curvature and Gouy phase in spatial fringes.
+Propagate a circular fundamental Gaussian with specified wavelength, waist radius and position using ABCD matrices. Show the 1/e² intensity radius, waist position and Rayleigh range. Flag visual exaggeration, truncation and unsupported off-axis or astigmatic cases. Account for amplitude, relative phase, tilt, curvature and Gouy phase in spatial fringes.
 
 **Tests** — At one Rayleigh range, expect √2 times the waist radius. Check thin-lens focus independently. Equal collinear plane waves give uniform intensity. Check fringe spacing for a small crossing angle.
 
@@ -120,7 +120,7 @@ Use environmental reflections first. They approximate the room. A mirror needs a
 ## 6. Files and release
 
 - Save versioned `.viota.json` files with table, part revisions, instance IDs, dimensions, joints, connections, locks, optical inputs, annotations and custom definitions. Validate before replacing a project. Flag missing parts or changed dimensions. Autosave locally with [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology) and report failures.
-- Group parts CSV by manufacturer and number. Distinguish included hardware, unresolved fittings and virtual items. Annotate the top view with scale, axes, holes and units. Include assumptions and skipped checks in layout reports.
+- Group parts CSV by model and comparison code. Distinguish included hardware, unresolved fittings and virtual items. Annotate the top view with scale, axes, holes and units. Include assumptions and skipped checks in layout reports.
 - Test the optics above, incompatible threads, hole occupancy, slot and insertion limits, locks, allowed contact, collisions and catalog revisions. Test the Michelson workflow, undo/redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
-- Build a static site for [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). Set the [Vite base](https://vite.dev/guide/static-deploy) to the repository path, e.g. `/viota/`. Bundle the catalog locally. Use URL fragments for examples. Keep runtime free of backend services, vendor requests and secrets.
-- Run type checks, tests, catalog validation and a production build. Check cold load, asset size, examples, workers and reload under the repository path. Publish the tested build with [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) when ready.
+- Build a static site. Use [relative asset paths](https://vite.dev/guide/static-deploy) for deployment in a subdirectory. Bundle the catalog locally. Use URL fragments for examples. Keep runtime free of backend services, vendor requests and secrets.
+- Run type checks, tests, catalog validation and a production build. Check cold load, asset size, examples, workers and reload under the repository path. Publish the tested build through the deployment workflow when ready.

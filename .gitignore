@@ -2,3 +2,9 @@ node_modules/
 dist/
 .tools/
 work/
+# Keep local supplier downloads and private comparisons outside releases.
+*.[zZ][mM][xX]
+*.[zZ][aA][rR]
+*.[zZ][oO][sS]
+*.[sS][tT][pP]
+*.[sS][tT][eE][pP]

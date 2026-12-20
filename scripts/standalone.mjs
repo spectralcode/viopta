@@ -1,14 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { licenses } from "./notices.mjs";
 
 const read = (path) => readFileSync("dist/" + path, "utf8");
-const notices = [
-  "LICENSE",
-  "thirdparty/three-LICENSE.txt",
-  "thirdparty/fft-LICENSE.txt",
-  "thirdparty/vite-LICENSE.md",
-]
-  .map(read)
-  .join("\n\n");
+const notices = licenses.map(read).join("\n\n");
 const html = read("index.html")
   .replace(/<link rel="icon"[^>]+>/, "")
   .replace(

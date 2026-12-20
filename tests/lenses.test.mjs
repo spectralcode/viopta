@@ -1,9 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { standardAssembly } from "../src/catalog.ts";
+import { optics, standardAssembly } from "../src/catalog.ts";
 import { throughLens, traceFree } from "../src/interference.ts";
 import { glassIndex } from "../src/source.ts";
+
+test("calculated singlets meet their design power and have positive edge thickness", () => {
+  const n = glassIndex(587.6);
+  for (const lens of Object.values(optics)) {
+    if (!lens.profile) continue;
+    const { radiusMm: r, thicknessMm: t, diameterMm: d, plano } = lens.profile;
+    const power = (n - 1) / r;
+    const inverseF = plano ? power : 2 * power - (t * power ** 2) / n;
+    assert(Math.abs(1 / inverseF - lens.focalLengthMm) < 1e-8);
+    const sag = r - Math.sign(r) * Math.sqrt(r * r - (d / 2) ** 2);
+    assert(t - (plano ? 1 : 2) * sag > 1.8);
+  }
+});
 
 test("plano singlets have the correct signed power and retrace through both faces", () => {
   for (const [id, f] of [

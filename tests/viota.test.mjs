@@ -622,7 +622,7 @@ test("clipping the center leaves a diffracted beam and a visible contribution", 
   rig[0].stageMm = (defaults.wavelengthNm * 1e-6) / 4;
   assert.notDeepEqual(initial, picture(trace(rig)));
 });
-test("Zemax singlets refract parallel light to their nominal focal lengths", () => {
+test("symmetric singlets refract parallel light to their nominal focal lengths", () => {
   for (const [id, f] of [
     ["LB1471", 50],
     ["LB1676", 100],

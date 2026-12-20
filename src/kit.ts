@@ -1,17 +1,17 @@
 import type { Assembly } from "./catalog.ts";
 
-// EDU-OT3/M. Position, footprint and occupied height are in mm.
+// Portable tweezers. Position, footprint and occupied height are in mm.
 // The vertical intervals let independently removable optics share one axis.
 type Pair = [number, number];
 const part = (
   name: string,
-  model: string,
+  reference: string,
   [x, y, z]: [number, number, number],
   [width, depth]: Pair,
   [bottom, top] = [0, z + 20],
-) => ({ name, model, x, y, z, width, depth, bottom, top });
-const tower = (name: string, model: string, z: number, span: Pair) =>
-  part(name, model, [162.5, 162.5, z], [45, 45], span);
+) => ({ name, reference, x, y, z, width, depth, bottom, top });
+const tower = (name: string, reference: string, z: number, span: Pair) =>
+  part(name, reference, [162.5, 162.5, z], [45, 45], span);
 const mirror = (name: string, z: number, span: Pair) =>
   part(name, "KCB1C/M · PF10-03-P01", [242.5, 162.5, z], [50, 45], span);
 export const kit = {
@@ -39,7 +39,7 @@ export const kit = {
   ),
   objective: tower(
     "63× objective",
-    "Zeiss 63× · NA 0.8 · WD 0.3 mm",
+    "63× · NA 0.8 · WD 0.3 mm",
     145,
     [100.3, 168],
   ),

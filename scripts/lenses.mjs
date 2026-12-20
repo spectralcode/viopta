@@ -1,8 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { optics } from "../src/catalog.ts";
 import assert from "node:assert/strict";
 
-// Extract only the two known symmetric singlets from Thorlabs sequential files.
-const lenses = {};
+// Optional local comparison. Never feed downloaded files into the public build.
 for (const id of ["LB1471", "LB1676"]) {
   const bytes = readFileSync(`${process.argv[2]}/${id}.zmx`);
   const text = bytes.toString(bytes.includes(0) ? "utf16le" : "utf8");
@@ -22,13 +22,9 @@ for (const id of ["LB1471", "LB1676"]) {
   assert(curvature > 0 && curvature === -Number(read(back, "CURV")));
   const thicknessMm = Number(read(front, "DISZ"));
   assert(thicknessMm > 0);
-  const glass = read(front, "GLAS");
-  assert.equal(glass, "N-BK7");
-  lenses[id] = {
-    glass,
-    radiusMm: Number((1 / curvature).toFixed(8)),
-    thicknessMm,
-    diameterMm: Number(read(front, "DIAM")) * 2,
-  };
+  const profile = optics[id].profile;
+  console.log(id, "viota minus local file (mm)", {
+    radius: profile.radiusMm - 1 / curvature,
+    thickness: profile.thicknessMm - thicknessMm,
+  });
 }
-writeFileSync("src/lenses.json", JSON.stringify(lenses, null, 2) + "\n");

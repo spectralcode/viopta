@@ -1,6 +1,5 @@
-import type { Light } from "./source.ts";
+import { glassIndex, type Light } from "./source.ts";
 import { kit, kitDefaults, type KitPart } from "./kit.ts";
-import zemax from "./lenses.json" with { type: "json" };
 
 export const defaultHeightMm = 105;
 export const beamHeightLimits = [1, 300] as const;
@@ -74,19 +73,37 @@ const lens = (name: string, focalLengthMm?: number, profile?: Profile) =>
     type: "Lens",
     profile,
     focalLengthMm,
-    mount: "LMR1/M",
+    mount: "Ref. LMR1/M",
     offset: 22.1,
     description: focalLengthMm
       ? focalLengthMm + " mm focal length"
       : "Adjustable focal length",
   }) as const;
-const plano = (focalMm: number, radiusMm: number, thicknessMm: number) =>
-  lens(focalMm > 0 ? "Plano-convex lens" : "Plano-concave lens", focalMm, {
+// Design our own spherical singlets at the helium d line. Estimate a 2 mm
+// edge from the thin-lens sag, then solve the thick lensmaker equation.
+function singlet(f: number, symmetric = false) {
+  const n = glassIndex(587.6),
+    diameterMm = 25.4;
+  const r = (n - 1) * f;
+  const initial = symmetric ? 2 * r : r;
+  const sag = initial - Math.sqrt(initial ** 2 - (diameterMm / 2) ** 2);
+  const thicknessMm =
+    f < 0 ? 3 : Number((2 + (symmetric ? 2 : 1) * sag).toFixed(1));
+  const radiusMm = symmetric
+    ? r * (1 + Math.sqrt(1 - thicknessMm / (n * f)))
+    : r;
+  const name = symmetric
+    ? "Biconvex lens"
+    : f > 0
+      ? "Plano-convex lens"
+      : "Plano-concave lens";
+  return lens(name, f, {
     radiusMm,
     thicknessMm,
-    diameterMm: 25.4,
-    plano: true,
+    diameterMm,
+    plano: !symmetric,
   });
+}
 const microscopy = (
   name: string,
   mount: string,
@@ -157,7 +174,7 @@ export const specimens = {
   points: "Point targets",
 };
 export type Specimen = keyof typeof specimens;
-// The 60 mm deck is flush with one corner of the NanoMax base.
+// The 60 mm deck is flush with one corner of the XYZ stage base.
 export const xyzStage = {
   id: "MAX311D/M",
   limitUm: 2000,
@@ -176,27 +193,27 @@ export const optics = {
   "PF10-03-P01": {
     name: "Silver mirror",
     type: "Mirror",
-    mount: "KM100",
+    mount: "Ref. KM100",
     offset: 25.4,
     description: "Protected silver",
   },
   "PF10-03-M01": {
     name: "Gold mirror",
     type: "Mirror",
-    mount: "KM100",
+    mount: "Ref. KM100",
     offset: 25.4,
     description: "Protected gold",
   },
-  LB1471: lens("Biconvex lens", 50, zemax.LB1471),
-  LB1676: lens("Biconvex lens", 100, zemax.LB1676),
-  LA1422: plano(40, 20.6, 6.4),
-  LA1131: plano(50, 25.8, 5.3),
-  LA1608: plano(75, 38.6, 4.1),
-  LA1509: plano(100, 51.5, 3.6),
-  LA1433: plano(150, 77.3, 3.1),
-  LA1708: plano(200, 103, 2.8),
-  LC1715: plano(-50, -25.7, 3.5),
-  LC1120: plano(-100, -51.5, 4),
+  LB1471: singlet(50, true),
+  LB1676: singlet(100, true),
+  LA1422: singlet(40),
+  LA1131: singlet(50),
+  LA1608: singlet(75),
+  LA1509: singlet(100),
+  LA1433: singlet(150),
+  LA1708: singlet(200),
+  LC1715: singlet(-50),
+  LC1120: singlet(-100),
   Generic: lens("Generic lens"),
   ND: {
     name: "Neutral density filter",
@@ -212,28 +229,20 @@ export const optics = {
     offset: 25.4,
     description: "Blocks light returning to the source",
   },
-  Excitation: microscopy(
-    "Excitation filter",
-    "Filter holder",
-    "MDF-GFP2 · 482/18 nm",
-  ),
+  Excitation: microscopy("Excitation filter", "Filter holder", "482/18 nm"),
   Dichroic: microscopy(
     "Dichroic mirror",
     "Plate holder",
-    "MDF-GFP2 · 45° dichroic filter",
+    "45° dichroic filter",
   ),
   ...objectives,
   Slide: microscopy(
     "Fluorescent sample",
-    xyzStage.id,
-    `Fluorescent label · XYZ stage · ${xyzStage.id}`,
+    "Ref. " + xyzStage.id,
+    "Fluorescent label · XYZ stage",
     0,
   ),
-  Emission: microscopy(
-    "Emission filter",
-    "Filter holder",
-    "MDF-GFP2 · 520/28 nm",
-  ),
+  Emission: microscopy("Emission filter", "Filter holder", "520/28 nm"),
   Channel: microscopy(
     "Channel splitter",
     "Plate holder",
@@ -257,7 +266,7 @@ export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
 export const baseSlot = { halfLength: 9.8, halfWidth: 3.9, corner: 3.8 };
-// Thorlabs PT1, drawing 2824-E0W. The table anchor is the inboard screw.
+// Travel reference PT1, drawing 2824-E0W. The table anchor is the inboard screw.
 export const micrometer = {
   id: "PT1",
   limitMm: 12.7,

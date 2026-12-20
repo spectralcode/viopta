@@ -36,14 +36,21 @@ type Part = {
 };
 export function partList(a: Assembly) {
   if (a.kit) {
-    const { name, model } = kit[a.kit];
-    return [{ key: "", name, id: model, details: "EDU-OT3/M · " + model }];
+    const { name, reference } = kit[a.kit];
+    return [
+      {
+        key: "",
+        name,
+        id: "Ref. " + reference,
+        details: "Portable tweezers · Compatibility reference\n" + reference,
+      },
+    ];
   }
   const parts: Part[] = [];
   const onStage = a.stageMm !== undefined;
   const slide = a.optic === "Slide";
   const stage = onStage
-    ? `The ${a.base} base holds the post across the ${micrometer.id} carriage. Two recessed M6 screws secure the stage to the table.\nAdjust the micrometer to move the mirror.`
+    ? "The base holds the post across the carriage. Two recessed M6 screws secure the stage to the table.\nAdjust the micrometer to move the mirror."
     : undefined;
   if (a.role && !a.optic) {
     const head = (id: string, details: string) =>
@@ -65,7 +72,7 @@ export function partList(a: Assembly) {
       );
     else if (a.role === "Balanced detector")
       head(
-        balancedReceiver.id,
+        "Ref. " + balancedReceiver.id,
         `Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs, ${balancedReceiver.spacingMm} mm apart. Aim the two outputs of the recombiner at the + and − ports. The ${balancedReceiver.bandwidthMhz} MHz receiver subtracts their signals.`,
       );
     else if (isDetector(a))
@@ -90,9 +97,9 @@ export function partList(a: Assembly) {
           ? lightFor(a).wavelengthNm + " nm"
           : a.optic === "Generic"
             ? "Generic · " + focalLength(a) + " mm"
-            : micro && !isObjective(a.optic)
+            : (micro && !isObjective(a.optic)) || o.type === "Filter"
               ? description(a)
-              : a.optic,
+              : "Ref. " + a.optic,
       focus: a.optic === "Source" ? "wavelengthNm" : undefined,
     });
     parts.push({
@@ -101,27 +108,32 @@ export function partList(a: Assembly) {
       id: centeredMirror(a) ? o.mount + " · Offset plate" : o.mount,
       focus: slide ? "focusUm" : undefined,
       details: foldMirror(a)
-        ? `Each ${o.mount} sits on an offset plate that centers its mirror face over the post. Both posts ride on one ${adapter.width} × ${adapter.depth} × ${adapter.height} mm adapter with four 1/4-20 screws and flat washers.`
+        ? `Each mount sits on an offset plate that centers its mirror face over the post. Both posts ride on one ${adapter.width} × ${adapter.depth} × ${adapter.height} mm adapter with four 1/4-20 screws and flat washers.`
         : stage,
     });
   }
   if (a.post) {
-    parts.push({ key: "post", name: "Post", id: `TR${a.post}/M` });
+    parts.push({ key: "post", name: "Post", id: `Ref. TR${a.post}/M` });
     parts.push({
       key: "postHolder",
       name: "Post holder",
-      id: `PH${a.postHolder}/M`,
+      id: `Ref. PH${a.postHolder}/M`,
     });
   }
   if (onStage)
     parts.push({
       key: "stage",
       name: foldMirror(a) ? "Shared stage" : "Micrometer stage",
-      id: `${micrometer.id} · ${2 * micrometer.limitMm} mm travel`,
+      id: `${2 * micrometer.limitMm} mm travel · Ref. ${micrometer.id}`,
       focus: "travel",
     });
   if (a.base !== "direct")
-    parts.push({ key: "base", name: "Base", id: a.base, details: stage });
+    parts.push({
+      key: "base",
+      name: "Base",
+      id: "Ref. " + a.base,
+      details: stage,
+    });
   if (a.base !== "direct" || slide) {
     const count = slide ? 4 : 2;
     const hardware = (key: string, name: string, id: string, note: string) =>
@@ -142,7 +154,7 @@ export function partList(a: Assembly) {
       "Socket screws",
       onStage ? "1/4-20 × 3/4 in" : "M6 × 20 mm",
       onStage
-        ? "Check thread engagement in the PT1 carriage."
+        ? "Check thread engagement in the stage carriage."
         : "Check the available thread depth on your table.",
     );
   }

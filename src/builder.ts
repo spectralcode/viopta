@@ -12,6 +12,7 @@ import {
   isDetector,
   isLens,
   lensData,
+  micrometer,
   ndThicknessMm,
   opticType,
   standardAssembly,
@@ -70,10 +71,10 @@ export const instruments = {
   Screen: "25.4 mm · Spot and interferogram",
   "Swept source": `${sweptSource.wavelengthNm} nm · ${sweptSource.sweepNm} nm sweep · ${sweptSource.sweepRateKhz} kHz`,
   Sample: "OCT reflector or plant leaf · Adjustable depth and return",
-  "Balanced detector": `${balancedReceiver.id} · Two inputs in one housing`,
+  "Balanced detector": `Two inputs in one housing · Ref. ${balancedReceiver.id}`,
   "Detector +": "Balanced photodetector · Positive input",
   "Detector −": "Balanced photodetector · Negative input",
-  "Reference 1": "Two right-angle mirrors · Shared PT1 stage",
+  "Reference 1": `Two right-angle mirrors · Shared stage · Ref. ${micrometer.id}`,
 };
 export type Instrument = keyof typeof instruments;
 export const instrumentName = (id: Instrument) =>
@@ -260,9 +261,9 @@ export function leafOct(heightMm = defaultHeightMm): Assembly[] {
   const drop =
     Math.round(1000 * (spacing + spacing ** 2 / (2 * (run - spacing)))) / 1000;
   const angle = Math.atan2(drop, run);
-  // At 850 nm the LA1422 focuses about 39 mm from its center.
+  // Stay within both base slots, 0.26 mm short of paraxial focus at 850 nm.
   const focus = (y: number) => ({
-    ...place("LA1422", receiver.xMm - balancedReceiver.diskYMm + 39, y),
+    ...place("LA1422", receiver.xMm - balancedReceiver.diskYMm + 39.25, y),
     rotationRad: -quarter,
   });
   const entryX = x + 50,
@@ -322,9 +323,9 @@ function kind(a: Assembly) {
 }
 export function stepName(a: Assembly) {
   if (foldMirror(a)) return instrumentName("Reference 1");
-  if (a.stageMm !== undefined) return "Mirror on PT1";
+  if (a.stageMm !== undefined) return "Mirror on micrometer stage";
   if (a.role === "Sample") return instrumentName(a.role);
-  if (isLens(a)) return a.optic + " lens";
+  if (isLens(a)) return focalLength(a) + " mm lens";
   return title(a);
 }
 

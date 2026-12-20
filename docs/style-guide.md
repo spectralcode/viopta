@@ -8,7 +8,7 @@ Choose the shortest clear solution that preserves correctness. Apply this guide 
 
 - Start with a function and plain data. Add a layer or dependency only when it removes more complexity than it adds.
 - Keep each fact in one place. Derive the view, parts list and simulation inputs from the project. Keep rendering preferences outside it.
-- Put dimensions and part differences in catalog data. Share behavior across manufacturers.
+- Put dimensions and part differences in catalog data. Share behavior across equivalent parts.
 - Use strict TypeScript, named exports and the default Prettier format. Use `camelCase` for values and functions, `PascalCase` for types and `kebab-case` for source files.
 - Name actions with verbs such as `placeAssembly` and `replacePart`. Use the glossary for nouns. Spell out names unless a standard symbol is clearer.
 - Keep formulas readable. Comment on physical assumptions, units or surprising decisions. Test a known result and the boundary that could break it.
@@ -24,10 +24,11 @@ Choose the shortest clear solution that preserves correctness. Apply this guide 
 
 ## Glossary
 
-Use these terms in labels, project files and code. Add a term here when introducing a new concept. Keep manufacturer part numbers exactly as published.
+Use these terms in labels, project files and code. Add a term here when introducing a new concept. Use generic component names. Prefix comparison codes with **Ref.** in the interface and keep existing project IDs stable. Omit company names and logos from models, previews and labels. Preserve required license notices and credits.
 
 | Term | Code | Meaning |
 | --- | --- | --- |
+| Compatibility reference | `reference` | Code for comparing nominal dimensions or function. Physical compatibility requires independent verification. |
 | Project | `project` | Experiment, including its layout and optical settings. |
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |

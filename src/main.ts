@@ -151,7 +151,7 @@ const current = () => project.assemblies[selected];
 const objectiveSelect = select("objective");
 for (const [id, lens] of Object.entries(objectives)) {
   const option = new Option(`${lens.magnification}× · NA ${lens.na}`, id);
-  option.title = `${id} · ${lens.workingDistanceMm} mm working distance · Rated with a 200 mm tube lens`;
+  option.title = `Ref. ${id} · ${lens.workingDistanceMm} mm working distance · 200 mm tube lens`;
   objectiveSelect.add(option);
 }
 const first = standardAssembly("BA1/M", defaultMirror, defaultHeightMm);
@@ -296,13 +296,13 @@ function refresh(moved?: Assembly) {
   }
   const pair = !!stage && foldMirror(stage);
   byId("stageLabel").textContent = pair
-    ? "Reference · PT1"
+    ? "Reference · Stage"
     : stage?.role === "A"
-      ? "Mirror A · PT1"
-      : "Mirror · PT1";
+      ? "Mirror A · Stage"
+      : "Mirror · Stage";
   button("editStage").title = pair
     ? "Move both reference mirrors"
-    : "Adjust the PT1 micrometer";
+    : "Adjust the stage micrometer";
   beamSize.hidden = byId("diameter").parentElement!.hidden = !source;
   button("resetDemo").hidden =
     !interferometer() && project.example !== "Leaf OCT";
@@ -534,7 +534,7 @@ function showStep() {
   const { fits, min, max } = travel(next);
   const blocked = placementProblem(next, project.assemblies);
   const prompt = next.kit
-    ? `EDU-OT3/M · Step ${kitIds.indexOf(next.kit) + 1} of ${kitIds.length}`
+    ? `Tweezers · Step ${kitIds.indexOf(next.kit) + 1} of ${kitIds.length}`
     : "Suggested next part";
   step.innerHTML = `<button class="dismiss" aria-label="Hide suggestions" title="Hide suggestions">${icon("close")}</button><small>${prompt}</small><button class="placeStep">+ ${stepName(next)}</button><small>${!fits ? "Needs " + min + "–" + max + " mm beam height" : blocked ? "Choose an open position" : coordinates(next)}</small>`;
   step.querySelector<HTMLButtonElement>(".dismiss")!.onclick = () => {
@@ -565,6 +565,7 @@ function catalogSearch(query: string) {
   search.value = query;
   search.dispatchEvent(new Event("input"));
 }
+const greenFilterReference = "Ref. MDF-GFP2";
 function catalog(attach = false) {
   cancelPlacement();
   menu(attach ? "Add to assembly" : "Add to table");
@@ -588,6 +589,7 @@ function catalog(attach = false) {
     });
   };
 
+  addMenu(`<p class="modelNote">${byId("modelNote").textContent}</p>`);
   const fixed = interferometer();
   const groups: Record<string, (Optic | Instrument)[]> = {
     Optics: [],
@@ -629,23 +631,32 @@ function catalog(attach = false) {
       let detail = description;
       if (type === "Mirror")
         detail =
-          id + " · Ø25.4 mm" + (!attach && !fixed ? " · PT1 option" : "");
+          "Ø25.4 mm · Ref. " +
+          id +
+          (!attach && !fixed ? " · Stage option" : "");
       else if (id === "Source")
         detail = wavelengthLimits.join("–") + " nm · " + description;
-      else if (type !== "Microscopy" || isObjective(id))
-        detail = id + " · " + description;
-      addRow({ name, detail, image, action });
+      else if ((type === "Lens" && id !== "Generic") || isObjective(id))
+        detail = description + " · Ref. " + id;
+      else if (id === "Slide") detail += " · " + optics[id].mount;
+      else if (id === "Excitation" || id === "Emission" || id === "Dichroic")
+        detail += " · " + greenFilterReference;
+      const row = addRow({ name, detail, image, action });
+      row.dataset.group = (
+        optics[id].mount +
+        (type === "Mirror" && !attach && !fixed ? " " + micrometer.id : "")
+      ).toLowerCase();
     }
   }
   if (attach) return;
   if (!fixed) {
-    addMenu("<h3>Optical tweezers · EDU-OT3/M</h3>");
+    addMenu("<h3>Optical tweezers · Ref. EDU-OT3/M</h3>");
     for (const id of kitIds) {
-      const { name, model } = kit[id];
+      const { name, reference } = kit[id];
       const used = project.assemblies.some((a) => a.kit === id);
       const row = addRow({
         name,
-        detail: model,
+        detail: "Ref. " + reference,
         image: preview(thumbnails[id]),
         note: used ? "Already on table" : undefined,
         action: used
@@ -678,7 +689,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
     catalog(attach),
   );
   addMenu(
-    `<p>${isInstrument(id) ? instruments[id] : id + " · " + optics[id].mount}<br>Choose an assembly for <b>${target} mm</b>.</p>`,
+    `<p>${isInstrument(id) ? instruments[id] : optics[id].description + " · " + optics[id].mount}<br>Choose an assembly for <b>${target} mm</b>.</p>`,
   );
   if (id === "Generic")
     addMenu(
@@ -717,19 +728,19 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
       current().postHolder === a.postHolder;
     addRow({
       name: foldMirror(a)
-        ? "Mirror pair on PT1"
+        ? "Mirror pair on micrometer stage"
         : a.centered
           ? "Steering mirror · Centered over post"
           : a.stageMm !== undefined
-            ? "Micrometer stage · PT1"
+            ? "Micrometer stage"
             : id === "Slide"
-              ? "NanoMax XYZ stage"
+              ? "XYZ stage"
               : existing
                 ? "Keep current support"
                 : bases[a.base].name,
       detail:
         id === "Slide"
-          ? xyzStage.id + " · Upright slide adapter"
+          ? "Upright slide adapter · Ref. " + xyzStage.id
           : partList(a)
               .slice(a.optic ? 2 : 1)
               .map((p) => p.id)
@@ -806,7 +817,7 @@ function replacements(key: string) {
         : key === "base"
           ? bases[b.base].name
           : mount
-            ? `TR${b.post}/M · PH${b.postHolder}/M`
+            ? `Ref. TR${b.post}/M · PH${b.postHolder}/M`
             : `${b[key as "post" | "postHolder"]} mm · ${range.min}–${range.max} mm height`;
     addRow({
       name: mount ? bases[b.base].name : info.id,
@@ -1124,7 +1135,9 @@ function filterMenu() {
       addRow({
         name: labelText(nm),
         detail:
-          nm === defaultLabel ? "Green · MDF-GFP2 bands" : "Generic filter set",
+          nm === defaultLabel
+            ? "Green · " + greenFilterReference
+            : "Generic filter set",
         image: `<i class="swatch" style="background:rgb(${spectrum(labels[nm].emissionNm).rgb})"></i>`,
         action: () => commit({ ...project, assemblies: matchLabel(items, nm) }),
       });
@@ -1205,7 +1218,7 @@ function xyzControls(a: Assembly) {
         .join("")}</select></div>
       ${kind === "root" ? `<label class="option"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Illustrative greened root · ${chlorophyllNm} nm</small>` : ""}
       ${kind === "beads" ? "<small>Try X = 12 µm to see a ring shrink to a spot.</small>" : ""}
-      <h3>XYZ stage · ${xyzStage.id}</h3>${controls}
+      <h3>XYZ stage · Ref. ${xyzStage.id}</h3>${controls}
       <small>Enter up to ±${xyzStage.limitUm} µm.</small>${knobTip}
       <button class="link" id="centerXYZ">Center stage</button>`,
   );
@@ -1314,18 +1327,18 @@ function pinholeControls(a: Assembly) {
 }
 function opticControls(a: Assembly) {
   const generic = a.optic === "Generic";
-  const plano = lensData(a)?.plano;
+  const profile = lensData(a);
   const lens = isLens(a);
   let info = description(a);
   if (generic)
     info =
       control("focalLengthMm", "Focal length", focalLength(a)) +
       "Ideal thin lens · Negative values diverge.";
-  else if (lens)
-    info = `N-BK7 · ${info}<br>${plano ? "Thorlabs catalog dimensions" : "Profile from Thorlabs Zemax data"}`;
+  else if (profile)
+    info = `Crown glass · ${info}<br>Calculated viota profile · Ø${profile.diameterMm} mm`;
   addControls(`<div class="prescription">${info}</div>
     <button class="link" id="aimLens">${lens ? "Align lens to beam" : "Align to beam"}</button>
-    ${plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
+    ${profile?.plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);
   if (a.optic === "Slide") xyzControls(a);
   if (a.optic === "Pinhole") pinholeControls(a);
   if (band(a)) filterControls(a);
@@ -1335,7 +1348,7 @@ function opticControls(a: Assembly) {
       .querySelector(".prescription")!
       .insertAdjacentHTML(
         "beforeend",
-        `<p>${focalLengthMm} mm focal length · Ø${round(pupilMm)} mm pupil<br>Design range ${designNm.join("–")} nm</p><button class="link" id="replaceObjective">Replace objective · ${a.optic}</button>`,
+        `<p>${focalLengthMm} mm focal length · Ø${round(pupilMm)} mm pupil<br>Design range ${designNm.join("–")} nm</p><button class="link" id="replaceObjective">Replace objective · Ref. ${a.optic}</button>`,
       );
     button("replaceObjective").onclick = () => replacements("optic");
   }
@@ -1347,7 +1360,8 @@ function opticControls(a: Assembly) {
       else field.value = String(focalLength(a));
     };
   }
-  if (plano) button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
+  if (profile?.plano)
+    button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
 
   button("aimLens").onclick = () => {
     const next = lensAlignment(others())(a);
@@ -1578,7 +1592,7 @@ function inspect() {
   else if (a.role === "Sample") sampleControls(a);
   else if (a.role === "Beam splitter" && !interferometer()) {
     addControls(
-      `<label class="option"><input type="checkbox" id="glassCube" ${a.glassCube ? "checked" : ""}> Include glass delay</label><p>${cubeWidthMm} mm of N-BK7 per pass at normal incidence.</p>`,
+      `<label class="option"><input type="checkbox" id="glassCube" ${a.glassCube ? "checked" : ""}> Include glass delay</label><p>${cubeWidthMm} mm of crown glass per pass at normal incidence.</p>`,
     );
     input("glassCube").onchange = () =>
       edit({ ...a, glassCube: input("glassCube").checked });
@@ -1589,7 +1603,7 @@ function inspect() {
     );
   else if (a.role === "Balanced detector")
     addControls(
-      `<p>${balancedReceiver.id} · Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs at ${balancedReceiver.spacingMm} mm spacing. ${balancedReceiver.bandNm.join("–")} nm · ${balancedReceiver.bandwidthMhz} MHz</p><p>Use the reference arm mirrors to overlap the beams. Then center each spot with the output mirrors. The path lengths start at the last beam splitter.</p>`,
+      `<p>Ref. ${balancedReceiver.id} · Two Ø${2 * balancedReceiver.radiusMm} mm silicon inputs at ${balancedReceiver.spacingMm} mm spacing. ${balancedReceiver.bandNm.join("–")} nm · ${balancedReceiver.bandwidthMhz} MHz</p><p>Use the reference arm mirrors to overlap the beams. Then center each spot with the output mirrors. The path lengths start at the last beam splitter.</p>`,
     );
   else if (a.role === "Screen") screenControls(a);
   panel.querySelectorAll<HTMLButtonElement>("[data-knob]").forEach((b) => {
@@ -1650,7 +1664,7 @@ function setHeight(n: number) {
     });
   for (const post of posts) {
     const next = { ...b, post };
-    if (travel(next).fits) option(`TR${post}/M`, next);
+    if (travel(next).fits) option(`${post} mm post · Ref. TR${post}/M`, next);
   }
   option("Keep current post", { ...b, heightMm: r.height });
 }

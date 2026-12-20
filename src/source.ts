@@ -83,7 +83,7 @@ export function spectrum(nm: number) {
   };
 }
 
-// SCHOTT N-BK7 Sellmeier coefficients. Wavelength in micrometers.
+// Crown glass Sellmeier coefficients from the CC0 database in thirdparty/README.md.
 export function glassIndex(nm: number) {
   const s = (nm / 1000) ** 2;
   return Math.sqrt(

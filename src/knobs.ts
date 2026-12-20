@@ -30,7 +30,7 @@ export const knobs = {
   pitchRad: { ...mirror, label: "Pitch" },
   yawRad: { ...mirror, label: "Yaw" },
   stageMm: {
-    label: micrometer.id + " micrometer",
+    label: "Micrometer",
     limit: micrometer.limitMm,
     perTurn: micrometer.pitchMm,
     perPixel: 0.005,

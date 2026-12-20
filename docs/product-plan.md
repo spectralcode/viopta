@@ -51,14 +51,14 @@ Switching modes keeps the camera, selection, measurements, fit, alignment and si
 
 | Milestone | Scope | Exit test |
 | --- | --- | --- |
-| 0 · One mounted mirror | Validate one Thorlabs assembly. Snap its base, adjust height, inspect the parts and replace a post. Build both rendering modes. | The mirror holds its target through a feasible replacement. An impossible height shows a remedy. The same close-up works in both modes. |
+| 0 · One mounted mirror | Validate one mounted mirror. Snap its base, adjust height, inspect the parts and replace a post. Build both rendering modes. | The mirror holds its target through a feasible replacement. An impossible height shows a remedy. The same close-up works in both modes. |
 | 1 · Layout planner | Table presets and custom sizes, five Michelson items, manual assembly, measurements, collision and edge checks, undo, local save and export. | Find a deliberate collision and reopen with identical connections. |
-| 2 · First public demo | Live beam paths, sampled clipping checks, geometric lengths, screen hits, top view, parts CSV and GitHub Pages build. | Both arms return. Tilting a mirror separates the spots. Matching arms respects locks. |
+| 2 · First public demo | Live beam paths, sampled clipping checks, geometric lengths, screen hits, top view, parts CSV and static site build. | Both arms return. Tilting a mirror separates the spots. Matching arms respects locks. |
 | 3 · Interference | Optical path difference, ideal coherent signal and a fine displacement scan. | A half-wavelength mirror translation produces one signal period in the ideal case. |
 | 4 · Gaussian optics | Beam radius, waist position, focus, thin lenses and spatial interference. | Compare propagation and focus with analytic results. Flag unsupported cases. |
 | 5 · Ray bundles | Refracting surfaces, dispersion and detector spot diagrams. | Compare a known lens prescription with an independent reference at several field angles. |
 
-Later, add imperial hardware, cages, rails, stages, reusable assemblies, other manufacturers and local CAD import as experiments need them. Polarization, diffraction, partial coherence and tolerances each need separate validation.
+Later, add imperial hardware, cages, rails, stages, reusable assemblies, additional component families and local CAD import as experiments need them. Polarization, diffraction, partial coherence and tolerances each need separate validation.
 
 ## First usability test
 

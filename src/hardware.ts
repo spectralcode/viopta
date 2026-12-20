@@ -750,7 +750,7 @@ export function makeAssembly(
       tube(mount, 20, 0, z, 15, 37, black, 11).rotation.y = half;
       tube(mount, 31, 0, z, 16, 18, anodized, 14).rotation.y = half;
       tube(optic, 0, 0, z, 14, 1.6, glass).rotation.y = -Math.PI / 4;
-      if (real) marking(mount, "CM1-DCH/M", 32, 0, -21.6, z);
+      if (real) marking(mount, "DICHROIC", 32, 0, -21.6, z);
     } else if (id === "tube" || id === "stop") {
       cage(mount, z - 5, 10);
       tube(
@@ -779,7 +779,7 @@ export function makeAssembly(
       pad(optic, 0, 0, 348, 46, 46, 3, red);
       for (const i of sides)
         for (const j of sides) bolt(optic, i * 18, j * 18, 351, 2, 1.2, steel);
-      if (real) marking(optic, "CS165CU/M", 32, 0, 0, 351.1, "top");
+      if (real) marking(optic, "viota CMOS", 32, 0, 0, 351.1, "top");
       updateKit = (data) =>
         optic.position.set(
           data.sensorXMm ?? 0,
@@ -863,7 +863,7 @@ export function makeAssembly(
           cage(optic, 136, 9);
           pad(base, 18, 0, 5, 32, 14, 6, steel);
           bolt(base, 25, 0, 11, 4.5, 5, black);
-          if (real) marking(mount, "PH75/M", 14, 0, -12.1, 68);
+          if (real) marking(mount, "75 mm", 14, 0, -12.1, 68);
         }
       }
     } else {
@@ -873,7 +873,7 @@ export function makeAssembly(
       pad(mount, 0, 0, 5, w - 4, d - 16, 42, id === "lamp" ? black : red);
       pad(mount, 0, -d / 2 + 6, 5, w - 5, 5, 42, anodized);
       pad(mount, 0, 0, 47, w - 9, d - 20, 1, black);
-      if (real) marking(mount, spec.model, w * 0.52, 0, 15, 48.1, "top");
+      if (real) marking(mount, "viota", 22, 0, 15, 48.1, "top");
       if (id === "lamp")
         mesh(optic, ring(13, 0, 14, true), anodized, 0, -12, 48);
       else {
@@ -897,7 +897,7 @@ export function makeAssembly(
         if (real)
           marking(
             optic,
-            id === "driver" ? "LASER" : "K-CUBE",
+            id === "driver" ? "LASER" : id === "motorX" ? "X" : "Y",
             24,
             0,
             -13,
@@ -1006,7 +1006,7 @@ export function makeAssembly(
         0.07,
       );
       shadow.castShadow = shadow.receiveShadow = false;
-      marking(base, a.base, 17, 0, -w / 2 - 0.02, 5);
+      marking(base, "viota", 17, 0, -w / 2 - 0.02, 5);
     }
   }
 
@@ -1162,14 +1162,14 @@ export function makeAssembly(
       );
       marks.rotation.x = -Math.PI / 2;
       mesh(body, new T.BoxGeometry(27, 0.18, 0.12), dark, 75, 0, z + 6.7);
-      marking(body, micrometer.id, 10, 56, 0, 16.35, "side");
+      marking(body, "viota", 10, 56, 0, 16.35, "side");
     }
   }
 
   function addPost() {
     const h = a.postHolder;
     mesh(holder, holderBody(h, real), anodized);
-    if (real) marking(holder, "PH" + h + "/M", 13, 0, -12.4, h - 9);
+    if (real) marking(holder, h + " mm", 13, 0, -12.4, h - 9);
     const knob = new T.Group();
     knob.position.set(10, 0, h - 10);
     knob.rotation.y = Math.PI / 2;
@@ -1296,7 +1296,6 @@ export function makeAssembly(
         spacingMm,
         collarRadiusMm,
         radiusMm,
-        id,
       } = balancedReceiver;
       const front = diskYMm + frontMm;
       face(
@@ -1359,7 +1358,7 @@ export function makeAssembly(
         );
         mesh(optic, ring(1, 0.5, 8), brass, x, 3, h / 2 + 1);
       }
-      if (real) marking(optic, id, 23, 0, -6, h / 2 + 0.05, "top");
+      if (real) marking(optic, "viota Si", 23, 0, -6, h / 2 + 0.05, "top");
     } else {
       const {
         widthMm: w,
@@ -1542,7 +1541,7 @@ export function makeAssembly(
     face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
     face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
     if (real) {
-      marking(front, "KM100", 19, -1, -16.1, -20.3);
+      marking(front, "viota", 19, -1, -16.1, -20.3);
       mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
     }
     const gold = a.optic === "PF10-03-M01";
@@ -1703,7 +1702,7 @@ export function makeAssembly(
       ] as const)
         face(ring(r, 1.3, 7), m, x, -56, z);
     }
-    if (real) marking(mount, xyzStage.id, 32, 30, -57.5, 44);
+    if (real) marking(mount, "viota XYZ", 32, 30, -57.5, 44);
     const drives = (
       [
         ["focusUm", 57, 19, 30, 0],
@@ -1785,7 +1784,7 @@ export function makeAssembly(
           transparent: true,
           opacity: 0.48,
         });
-    if (real) marking(mount, "LMR1/M", 10, 0, -5.15, -18.5);
+    if (real) marking(mount, "Ø25.4", 10, 0, -5.15, -18.5);
     mesh(optic, lensGeometry(a), glass);
   }
 

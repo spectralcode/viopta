@@ -61,7 +61,7 @@
       >
         Confocal<span> microscope</span>
       </button>
-      <button id="tweezers" title="Open the EDU-OT3/M optical tweezers example">
+      <button id="tweezers" title="Open the portable optical tweezers example">
         Optical tweezers
       </button>
       <button id="examples">Examples</button>
@@ -266,8 +266,8 @@
           <button id="editND" hidden>
             ND filter <span id="filterOD"></span>
           </button>
-          <button id="editStage" title="Adjust the PT1 micrometer on mirror A">
-            <span id="stageLabel">Mirror A · PT1</span>
+          <button id="editStage" title="Adjust the micrometer on mirror A">
+            <span id="stageLabel">Mirror A · Stage</span>
             <span id="stagePosition"></span>
           </button>
           <label for="beamSize"
@@ -392,7 +392,9 @@
         </details>
         <div id="controls">
           <div id="inspector"></div>
-          <button id="info" data-icon="info">Model details</button>
+          <button id="info" data-icon="info">
+            Model details and compatibility
+          </button>
         </div>
       </aside>
       <footer>
@@ -416,18 +418,24 @@
         <button data-icon="close" aria-label="Close"></button>
       </form>
       <h2>Model details</h2>
+      <p id="modelNote">
+        Independent viota models. “Ref.” codes compare nominal dimensions or
+        functions. Verify fit before building.
+      </p>
       <p>
-        These simplified models include Thorlabs parts and generic hardware. Use
-        them for planning. Check actual drawings, screws and clearances before
-        building.
+        viota creates its own simulations for planning. No manufacturer supplies
+        or certifies these models. No affiliation or endorsement is implied.
+        Check drawings, threads, tolerances, clearances and optical
+        specifications for the hardware you intend to use.
       </p>
       <p>
         The table uses a 25 mm grid. Positions refer to the base center. On the
-        PT1 this is the inner table screw, midway between the two OCT posts at
-        mid-travel. Click a component to show the red rotation arrows. Click the
-        post to rotate only the post and mount. Select a knob or micrometer to
-        turn it with circular arrows. Hold Shift for fine adjustment. R and
-        Shift+R turn the whole assembly 90° in either direction.
+        micrometer stage this is the inner table screw, midway between the two
+        OCT posts at mid-travel. Click a component to show the red rotation
+        arrows. Click the post to rotate only the post and mount. Select a knob
+        or micrometer to turn it with circular arrows. Hold Shift for fine
+        adjustment. R and Shift+R turn the whole assembly 90° in either
+        direction.
       </p>
       <p>
         Height estimates allow 15 mm of post engagement and reserve 10 mm at the
@@ -435,10 +443,10 @@
         holder.
       </p>
       <p>
-        Placement checks base footprints and reserves the full PT1 travel.
+        Placement checks base footprints and reserves the full stage travel.
         Realistic mode shows one mirror reflection in perspective view. Beam
-        glow is illustrative. Outside 380–780 nm, colors are symbolic. The
-        LB1471 and LB1676 lens profiles use Thorlabs Zemax dimensions.
+        glow is illustrative. Outside 380–780 nm, colors are symbolic. viota
+        calculates its own lens profiles from nominal focal lengths.
       </p>
       <p>
         Choose File → New project, then Measure for step-by-step placement. Drag
@@ -467,7 +475,7 @@
         complementary outputs. Leaf OCT uses two steering mirrors before the
         first cube and two on each output. Match the two distances from the
         second cube to the balanced detector. Adjust the reference ND filter and
-        move the PT1 to compare the leaf echoes with a single reflector. The
+        move the stage to compare the leaf echoes with a single reflector. The
         A-scan shows optical depth in air relative to equal paths. Beam geometry
         and spatial overlap use the center wavelength. Beam path brightens weak
         OCT returns for visibility without changing the detector readings.
