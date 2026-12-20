@@ -223,6 +223,60 @@ test("angled bases check their own edges and can realign both screws", () => {
   assert.equal(gridCorrection(rotate(a, gridCorrection(a))), 0);
   assert.equal(gridCorrection({ ...a, base: "direct" }), 0);
 });
+test("each base slot keeps its screw and washer only over a reachable hole", () => {
+  for (const base of ["BA1/M", "BA2/M"]) {
+    const a = standardAssembly(base);
+    const { root, update } = makeAssembly(a, false);
+    function check(assembly, count) {
+      update(assembly);
+      root.updateMatrixWorld();
+      for (const name of ["washers", "screws"]) {
+        const parts = root
+          .getObjectByName(name)
+          .children.filter((p) => p.visible);
+        assert.equal(parts.length, count * (name === "washers" ? 1 : 3));
+        for (const part of parts) {
+          const { x, y } = part.getWorldPosition(new Vector3());
+          for (const n of [x, y])
+            assert.ok(Math.abs((n % table.pitch) - table.pitch / 2) < 1e-8);
+        }
+      }
+    }
+    check(a, 2);
+    check(rotate(a, Math.PI / 4), 0);
+    // Pivot about the right screw. The left slot misses the grid.
+    check(
+      {
+        ...rotate(a, Math.PI / 6),
+        xMm: 312.5 - 25 * Math.cos(Math.PI / 6),
+        yMm: 200,
+      },
+      1,
+    );
+    check(turnAssembly(a, 1), 2);
+    check({ ...a, xMm: a.xMm + 6 }, 2);
+    check({ ...a, xMm: a.xMm + 7 }, 0);
+    check({ ...a, yMm: a.yMm + 2 }, 0);
+    check(rotate(a, Math.PI / 4, true), 2);
+    dispose(root);
+  }
+});
+test("turning a PT1 keeps the carriage bolts and only the aligned table anchor", () => {
+  const [a] = michelson();
+  const { root, update } = makeAssembly(a, false);
+  update(rotate(a, Math.PI / 4));
+  for (const name of ["washers", "screws"])
+    assert.ok(
+      root.getObjectByName(name).children.every((part) => part.visible),
+    );
+  const stage = root.getObjectByName("stage");
+  const hidden = () => stage.children.filter((part) => !part.visible);
+  assert.equal(hidden().length, 2);
+  assert.ok(hidden().every((part) => part.position.x === table.pitch));
+  update(turnAssembly(a, 1));
+  assert.equal(hidden().length, 0);
+  dispose(root);
+});
 function picture(result, size = 128, area) {
   const image = new Uint8ClampedArray(size * size * 4);
   pattern(result, image, size, area);

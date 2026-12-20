@@ -3,6 +3,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   bases,
+  baseSlot,
   cageScrew,
   carriage,
   detectorHead,
@@ -442,6 +443,38 @@ function lensGeometry(a: Assembly) {
   return new T.LatheGeometry([...back, ...front.reverse()], 72);
 }
 
+const bevelMm = 0.36;
+
+// Each opening is shorter than one pitch. Only the nearest table hole
+// can fit. Test the M6 shank in plate coordinates, including the bevel.
+function tableHole(a: Assembly, x: number, y: number) {
+  const angle = a.baseRotationRad ?? 0;
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  const nearest = (n: number) =>
+    (Math.floor(n / table.pitch) + 0.5) * table.pitch;
+  const hx = nearest(a.xMm + c * x - s * y);
+  const hy = nearest(a.yMm + s * x + c * y);
+  if (hx < 0 || hx > table.width || hy < 0 || hy > table.depth) return;
+  const u = c * (hx - a.xMm) + s * (hy - a.yMm);
+  const v = c * (hy - a.yMm) - s * (hx - a.xMm);
+  const dx = Math.abs(u - x),
+    dy = Math.abs(v - y);
+  if (a.stageMm !== undefined || a.optic === "Slide") {
+    // The PT1 screw head sits in a recess. The XYZ base has round bores.
+    const clearance = a.stageMm !== undefined ? 5.8 - 4.8 : 4 - 3 - bevelMm;
+    if (Math.hypot(dx, dy) > clearance + 1e-8) return;
+  } else {
+    const { halfLength, halfWidth, corner } = baseSlot;
+    const r = Math.hypot(
+      Math.max(0, dx - halfLength + corner),
+      Math.max(0, dy - halfWidth + corner),
+    );
+    if (r > corner - 3 - bevelMm + 1e-8) return;
+  }
+  return { x: u, y: v };
+}
+
 export function makeAssembly(a: Assembly, real: boolean) {
   const root = new T.Group();
   function part(name: string) {
@@ -460,7 +493,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
   const steel = finish(0xb7b7b6, 0.8, 0.49, real, "turned"),
     brass = finish(0xcda060, 0.8, 0.51, real, "turned");
   const dark = finish(0x080a0c, 0.85, 0.76, real);
-  const edge = real ? 0.36 : 0;
+  const edge = real ? bevelMm : 0;
   const onStage = a.stageMm !== undefined;
   let moveSlide: ((data: Assembly) => void) | undefined;
   const stageOwner = onStage && a.role !== "Reference 2";
@@ -499,42 +532,64 @@ export function makeAssembly(a: Assembly, real: boolean) {
     if (socket) shape.holes.push(bore(r * 0.58 + bevel, 6));
     // Smooth the cylinder while keeping the six socket walls flat.
     const head = plate(shape, h, bevel, real ? 36 : 18);
-    mesh(body, toCreasedNormals(head, Math.PI / 10), m, x, y, z);
+    const cap = mesh(body, toCreasedNormals(head, Math.PI / 10), m, x, y, z);
     if (socket) {
       const floor = z + h - Math.min(1.2, h * 0.45);
-      mesh(body, new T.CircleGeometry(r * 0.65, 6), dark, x, y, floor);
+      return [
+        cap,
+        mesh(body, new T.CircleGeometry(r * 0.65, 6), dark, x, y, floor),
+      ];
     }
+    return [cap];
   }
   const baseParts = [base];
-  if (a.base !== "direct") {
+  const anchors: { x: number; y: number; parts: T.Mesh[] }[] = [];
+  function baseFasteners() {
     const washers = part("washers"),
       screws = part("screws");
     baseParts.push(washers, screws);
-    const w = bases[a.base].width;
-    const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
-    for (const x of [-25, 25]) {
-      shape.holes.push(rounded(x - 9.8, -3.9, 19.6, 7.8, 3.8));
-      // The transverse slots take 1/4-20 screws in the PT1 carriage.
-      const u = onStage ? Math.sign(x) * 2 * micrometer.holePitchMm : x;
-      const v = onStage ? micrometer.holePitchMm - table.pitch / 2 : 0;
-      mesh(
+    return (x: number, y: number, z: number) => {
+      const disk = mesh(
         washers,
         ring(washer.outerMm / 2, washer.innerMm / 2, washer.thicknessMm),
         steel,
-        u,
-        v,
-        10,
+        x,
+        y,
+        z,
       );
       const length = onStage ? 19.05 : 20;
-      mesh(
+      const top = z + washer.thicknessMm;
+      const shank = mesh(
         screws,
         ring(onStage ? 3.175 : 3, 0, length),
         steel,
-        u,
-        v,
-        10 + washer.thicknessMm - length,
+        x,
+        y,
+        top - length,
       );
-      bolt(screws, u, v, 10 + washer.thicknessMm, 5, 6, steel);
+      const head = bolt(screws, x, y, top, 5, 6, steel);
+      if (!onStage) anchors.push({ x, y, parts: [disk, shank, ...head] });
+    };
+  }
+  if (a.base !== "direct") {
+    const fasten = baseFasteners();
+    const w = bases[a.base].width;
+    const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
+    const { halfLength, halfWidth, corner } = baseSlot;
+    for (const x of [-25, 25]) {
+      shape.holes.push(
+        rounded(
+          x - halfLength,
+          -halfWidth,
+          2 * halfLength,
+          2 * halfWidth,
+          corner,
+        ),
+      );
+      // The transverse slots take 1/4-20 screws in the PT1 carriage.
+      const u = onStage ? Math.sign(x) * 2 * micrometer.holePitchMm : x;
+      const v = onStage ? micrometer.holePitchMm - table.pitch / 2 : 0;
+      fasten(u, v, 10);
     }
     if (!a.post) shape.holes.push(bore(3.9));
     mesh(base, plate(shape, 10, edge), black);
@@ -598,9 +653,13 @@ export function makeAssembly(a: Assembly, real: boolean) {
       0,
       2,
     );
-    for (const x of [-table.pitch / 2, table.pitch / 2]) {
-      mesh(body, new T.CircleGeometry(5.8, 48), dark, x, 0, 11.05);
-      bolt(body, x, 0, 11.1, 4.8, 2.4, steel);
+    for (const x of [0, table.pitch]) {
+      mesh(stage, new T.CircleGeometry(5.8, 48), dark, x, 0, 11.05);
+      anchors.push({
+        x,
+        y: 0,
+        parts: bolt(stage, x, 0, 11.1, 4.8, 2.4, steel),
+      });
     }
     const deck = rounded(-l / 2 + 0.3, -w / 2 + 0.3, l - 0.6, w - 0.6, 0.9);
     function drill(x: number, y: number, r: number) {
@@ -1124,8 +1183,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
         mesh(optic, new T.BoxGeometry(35.6, 1.05, 25.2), glass);
       } else if (a.optic === "Slide") {
         // The deck center is the anchor. Two DRV3 drives point right and one faces the user.
-        const washers = part("washers"),
-          screws = part("screws");
+        const fasten = baseFasteners();
         const foot = rounded(-30, -82, 112, 112, 4);
         for (const [x, y] of [
           [75, 0],
@@ -1134,16 +1192,7 @@ export function makeAssembly(a: Assembly, real: boolean) {
           [50, -75],
         ]) {
           foot.holes.push(bore(4, 36, x, y));
-          mesh(washers, ring(6, 3.2, washer.thicknessMm), steel, x, y, 7.1);
-          mesh(
-            screws,
-            ring(3, 0, 20),
-            steel,
-            x,
-            y,
-            7.1 + washer.thicknessMm - 20,
-          );
-          bolt(screws, x, y, 7.1 + washer.thicknessMm, 5, 6, steel);
+          fasten(x, y, 7.1);
         }
         for (const x of [-25, 76])
           for (const y of [-76, 25]) foot.holes.push(bore(4, 36, x, y));
@@ -1324,6 +1373,13 @@ export function makeAssembly(a: Assembly, real: boolean) {
     root.position.set(data.xMm, data.yMm, 0);
     for (const group of root.children)
       group.rotation.z = data.baseRotationRad ?? 0;
+    for (const { x, y, parts } of anchors) {
+      const hole = tableHole(data, x, y);
+      for (const part of parts) {
+        part.visible = !!hole;
+        if (hole) part.position.set(hole.x, hole.y, part.position.z);
+      }
+    }
     holder.position.z = baseHeight(data);
     if (data.stageMm !== undefined) {
       const { x, y } = carriage(data);

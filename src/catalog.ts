@@ -193,6 +193,7 @@ export type Base = keyof typeof bases;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
+export const baseSlot = { halfLength: 9.8, halfWidth: 3.9, corner: 3.8 };
 // Thorlabs PT1, drawing 2824-E0W. The table anchor is the inboard screw.
 export const micrometer = {
   id: "PT1",

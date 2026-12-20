@@ -9,6 +9,7 @@ import {
   directions,
   isOct,
   replaceAssembly,
+  snap,
   footprint,
   footprintOffset,
   offset,
@@ -1336,6 +1337,7 @@ export function hit(e: PointerEvent) {
     camera,
   );
   for (const { object } of ray.intersectObjects(models.map((m) => m.root))) {
+    if (!object.visible) continue;
     let root = object;
     while (root.parent && root.parent !== scene) root = root.parent;
     const index = models.findIndex((m) => m.root === root);
@@ -1413,7 +1415,11 @@ export function thumbnailUrl(a: Assembly, part = "") {
   return cache.get(key)!;
 }
 export function renderThumbnail(a: Assembly, part = "") {
-  const sample = makeAssembly(a, real);
+  // Cached parts previews show the supplied hardware even when it cannot fit here.
+  const sample = makeAssembly(
+    snap({ ...a, baseRotationRad: 0 }, a.xMm, a.yMm),
+    real,
+  );
   const obj = part ? sample.root.getObjectByName(part)! : sample.root;
   const preview = new T.Scene();
   preview.add(obj);

@@ -25,7 +25,7 @@ Select a mirror knob, a PT1 or XYZ micrometer, or either pinhole offset knob. Dr
 
 One full turn moves the PT1 by 635 µm. The simulated XYZ drives use 500 µm per turn, the pinhole uses 50 µm and mirror tilt changes by about 9.67 mrad. These are simulation settings. Fine mode reduces the motion per turn so you can resolve small changes in the detector.
 
-An **Off grid** position lets you simulate alignment between holes. Check how you would fasten the assembly before building it. **Align to grid** restores the nearest grid position and corrects the base angle if needed.
+An **Off grid** position lets you simulate alignment between holes. Table screws stay centered on reachable holes as the base moves or rotates. When a screw no longer fits, it and its washer disappear from the 3D view. **Parts** still lists the supplied hardware. **Align to grid** restores the nearest grid position and corrects the base angle if needed.
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 
