@@ -33,11 +33,30 @@ Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
 
+## Build from an empty table
+
+1. Choose **File → New project**. You can undo this action.
+2. Select **Measure** and pick a display. Click the suggested part to place it at the indicated coordinates. Each click adds one assembly. You can move it, replace it or undo the placement.
+3. Use **Add** at any time for a custom layout. The × beside a suggestion hides the suggestions. Select the measurement again to bring them back.
+
+| Measurement | What to place |
+| --- | --- |
+| **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add the LB1471 before the cube and use unequal arm lengths. |
+| **OCT signal** | Place a swept source, two 50/50 cubes, a reflective sample, the reference mirror pair on a shared PT1, and both **Detector +** and **Detector −**. Aim one head at each output of the second cube. |
+| **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, objective and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
+| **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
+
+**Add → Silver mirror** and **Gold mirror** include a PT1 mounting option. The same cube splits or recombines beams. Rotate it 90° to switch the reflected direction. When placing a mirror or detector on a beam, viota turns its face toward the incoming light. Press **R** to override automatic alignment.
+
+Drag a measurement title to move its panel. Click to collapse it. Select a screen to see its interferogram. One measurement panel and the live plot can be open together. **Measure → Hide measurement** leaves the hardware and readings in place.
+
+To adapt a running example, choose **Measure → Edit as project**. This keeps the current settings and unlocks all the assemblies. Switching to a different measurement in an example also makes an editable project.
+
 ## Save and open projects
 
 Choose **File → Save project** (Ctrl+S) to download an editable `.viota.json` file. **File → Open project** (Ctrl+O) reads it locally, including offline. On Mac, use Command instead of Ctrl. **File → Save image** downloads a PNG of the current view.
 
-The versioned file contains the active table, assemblies, beam height and optical settings. Saving an edited example includes your changes. The table behind **Exit demo**, undo history, camera and display preferences stay out of the file.
+The versioned file contains the active table, assemblies, beam height, optical settings and measurement choice. Saving an edited example includes your changes. The table behind **Exit demo**, undo history, camera and display preferences stay out of the file.
 
 viota checks the file before replacing your setup. **Undo** brings the previous setup back. On small screens, find **Undo** and **Redo** under **File**.
 
@@ -123,7 +142,8 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 - Mirror A uses the standard Thorlabs PT1 with ±12.7 mm of ideal travel from center. Mirror B stays fixed. The model assumes two recessed M6 table screws and a transverse BA1/M base fastened to the imperial carriage with two 1/4-20 screws and washers. X and Y locate the post at mid-travel. The geometry is approximate and omits backlash, wobble and readout error.
 - The OCT reference uses one PT1 with a proposed 75 × 140 × 10 mm adapter plate and four 1/4-20 screws with washers. Two posts 100 mm apart support KM100 mounts on offset plates. The coordinates refer to the inner table screw. Verify load, clearances and fastener engagement before using real hardware.
 - The OCT model integrates the fields over two ideal 4 mm detector disks. It assumes constant power during a sweep, Gaussian instantaneous linewidth and fixed beam geometry, dispersion and spatial overlap at the center wavelength. It omits sample scattering, detector electronics, noise and polarization-dependent losses. A wavelength-linear sweep is resampled uniformly in wavenumber. The A-scan uses background subtraction, a Hann window, a zero-padded Fourier transform and peak interpolation. The peak readout suppresses signals below 0.01% of source power and flags undersampling.
-- The free table traces each source independently through spherical lenses and plane mirrors, up to 24 encounters. A source reports rays that meet different parts or end differently from the center ray. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
+- The free table follows the geometry of each source, lens, mirror and splitter. A path stops after 24 encounters or six cube passes to bound feedback loops. Each ideal cube divides power equally. The interferogram combines up to two paths from the strongest incident source. OCT uses the first swept source and up to two paths at each balanced detector head. A project supports one balanced pair and one shared PT1 mirror pair.
+- A source reports rays that meet different parts or end differently from the center ray. Realistic mode uses single-bounce mirror reflections in perspective view. The glow in air and the spot brightness are illustrative. Wavelengths outside 380–780 nm use false color.
 - Realistic mode integrates scattered light through the beam volume. Its width follows the propagated envelope, with a small minimum width for visibility. For clipped and uniform beams the renderer samples the transverse field halfway along each segment. Fast mode uses a single sample and an idealized profile. Both use the same detector calculation.
 - Gaussian diameter is measured at 1/e² intensity at the emitting aperture. The half-angle is the signed geometric slope at that radius. Zero gives a flat wavefront and negative values converge. Clipping counts sample 317 geometric rays within the diameter using Snell's law and wavelength-dependent N-BK7 dispersion. Small objects can fall between samples.
 - The Michelson detector combines two complex scalar fields at one output of an ideal 50/50 splitter. Each lens pass includes both surface powers, glass thickness and optical path. Wavefront curvature and Gouy phase follow a Gaussian reference. Uniform profiles and aperture diffraction use scaled Fresnel propagation on a 128 × 128 grid. The detector reduces exposure at tight foci. Fringe contrast fades between four and two display pixels per fringe to prevent moiré. Zooming resamples the fields in the visible area. The 3D screen always shows the full pattern.

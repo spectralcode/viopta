@@ -361,8 +361,10 @@ export function standardAssembly(
   base: Base,
   optic?: Optic,
   heightMm = 85,
+  support?: Pick<Assembly, "role" | "stageMm">,
 ): Assembly {
   const seed = {
+    ...support,
     base,
     optic,
     xMm: 287.5,

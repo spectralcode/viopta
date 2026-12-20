@@ -38,9 +38,14 @@ import {
 } from "../src/interference.ts";
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
+import { instruments } from "../src/builder.ts";
 
 test("every Add menu entry has an offline preview", () => {
-  const ids = [...Object.keys(optics), ...starters.map(([id]) => id)];
+  const ids = [
+    ...Object.keys(optics),
+    ...Object.keys(instruments),
+    ...starters.map(([id]) => id),
+  ];
   assert.deepEqual(Object.keys(thumbnails).sort(), ids.sort());
   for (const id of ids)
     assert.match(thumbnails[id], /^data:image\/webp;base64,UklGR/, id);

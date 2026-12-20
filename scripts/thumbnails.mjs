@@ -1,5 +1,6 @@
 // Run from the browser console on the Vite dev server.
 import { optics, standardAssembly, starters } from "../src/catalog.ts";
+import { instrument, instruments } from "../src/builder.ts";
 import { renderThumbnail } from "../src/view.ts";
 
 document.getElementById("realistic").click();
@@ -9,6 +10,11 @@ const preview = (assembly, part) =>
 for (const id of Object.keys(optics))
   images[id] = preview(standardAssembly("BA1/M", id), "optic");
 for (const [id, assembly] of starters) images[id] = preview(assembly);
+for (const id of Object.keys(instruments))
+  images[id] = preview(
+    instrument(id, "BA1/M", 105),
+    id === "Reference 1" ? "" : "optic",
+  );
 
 const link = document.createElement("a");
 link.href = URL.createObjectURL(

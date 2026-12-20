@@ -1,13 +1,13 @@
 import { clamp, screenWidthMm, type Assembly } from "./catalog.ts";
 import {
   fullDetector,
+  incident,
   pattern,
-  type trace,
+  type Fields,
   type traceFree,
 } from "./interference.ts";
 import { output } from "./source.ts";
-
-type Fields = ReturnType<typeof trace>;
+import { diodePower } from "./oct.ts";
 
 // Independent sources add in power. The trace has already applied the
 // photodiode's finite aperture to the field, including off-center hits.
@@ -19,13 +19,20 @@ export function collectedPower(
     sourceMw = 0,
     swept = false;
   const wavelengths = new Set<number>();
+  const sources = new Set<Assembly>();
   for (const beam of beams) {
     if (beam.stop !== "Photodetector" || beam.route.at(-1) !== sensor) continue;
     const power = output(beam.light);
-    if (!power) continue;
+    if (!power || sources.has(beam.source)) continue;
+    sources.add(beam.source);
     sourceMw += power;
     swept ||= beam.light.sweepNm > 0;
-    powerMw += power * beam.weight * beam.transverse.power;
+    const shared = beams.some(
+      (b) => b !== beam && b.source === beam.source && b.receiver === sensor,
+    );
+    powerMw += shared
+      ? diodePower(incident(sensor, beams, beam.source))
+      : power * beam.weight * beam.transverse.power;
     wavelengths.add(beam.light.wavelengthNm);
   }
   return { powerMw, sourceMw, wavelengths: [...wavelengths], swept };

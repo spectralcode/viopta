@@ -16,6 +16,12 @@ import {
   type Assembly,
 } from "./catalog.ts";
 import { isKnob, knobs } from "./knobs.ts";
+import {
+  instruments,
+  measurements,
+  uniquePart,
+  type Measurement,
+} from "./builder.ts";
 import { defaults, lightLimits, sweepSamples } from "./source.ts";
 
 export const examples = {
@@ -27,6 +33,7 @@ export const examples = {
 export type Project = {
   beamHeightMm: number;
   assemblies: Assembly[];
+  measurement?: Measurement;
   example?: keyof typeof examples;
   workspace?: Project;
 };
@@ -38,6 +45,7 @@ export function serializeProject({
   beamHeightMm,
   example,
   assemblies,
+  measurement,
 }: Project) {
   const file = {
     format: "viota",
@@ -45,6 +53,7 @@ export function serializeProject({
     table,
     beamHeightMm,
     example,
+    measurement,
     assemblies,
   };
   return JSON.stringify(file, null, 2) + "\n";
@@ -105,7 +114,11 @@ function validSetting(key: string, value: unknown) {
   }
 }
 
-function validAssembly(v: unknown, station?: Assembly): v is Assembly {
+function validAssembly(
+  v: unknown,
+  fixed: boolean,
+  station?: Assembly,
+): v is Assembly {
   if (!record(v)) return false;
   const {
     base,
@@ -125,12 +138,28 @@ function validAssembly(v: unknown, station?: Assembly): v is Assembly {
   if (
     !keyOf(bases, base) ||
     (optic !== undefined && !keyOf(optics, optic)) ||
-    ![xMm, yMm, heightMm, rotationRad].every(Number.isFinite) ||
-    role !== station?.role ||
-    (v.stageMm !== undefined) !== (station?.stageMm !== undefined)
+    ![xMm, yMm, heightMm, rotationRad].every(Number.isFinite)
   )
     return false;
 
+  if (fixed) {
+    if (
+      role !== station?.role ||
+      (v.stageMm !== undefined) !== (station?.stageMm !== undefined)
+    )
+      return false;
+  } else {
+    const pair = role === "Reference 1" || role === "Reference 2";
+    if (pair && (v.stageMm === undefined || base !== "direct")) return false;
+    if (v.stageMm !== undefined && (!optic || optics[optic].type !== "Mirror"))
+      return false;
+    if (
+      role !== undefined &&
+      !pair &&
+      (optic || !keyOf(instruments, role) || role === "Swept source")
+    )
+      return false;
+  }
   if (
     station &&
     (optic && optics[optic].type) !==
@@ -143,7 +172,9 @@ function validAssembly(v: unknown, station?: Assembly): v is Assembly {
       : depthMm !== undefined || reflectivity !== undefined
   )
     return false;
-  const swept = !!station?.light?.sweepNm;
+  const swept = fixed
+    ? !!station?.light?.sweepNm
+    : record(light) && !!light.sweepNm;
   if (
     (light !== undefined || swept) &&
     (optic !== "Source" || !validLight(light, swept))
@@ -170,7 +201,7 @@ export function parseProject(text: string): Project {
     throw new Error(
       "Unsupported project version. Open it in a compatible version of viota.",
     );
-  const { table: size, example, beamHeightMm, assemblies } = file;
+  const { table: size, example, beamHeightMm, assemblies, measurement } = file;
   if (
     !record(size) ||
     size.width !== table.width ||
@@ -181,6 +212,9 @@ export function parseProject(text: string): Project {
   if (
     !between(beamHeightMm, 1, 300) ||
     !Array.isArray(assemblies) ||
+    (measurement !== undefined &&
+      measurement !== "Off" &&
+      !keyOf(measurements, measurement)) ||
     (example !== undefined && !keyOf(examples, example))
   )
     throw new Error("Invalid project settings. Choose another file.");
@@ -192,7 +226,8 @@ export function parseProject(text: string): Project {
   const items: Assembly[] = [];
   for (const a of assemblies) {
     if (
-      !validAssembly(a, stations[items.length]) ||
+      !validAssembly(a, !!stations.length, stations[items.length]) ||
+      (uniquePart(a) && items.some((b) => b.role === a.role)) ||
       !fitsTable(a) ||
       overlaps(a, items) ||
       ((a.post || a.optic === "Slide") && !travel(a).fits)
@@ -207,11 +242,12 @@ export function parseProject(text: string): Project {
   const [first, second] = items.filter(foldMirror);
   if (
     first &&
-    (first.xMm !== second.xMm ||
+    (!second ||
+      first.xMm !== second.xMm ||
       first.yMm !== second.yMm ||
       first.stageMm !== second.stageMm ||
       (first.baseRotationRad ?? 0) !== (second.baseRotationRad ?? 0))
   )
     throw new Error("Both OCT reference mirrors must share one stage.");
-  return { beamHeightMm, example, assemblies: items };
+  return { beamHeightMm, example, measurement, assemblies: items };
 }

@@ -1,0 +1,145 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  michelson,
+  mirrorOffsetMm,
+  oct,
+  standardAssembly,
+} from "../src/catalog.ts";
+import { freeLayout, instrument, nextPart, placement } from "../src/builder.ts";
+import {
+  incident,
+  pattern,
+  trace,
+  traceBranches,
+} from "../src/interference.ts";
+import { collectedPower } from "../src/detector.ts";
+import { balanced, scan } from "../src/oct.ts";
+import { detectorScans } from "../src/microscope.ts";
+import { parseProject, serializeProject } from "../src/project.ts";
+
+function build(measurement) {
+  let project = { beamHeightMm: 105, assemblies: [], measurement };
+  for (let i = 0; i < 12; i++) {
+    const a = nextPart(measurement, project.assemblies, 105);
+    if (!a) return project.assemblies;
+    project.assemblies.push(...placement(a));
+    project = parseProject(serializeProject(project));
+    assert.equal(project.measurement, measurement);
+    assert.ok(!project.example);
+  }
+  assert.fail("Unfinished build");
+}
+const paths = (items) =>
+  traceBranches(
+    items.find((a) => a.optic === "Source"),
+    items,
+  );
+function image(fields) {
+  const pixels = new Uint8ClampedArray(128 * 128 * 4);
+  pattern(fields, pixels, 128);
+  return Buffer.from(pixels);
+}
+
+test("a free Michelson matches the example and keeps working with one arm", () => {
+  const items = build("Interferogram").reverse();
+  const screen = items.find((a) => a.role === "Screen");
+  const result = () => incident(screen, paths(items));
+  const initial = image(result());
+  assert.ok(initial.equals(image(trace(michelson()))));
+  const stage = items.find((a) => a.stageMm !== undefined);
+  stage.stageMm = 0.000133;
+  assert.ok(!initial.equals(image(result())));
+  items.splice(items.indexOf(stage), 1);
+  assert.equal(result().count, 1);
+  screen.rotationRad += Math.PI;
+  assert.equal(result().count, 0);
+});
+
+test("OCT uses the physical balanced heads and the traveling reference pair", () => {
+  const items = build("OCT signal").reverse();
+  const read = () => {
+    const beams = paths(items);
+    const head = (role) =>
+      incident(
+        items.find((a) => a.role === role),
+        beams,
+        items.find((a) => a.optic === "Source"),
+      );
+    return balanced(head("Detector +"), head("Detector −"));
+  };
+  const expected = scan(oct()),
+    initial = read();
+  assert.ok(Math.abs(expected.peakMm - initial.peakMm) < 1e-8);
+  assert.ok(
+    initial.signal.every((x, i) => Math.abs(x - expected.signal[i]) < 1e-7),
+  );
+  for (const a of items) if (a.stageMm !== undefined) a.stageMm = 0.125;
+  assert.ok(Math.abs(read().peakMm - 0.075) < 0.001);
+  items.find((a) => a.role === "Detector +").yMm -= 75;
+  assert.equal(read().plusMw, 0);
+  assert.ok(read().minusMw > 0);
+});
+
+test("a user-built microscope produces a scan with or without the pinhole", () => {
+  const items = build("Confocal image");
+  const measure = () => detectorScans(paths(items)[0], items).scans[0];
+  const closed = measure();
+  assert.ok(closed.image && closed.signal > 0);
+  items.splice(
+    items.findIndex((a) => a.optic === "Pinhole"),
+    1,
+  );
+  assert.ok(measure().signal > closed.signal);
+});
+
+test("a Mach-Zehnder with independent mirrors splits and recombines without a template", () => {
+  const at = (a, xMm, yMm, rotationRad = 0) => ({
+    ...a,
+    xMm,
+    yMm,
+    rotationRad,
+  });
+  const cube = instrument("Beam splitter", "direct", 105);
+  const mirror = standardAssembly("direct", "PF10-03-P01", 105);
+  const shift = +(mirrorOffsetMm / Math.sqrt(2)).toFixed(3);
+  const screen = at(
+    instrument("Screen", "direct", 105),
+    562.5,
+    312.5,
+    Math.PI / 2,
+  );
+  const diode = at(
+    standardAssembly("direct", "Photodiode", 105),
+    462.5,
+    412.5,
+    Math.PI,
+  );
+  const items = [
+    screen,
+    diode,
+    at(cube, 462.5, 312.5),
+    at(mirror, 162.5 - shift, 312.5 + shift, Math.PI / 4),
+    at(mirror, 462.5 + shift, 112.5 - shift, (-3 * Math.PI) / 4),
+    at(cube, 162.5, 112.5),
+    at(standardAssembly("direct", "Source", 105), 62.5, 112.5),
+  ];
+  parseProject(serializeProject({ beamHeightMm: 105, assemblies: items }));
+  const beams = paths(items);
+  assert.equal(incident(screen, beams).count, 2);
+  assert.ok(collectedPower(diode, beams).powerMw < 0.001);
+  items[3].yawRad = 0.0007;
+  assert.ok(collectedPower(diode, paths(items)).powerMw > 1);
+});
+
+test("shared hardware cannot be orphaned or duplicated in a saved layout", () => {
+  const assemblies = freeLayout(oct());
+  const check = () =>
+    parseProject(serializeProject({ beamHeightMm: 105, assemblies }));
+  check();
+  assemblies.push({ ...assemblies[6], yMm: 62.5 });
+  assert.throws(check);
+  assemblies.pop();
+  assemblies.splice(3, 1);
+  assert.throws(check);
+});

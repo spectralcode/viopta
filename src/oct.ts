@@ -1,30 +1,21 @@
 import FFT from "fft.js";
 import { diodeRadiusMm, type Assembly } from "./catalog.ts";
-import { trace } from "./interference.ts";
-import { output, visibility } from "./source.ts";
+import { trace, type Fields } from "./interference.ts";
+import { output, visibility, type Light } from "./source.ts";
 
 let fft: FFT;
-type Output = ReturnType<typeof trace>;
-type Arm = Output["a"];
 
 // Integrate the incident fields over the active disk. Hold transverse modes and
 // dispersion fixed at the center wavelength during the sweep.
 function diode(
-  { detector, horizontal, screen, light }: Output,
-  outputs: Output[],
+  { horizontal, screen, light }: Fields,
+  a?: Fields["a"],
+  b?: Fields["b"],
+  sign = 1,
 ) {
-  // Both outputs trace the same incoming arms. Count each interception once,
-  // including the single unsplit beam before the first cube.
-  const a = outputs.find(({ a }) => a.receiver === detector)?.a;
-  const b = outputs.find(({ b }) => b.splitIndex && b.receiver === detector)?.b;
-  // The interference sign follows the output of the recombiner, even if
-  // the user swaps the two heads. A direct hit contributes only DC power.
-  const pair = outputs.find((port) => port.a === a && port.b === b);
-  const mixed = pair && pair.a.returnIndex && pair.b.returnIndex;
-  const sign = !mixed ? 0 : pair === outputs[0] ? 1 : -1;
   const dark = { re: 0, im: 0, path: 0 };
   // Project the disk area perpendicular to the incoming ray.
-  const weight = (arm?: Arm) =>
+  const weight = (arm?: Fields["a"]) =>
     arm
       ? arm.weight *
         Math.abs(arm.exit.x * horizontal.y - arm.exit.y * horizontal.x)
@@ -33,7 +24,7 @@ function diode(
     wb = weight(b);
   const pitch = diodeRadiusMm / 24;
   const p = screen.clone();
-  const difference = mixed ? pair.a.opticalLength - pair.b.opticalLength : 0;
+  const difference = a && b && sign ? a.opticalLength - b.opticalLength : 0;
   const delay = Math.abs(difference) < 1e-10 ? 0 : difference;
   const k = (2 * Math.PI * 1e6) / light.wavelengthNm;
   let dc = 0,
@@ -69,6 +60,40 @@ function diode(
 export function scan(items: Assembly[]) {
   const plus = trace(items, "Detector +"),
     minus = trace(items, "Detector −");
+  const outputs = [plus, minus];
+  // Count each interception once. The phase follows the output of the
+  // recombiner even when the two detector heads exchange positions.
+  const [positive, negative] = outputs.map((head) => {
+    const a = outputs.find(({ a }) => a.receiver === head.detector)?.a;
+    const b = outputs.find(
+      ({ b }) => b.splitIndex && b.receiver === head.detector,
+    )?.b;
+    const pair = outputs.find((port) => port.a === a && port.b === b);
+    const mixed = pair && pair.a.returnIndex && pair.b.returnIndex;
+    return diode(head, a, b, !mixed ? 0 : pair === plus ? 1 : -1);
+  });
+  return { plus, minus, ...sweep(plus.light, positive, negative) };
+}
+
+export function balanced(plus: Fields, minus: Fields) {
+  return sweep(
+    plus.light,
+    diode(plus, plus.a, plus.b),
+    diode(minus, minus.a, minus.b),
+  );
+}
+
+export function diodePower(head: Fields) {
+  return diode(head, head.a, head.b).power(
+    (2 * Math.PI * 1e6) / head.light.wavelengthNm,
+  );
+}
+
+function sweep(
+  light: Light,
+  positive: ReturnType<typeof diode>,
+  negative: ReturnType<typeof diode>,
+) {
   const {
     wavelengthNm,
     sweepNm,
@@ -77,11 +102,9 @@ export function scan(items: Assembly[]) {
     samplesPerSweep: samples,
     linearK,
     reverse,
-  } = plus.light;
+  } = light;
   const size = 4 * samples;
   if (fft?.size !== size) fft = new FFT(size);
-  const outputs = [plus, minus];
-  const [positive, negative] = outputs.map((head) => diode(head, outputs));
   const pathDifferenceMm = positive.delay || negative.delay;
   const tauNm = 2 * Math.PI * 1e6;
   const k = (nm: number) => tauNm / nm;
@@ -144,8 +167,6 @@ export function scan(items: Assembly[]) {
       ? (right - left) / (2 * (2 * profile[peak] - left - right))
       : 0;
   return {
-    plus,
-    minus,
     signal,
     profile,
     binMm,
@@ -155,7 +176,7 @@ export function scan(items: Assembly[]) {
     beatMhz,
     pathDifferenceMm,
     peakMm:
-      outOfRange || profile[peak] <= 1e-4 * output(plus.light)
+      outOfRange || profile[peak] <= 1e-4 * output(light)
         ? null
         : (peak + shift) * binMm,
     plusMw: positive.power(k(wavelengthNm)),

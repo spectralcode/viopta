@@ -20,25 +20,40 @@ export function plotLine(points: Point[], now: number) {
   return { path: path + "H200", scale, end: y(points.at(-1)!.value) };
 }
 
-function draggable(panel: HTMLElement) {
+export function draggable(panel: HTMLElement) {
   const area = panel.parentElement!;
-  const grip = panel.querySelector<HTMLElement>("#plotGrip")!;
+  const grip = panel.querySelector<HTMLElement>("#plotGrip,summary")!;
+  let dragged = false;
   function move(x: number, y: number) {
     panel.style.left = clamp(x, 0, area.clientWidth - panel.offsetWidth) + "px";
     panel.style.top =
       clamp(y, 0, area.clientHeight - panel.offsetHeight) + "px";
   }
   const resize = new ResizeObserver(() => {
-    if (!panel.hidden) move(panel.offsetLeft, panel.offsetTop);
+    if (!panel.hidden && panel.style.left)
+      move(panel.offsetLeft, panel.offsetTop);
   });
   resize.observe(area);
   resize.observe(panel);
   grip.onpointerdown = (e) => {
     if (e.button || !e.isPrimary) return;
+    dragged = false;
     const dx = e.clientX - panel.offsetLeft,
       dy = e.clientY - panel.offsetTop;
     grip.setPointerCapture(e.pointerId);
-    grip.onpointermove = (p) => move(p.clientX - dx, p.clientY - dy);
+    grip.onpointermove = (p) => {
+      if (
+        !dragged &&
+        Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4
+      )
+        return;
+      dragged = true;
+      move(p.clientX - dx, p.clientY - dy);
+    };
+  };
+  grip.onclick = (e) => {
+    if (dragged && e.detail) e.preventDefault();
+    dragged = false;
   };
   grip.onlostpointercapture = () => (grip.onpointermove = null);
   grip.onkeydown = (e) => {

@@ -20,7 +20,14 @@ import {
   type Assembly,
   type Direction,
 } from "./catalog";
-import { trace, traceFree } from "./interference";
+import {
+  trace,
+  traceBranches,
+  incident,
+  type Fields,
+  type traceFree,
+} from "./interference";
+import { fixedStations } from "./builder";
 import { detectorScans, drawSlide, microscope } from "./microscope";
 import {
   collectedPower,
@@ -29,8 +36,8 @@ import {
   formatPower,
   formatSignal,
 } from "./detector";
-import { scan } from "./oct";
-import { createPlot } from "./plot";
+import { balanced, diodePower, scan } from "./oct";
+import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
 export const byId = (id: string) => document.getElementById(id)!;
@@ -51,11 +58,14 @@ export const detector = createDetector(
   byId("fringes") as HTMLCanvasElement,
   byId("span"),
 );
-const screenLevels = Array.from({ length: 9 }, (_, i) => {
-  const level = document.createElement("canvas");
-  level.width = level.height = 256 >> i;
-  return level;
-});
+const mipmaps = () =>
+  Array.from({ length: 9 }, (_, i) => {
+    const level = document.createElement("canvas");
+    level.width = level.height = 256 >> i;
+    return level;
+  });
+const primaryLevels = mipmaps();
+let activeScreen = 0;
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
@@ -69,7 +79,7 @@ function showPath(
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (paths.getAttribute("aria-pressed") === "true") {
-    const oct = isOct(items);
+    const oct = light.sweepNm > 0;
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i],
@@ -236,16 +246,20 @@ paths.onclick = () => {
 };
 const meterList = byId("meterList");
 const plot = createPlot(byId("livePlot"), meterList);
+for (const id of ["detector", "microscope"]) draggable(byId(id));
 function buildMeters(previous: Assembly[]) {
   let number = 0;
+  const screens = items.filter((a) => a.role === "Screen");
   meterList.innerHTML = items
     .map((a, i) => {
       const name =
         a.optic === "Photodiode"
           ? "Detector " + ++number
-          : a.role === "Screen" || a.role?.startsWith("Detector")
-            ? a.role
-            : "";
+          : a.role === "Screen" && screens.length > 1
+            ? "Screen " + (screens.indexOf(a) + 1)
+            : a.role === "Screen" || a.role?.startsWith("Detector")
+              ? a.role
+              : "";
       return name
         ? `<div><button data-sensor="${i}" id="meter${i}" title="Select ${name}">${name}<output></output><small></small></button>
           <label title="Plot ${name} over time"><input type="checkbox" data-plot="${i}" value="${name}" aria-label="Plot ${name} over time">Plot</label></div>`
@@ -282,32 +296,47 @@ function simulate() {
   const sources = items.filter((a) => a.optic === "Source");
   paths.hidden = !sources.length;
   detector.show(undefined);
-  if (!items.some((a) => a.role === "Beam splitter")) {
+  const stageMm = items.find((a) => a.stageMm !== undefined)?.stageMm;
+  if (stageMm !== undefined)
+    byId("stagePosition").textContent =
+      Number((stageMm * 1000).toFixed(5)) + " µm";
+  if (!fixedStations(items)) {
     let results = [microscope()];
     let best = -1;
-    const direct = sources.map((source) => traceFree(source, items));
-    for (const [i, beam] of direct.entries()) {
-      showPath(beam, beam.light);
+    const sample = items.find((a) => a.optic === "Slide");
+    const direct = sources.flatMap((source) => traceBranches(source, items));
+    for (const beam of direct) {
+      showPath(beam, beam.light, beam.skip);
+      if (beam.source === items[selected] && byId("beamStatus") && !beam.skip) {
+        const branches = direct.filter((b) => b.source === beam.source);
+        byId("beamStatus").textContent = !output(beam.light)
+          ? "Source off"
+          : branches.length > 1
+            ? branches.length +
+              " paths · " +
+              branches.filter((b) => b.receiver).length +
+              " reach a sensor"
+            : (beam.stop || "Table edge") +
+              " · " +
+              beam.length.toFixed(1) +
+              " mm from source" +
+              (beam.clipped
+                ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
+                : "");
+      }
+      if (byId("microscope").hidden && !sample) continue;
       const { scans, paths } = detectorScans(beam, items);
       for (const emission of paths) showPath(emission, emission.light);
       const score =
-        beam.route.length + Math.max(0, ...paths.map((p) => p.route.length));
+        (scans.some((s) => s.image) ? 100 : 0) +
+        beam.route.length +
+        Math.max(0, ...paths.map((p) => p.route.length));
       if (score > best) {
         results = scans;
         best = score;
       }
-      if (sources[i] === items[selected] && byId("beamStatus"))
-        byId("beamStatus").textContent = output(beam.light)
-          ? (beam.stop || "Table edge") +
-            " · " +
-            beam.length.toFixed(1) +
-            " mm from source" +
-            (beam.clipped
-              ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
-              : "")
-          : "Source off";
     }
-    const sample = items.find((a) => a.optic === "Slide");
+    showInstruments(direct);
     const sensors = items.filter((a) => a.optic === "Photodiode");
     sensors.forEach((sensor, i) => {
       const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
@@ -386,21 +415,41 @@ function simulate() {
     }
     return;
   }
-  const stageMm = items.find((a) => a.stageMm !== undefined)!.stageMm!;
-  byId("stagePosition").textContent =
-    Number((stageMm * 1000).toFixed(5)) + " µm";
   if (isOct(items)) return showScan();
   const result = trace(items);
-  const { light, screen, horizontal, a, b } = result;
-  const { falseColor } = spectrum(light.wavelengthNm);
+  const { light, a, b } = result;
   showPath(a, light);
   showPath(b, light, b.splitIndex);
-  byId("readout").textContent =
-    "Detector · " +
-    light.wavelengthNm +
-    " nm" +
-    (falseColor ? " · false color" : "");
-  detector.show(result);
+  showScreen(result, true);
+  byId("losses").innerHTML = [a, b]
+    .map((arm, k) => {
+      const loss = arm.lost === arm.total ? "Blocked" : "Clipped";
+      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + arm.length.toFixed(1) + " mm"}</div>`;
+    })
+    .join("");
+  if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
+  else if (!a.centerLoss && !b.centerLoss)
+    byId("losses").insertAdjacentHTML(
+      "beforeend",
+      `<div title="Optical path length of B minus A">Path difference · ${(b.opticalLength - a.opticalLength).toFixed(6)} mm</div>`,
+    );
+}
+function showScreen(
+  result: Fields,
+  active: boolean,
+  screenLevels = primaryLevels,
+) {
+  const { light, screen, horizontal } = result;
+  const { falseColor } = spectrum(light.wavelengthNm);
+  if (active) {
+    byId("readout").textContent = !result.a
+      ? "Interferogram"
+      : "Interferogram · " +
+        light.wavelengthNm +
+        " nm" +
+        (falseColor ? " · false color" : "");
+    detector.show(result);
+  }
   // Filter the full screen at each mip level before the GPU blends between them.
   screenLevels.forEach((level, i) => {
     const n = level.width;
@@ -408,9 +457,11 @@ function simulate() {
       const power = expose(level, result);
       if (!i)
         reading(
-          items.find((a) => a.role === "Screen")!,
+          result.detector,
           power,
-          light.wavelengthNm + " nm · Full screen estimate",
+          result.a
+            ? light.wavelengthNm + " nm · Full screen estimate"
+            : "No light",
           power / (output(light) || 1),
         );
     } else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
@@ -434,23 +485,113 @@ function simulate() {
     .copy(screen)
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
-  byId("losses").innerHTML = [a, b]
-    .map((arm, k) => {
-      const loss = arm.lost === arm.total ? "Blocked" : "Clipped";
-      return `<div class="${arm.lost ? "warn" : ""}"><b>Arm ${k ? "B" : "A"}</b> ${arm.lost ? loss + " · " + arm.lost + "/" + arm.total + " rays<br>" + arm.losses.join(", ") : "Clear · " + arm.length.toFixed(1) + " mm"}</div>`;
-    })
-    .join("");
-  if (!output(light)) byId("losses").innerHTML = "<div>Source off</div>";
-  else if (!a.centerLoss && !b.centerLoss)
-    byId("losses").insertAdjacentHTML(
-      "beforeend",
-      `<div title="Optical path length of B minus A">Path difference · ${(b.opticalLength - a.opticalLength).toFixed(6)} mm</div>`,
+}
+function showInstruments(beams: ReturnType<typeof traceFree>[]) {
+  const losses = byId("losses");
+  const screens = items.filter((a) => a.role === "Screen");
+  if (activeScreen >= screens.length) activeScreen = 0;
+  const selectedScreen = screens[activeScreen];
+  for (const screen of screens) {
+    const active =
+      !byId("michelsonDisplay").hidden && selectedScreen === screen;
+    const result = incident(screen, beams);
+    showScreen(
+      result,
+      active,
+      screen === selectedScreen ? primaryLevels : mipmaps(),
     );
+    if (!active) continue;
+    if (screens.length > 1)
+      byId("readout").textContent =
+        "Screen " + (activeScreen + 1) + " · Interferogram";
+    const { a, b, count, light } = result;
+    losses.textContent = !a
+      ? "No light reaches this screen. Check its position and direction."
+      : !output(light)
+        ? "Source off"
+        : !b
+          ? "One beam reaches the screen. Overlap two paths from one source for fringes."
+          : "Path difference · " +
+            (b.opticalLength - a.opticalLength).toFixed(6) +
+            " mm";
+    if (count > 2 || (count === 2 && !b))
+      losses.textContent +=
+        " Showing up to two paths from the strongest source.";
+    if (a?.clipped || b?.clipped) losses.textContent += " Beam clipped.";
+  }
+  const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
+  const heads = items.filter((a) => a.role?.startsWith("Detector"));
+  const head = (role: string) => {
+    const sensor = heads.find((a) => a.role === role);
+    return sensor && incident(sensor, beams, swept);
+  };
+  const plus = head("Detector +"),
+    minus = head("Detector −");
+  if (swept && plus && minus && !byId("octDisplay").hidden) {
+    const warnings = new Set<string>();
+    for (const port of [plus, minus]) {
+      if (!port.b)
+        warnings.add(
+          port.detector.role +
+            (port.a ? " receives only one path." : " receives no light."),
+        );
+      if (port.count > 2)
+        warnings.add("Using two strongest paths at " + port.detector.role);
+    }
+    renderScan(balanced(plus, minus), plus.light, warnings);
+  } else {
+    for (const port of [plus, minus])
+      if (port) {
+        const power = diodePower(port);
+        reading(
+          port.detector,
+          power,
+          port.a ? port.light.wavelengthNm + " nm" : "No light",
+          power / (output(port.light) || 1),
+        );
+      }
+  }
 }
 function showScan() {
+  const result = scan(items);
+  const { plus, minus } = result;
+  const { a, b, light } = plus;
+  showPath(a, light);
+  if (b.splitIndex) showPath(b, light, b.splitIndex);
+  // Both outputs share all flights up to the second cube.
+  const secondOutput = [minus.a, minus.b].filter((arm) => arm.returnIndex);
+  for (const arm of secondOutput) showPath(arm, light, arm.returnIndex);
+  const warnings = new Set<string>();
+  for (const arm of [a, b, ...secondOutput]) {
+    if (!arm.lost) continue;
+    if (
+      !arm.returnIndex &&
+      arm.receiver &&
+      arm.losses.includes(arm.receiver.role!)
+    )
+      warnings.add("Intercepted by " + arm.receiver.role);
+    else if (
+      arm.returnIndex &&
+      arm.lost === arm.total &&
+      arm.losses.length === 1 &&
+      arm.losses[0] === "Missed path"
+    )
+      warnings.add("Output misses both detectors");
+    else
+      warnings.add(
+        (arm.lost === arm.total ? "Blocked" : "Clipped") +
+          " · " +
+          arm.losses.join(", "),
+      );
+  }
+  renderScan(result, light, warnings);
+}
+function renderScan(
+  result: ReturnType<typeof balanced>,
+  light: Light,
+  warnings: Set<string>,
+) {
   const {
-    plus,
-    minus,
     signal,
     profile,
     binMm,
@@ -462,8 +603,7 @@ function showScan() {
     cycles,
     beatMhz,
     pathDifferenceMm,
-  } = scan(items);
-  const { a, b, light } = plus;
+  } = result;
   for (const sensor of items) {
     if (sensor.role !== "Detector +" && sensor.role !== "Detector −") continue;
     const power = sensor.role === "Detector +" ? plusMw : minusMw;
@@ -474,13 +614,10 @@ function showScan() {
       power / (output(light) || 1),
     );
   }
-  showPath(a, light);
-  if (b.splitIndex) showPath(b, light, b.splitIndex);
-  // Both outputs share all flights up to the second cube.
-  const secondOutput = [minus.a, minus.b].filter((arm) => arm.returnIndex);
-  for (const arm of secondOutput) showPath(arm, light, arm.returnIndex);
-  const depth = items.find((a) => a.role === "Sample")!.depthMm!;
-  byId("sampleDepth").textContent = Math.round(depth * 1000) + " µm";
+  const sample = items.find((a) => a.role === "Sample");
+  if (sample)
+    byId("sampleDepth").textContent =
+      Math.round(sample.depthMm! * 1000) + " µm";
   byId("readout").textContent = "Balanced detector";
   byId("power").textContent =
     `PD+ ${plusMw.toFixed(3)} · PD− ${minusMw.toFixed(3)} mW`;
@@ -553,36 +690,13 @@ function showScan() {
   plot(outOfRange ? flat : profile.subarray(0, count), 128, false);
   label("0", 201);
   label(((count - 1) * binMm).toFixed(2) + " mm", 201, true);
-  const warnings = new Set<string>();
-  for (const arm of [a, b, ...secondOutput]) {
-    if (!arm.lost) continue;
-    if (
-      !arm.returnIndex &&
-      arm.receiver &&
-      arm.losses.includes(arm.receiver.role!)
-    )
-      warnings.add("Intercepted by " + arm.receiver.role);
-    else if (
-      arm.returnIndex &&
-      arm.lost === arm.total &&
-      arm.losses.length === 1 &&
-      arm.losses[0] === "Missed path"
-    )
-      warnings.add("Output misses both detectors");
-    else
-      warnings.add(
-        (arm.lost === arm.total ? "Blocked" : "Clipped") +
-          " · " +
-          arm.losses.join(", "),
-      );
-  }
   if (outOfRange)
     warnings.add("Increase samples per sweep or reduce the path difference.");
   byId("losses").innerHTML = !output(light)
     ? "Source off"
     : [...warnings].map((w) => `<div class="warn">${w}</div>`).join("") +
       (warnings.size
-        ? ""
+        ? "<br>"
         : `<div>Sample − reference · ${pathDifferenceMm.toFixed(6)} mm</div>
     <div>${peakMm === null ? "No peak" : `Mean beat · ${Number(beatMhz.toPrecision(4))} MHz`} · ${Number(sweepUs.toPrecision(4))} µs</div>`) +
       (light.wavelengthNm - light.sweepNm / 2) +
@@ -924,6 +1038,12 @@ export function select(
   target: typeof rotationTarget = "assembly",
 ) {
   selected = index;
+  if (items[index]?.role === "Screen") {
+    activeScreen = items
+      .slice(0, index)
+      .filter((a) => a.role === "Screen").length;
+    dirty = true;
+  }
   meterList
     .querySelectorAll<HTMLButtonElement>("button")
     .forEach((row) =>
@@ -978,8 +1098,7 @@ export function update(a: Assembly) {
   updateLighting();
   draw();
 }
-export function previewLight(light: Light) {
-  const i = items.findIndex((a) => a.role === "Source");
+export function previewLight(i: number, light: Light) {
   items[i] = { ...items[i], light };
   dirty = true;
   draw();
@@ -1004,7 +1123,9 @@ function detectorInset() {
   const panel = byId(
     byId("microscope").hidden ? "detector" : "microscope",
   ) as HTMLDetailsElement;
-  return panel.open && !panel.hidden ? panel.offsetLeft + panel.offsetWidth : 0;
+  return panel.open && !panel.hidden && panel.offsetLeft < width / 4
+    ? panel.offsetLeft + panel.offsetWidth
+    : 0;
 }
 function knobCircle() {
   const { group, endMm, radiusMm } = activeKnob!;
@@ -1245,7 +1366,9 @@ export function frame(mode = "3D", all = false) {
   const full = all || !a;
   const z = full ? 0 : (a.heightMm + offset(a)) / 2;
   const demo =
-    full && (!!items[0]?.role || !byId("microscope").hidden) && mode === "3D";
+    full &&
+    (!byId("detector").hidden || !byId("microscope").hidden) &&
+    mode === "3D";
   overview = demo;
   const stage = !full && (a.stageMm !== undefined || a.optic === "Slide");
   const inset =
@@ -1409,6 +1532,7 @@ export function thumbnailUrl(a: Assembly, part = "") {
     a.optic,
     a.focalLengthMm,
     a.role,
+    a.stageMm !== undefined,
     real,
   ].join();
   if (!cache.has(key)) cache.set(key, renderThumbnail(a, part).toDataURL());

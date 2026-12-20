@@ -7,6 +7,7 @@ const icons: Record<string, string> = {
   bolt: "M14 2 4 14h7l-1 8 10-12h-7z",
   folder: "M3 19V5h7l2 3h8v3M3 19l3-8h16l-3 8z",
   download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+  signal: "M2 12h5l3-9 4 18 3-9h5",
   camera:
     "M3 6.5h4L9 4h6l2 2.5h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1v-12q0-1 1-1M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   plus: "M12 5v14M5 12h14",

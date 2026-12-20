@@ -70,6 +70,7 @@
         File
       </button>
       <div id="fileMenu" popover>
+        <button id="newProject" data-icon="plus">New project</button>
         <button id="openProject" data-icon="folder">
           Open project <kbd aria-hidden="true">Ctrl+O</kbd>
         </button>
@@ -130,6 +131,15 @@
         <div class="actions">
           <button id="add" class="primary" data-icon="plus">Add</button>
           <button
+            id="measure"
+            class="float"
+            data-icon="signal"
+            aria-label="Measure"
+            title="Add or change a measurement"
+          >
+            <span>Measure</span>
+          </button>
+          <button
             id="beam"
             class="float"
             data-icon="height"
@@ -153,7 +163,13 @@
           <svg viewBox="-45 -45 90 90"></svg>
         </div>
         <details id="detector" class="float" hidden open>
-          <summary id="readout">Detector</summary>
+          <summary
+            id="readout"
+            title="Drag to move the measurement. Click to collapse."
+          >
+            Detector
+          </summary>
+          <div class="buildStep" hidden></div>
           <div id="michelsonDisplay">
             <canvas
               id="fringes"
@@ -192,7 +208,10 @@
           </div>
         </details>
         <details id="microscope" class="float" hidden open>
-          <summary>Confocal microscope</summary>
+          <summary title="Drag to move the measurement. Click to collapse.">
+            Confocal image
+          </summary>
+          <div class="buildStep" hidden></div>
           <label class="gain objective" hidden
             >Objective
             <select id="objective"></select
@@ -344,8 +363,14 @@
         LB1471 and LB1676 lens profiles use Thorlabs Zemax dimensions.
       </p>
       <p>
-        The free table traces independent beams through lenses and mirrors.
-        Gaussian beam diameter is measured at 1/e² intensity. Negative
+        Choose File → New project, then Measure for step-by-step placement. Drag
+        the measurement title to move the panel. Use Measure → Edit as project
+        to unlock an example.
+      </p>
+      <p>
+        The free table follows both outputs of ideal 50/50 cubes for up to six
+        cube passes. Interference uses up to two paths from one source at each
+        sensor. Gaussian beam diameter is measured at 1/e² intensity. Negative
         half-angles converge. The Michelson example focuses a beam before an
         ideal splitter. Unequal arms produce rings at zero tilt. Select the
         screen to add an ideal analyzer for linear polarization.

@@ -29,6 +29,10 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Term | Code | Meaning |
 | --- | --- | --- |
 | Project | `project` | Experiment, including its layout and optical settings. |
+| Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
+| Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
+| OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
+| Confocal image | `Confocal image` | Optical section measured through each fluorescence detection path. |
 | Layout | `layout` | Positions, orientations and connections of parts on the table. |
 | Table | `table` | Mounting surface. A breadboard is one type of table. |
 | Catalog | `catalog` | Available parts and assemblies. |

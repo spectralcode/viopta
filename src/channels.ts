@@ -41,7 +41,7 @@ export function description(a: Assembly) {
 // Match the primary label and the existing optics without adding missing filters.
 export function matchLabel(items: Assembly[], labelNm: Label) {
   const label = labels[labelNm];
-  const source = items.find((a) => a.optic === "Source");
+  const source = items.find((a) => a.optic === "Source" && !a.light?.sweepNm);
   const splitter = items.find((a) => a.optic === "Channel");
   const primary = items.find(
     (a) => a.optic === "Emission" && (!splitter || band(a)![1] < chlorophyllNm),

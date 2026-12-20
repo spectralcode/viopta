@@ -15,6 +15,7 @@ import {
   isMicroscopy,
   labels,
   objectives,
+  optics,
   defaultObjective,
   isObjective,
   type Objective,
@@ -413,6 +414,34 @@ function nearest(
       ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,
       r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
+    if (
+      a.role === "Beam splitter" ||
+      a.role === "Screen" ||
+      a.role === "Sample"
+    ) {
+      const splitter = a.role === "Beam splitter";
+      const face = splitter
+        ? new V(1, -1, 0).normalize().applyAxisAngle(axis, a.rotationRad)
+        : facing(a).multiplyScalar(a.role === "Screen" ? -1 : 1);
+      const point = center(a).addScaledVector(face, -(a.depthMm ?? 0));
+      const t = intersection(p, d, point, face);
+      if (t > 0.001 && t < distance) {
+        const q = p.clone().addScaledVector(d, t).sub(point);
+        const radius = splitter
+          ? q.length()
+          : Math.max(Math.hypot(q.x, q.y), Math.abs(q.z));
+        if (radius < (splitter ? 18 : 16)) {
+          hit = a;
+          distance = t;
+          normal = face;
+          kind =
+            splitter || (d.dot(face) < 0 && radius <= screenWidthMm / 2)
+              ? a.role
+              : "Housing";
+          continue;
+        }
+      }
+    }
     if (a.role?.startsWith("Detector")) {
       if (r > headReachMm) continue;
       const head = detectorHit(a, p, d);
@@ -470,13 +499,14 @@ type Flight = {
   target?: { point: V; normal: V } | "detector";
   route?: Assembly[];
   source?: Emitter;
+  split?: () => boolean | undefined;
 };
 function flight(
   p: V,
   d: V,
   items: Assembly[],
   n: number,
-  { beam, target, route, source }: Flight,
+  { beam, target, route, source, split }: Flight,
 ) {
   let previous = source;
   const plane = target === "detector" ? undefined : target;
@@ -517,6 +547,25 @@ function flight(
       p,
       normal ?? (kind === "clear" && !missed ? plane?.normal : undefined),
     );
+    if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
+      const cube = kind === "Beam splitter";
+      const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
+      const clear = cube ? 11.45 : 12;
+      if (!beam && p.distanceTo(point) > clear) return "Mount";
+      beam?.aperture(p, d, point, normal, clear, cube);
+      beam?.attenuate(cube ? 0.5 : hit.reflectivity!);
+      const reflect = cube ? split?.() : true;
+      if (reflect === undefined) return "Split limit";
+      if (reflect) {
+        beam?.reflect(normal);
+        d.reflect(normal);
+      }
+      continue;
+    }
+    if (kind === "Screen") {
+      if (beam) beam.receiver = hit;
+      return "Screen";
+    }
     if (kind === "Detector" && hit) {
       // Integrate the whole field over the disk, even for an off-center beam.
       if (beam) beam.receiver = hit;
@@ -592,6 +641,7 @@ function flight(
         case "Slide":
           return "Fluorescent sample";
         case "Photodiode":
+          if (beam) beam.receiver = hit;
           return "Photodetector";
       }
       continue;
@@ -638,22 +688,45 @@ function sample(source: Emitter, walk: (p: V, d: V) => void) {
   return total;
 }
 
-export function traceFree(source: Emitter, items: Assembly[]) {
+export function traceFree(
+  source: Emitter,
+  items: Assembly[],
+  choices = "",
+  fork?: (choices: string, skip: number) => void,
+) {
   const p = center(source),
     light = lightFor(source),
     beam = beamPath(p, source);
   const n = glassIndex(light.wavelengthNm),
     route: Assembly[] = [];
+  const exit = launch(source).direction;
+  let branch = "";
+  function split() {
+    // Bound feedback loops between splitters. Replay the incident field for
+    // each reflected branch so the two outputs never share mutable wave data.
+    if (branch.length === 6) return;
+    if (branch.length >= choices.length)
+      fork?.(branch + "R", beam.path.length - 1);
+    const reflect = choices[branch.length] === "R";
+    branch += reflect ? "R" : "T";
+    return reflect;
+  }
   // Skip the emitting aperture only on departure. A return can hit its housing.
-  const stop = flight(p, launch(source).direction, items, n, {
+  const stop = flight(p, exit, items, n, {
     beam,
     route,
     source,
+    split,
   });
   let clipped = 0;
   const total = sample(source, (p, d) => {
     const other: Assembly[] = [];
-    const loss = flight(p, d, items, n, { route: other, source });
+    let pass = 0;
+    const loss = flight(p, d, items, n, {
+      route: other,
+      source,
+      split: () => (pass < branch.length ? branch[pass++] === "R" : undefined),
+    });
     if (
       stop !== loss ||
       route.length !== other.length ||
@@ -661,7 +734,28 @@ export function traceFree(source: Emitter, items: Assembly[]) {
     )
       clipped++;
   });
-  return { ...beam, route, stop, light, clipped, total };
+  return {
+    ...beam,
+    route,
+    stop,
+    light,
+    clipped,
+    total,
+    exit,
+    spot: p,
+    branch,
+    source,
+  };
+}
+
+export function traceBranches(source: Assembly, items: Assembly[]) {
+  const pending = [{ choices: "", skip: 0 }];
+  const fork = (choices: string, skip: number) =>
+    pending.push({ choices, skip });
+  const beams = [];
+  for (const { choices, skip } of pending)
+    beams.push({ ...traceFree(source, items, choices, fork), skip });
+  return beams;
 }
 
 // Represent the collected fluorescence by a Gaussian with the objective's acceptance angle.
@@ -714,6 +808,7 @@ export function fluorescence(
   // Paraxial collection scales with solid angle, relative to the 20× setup.
   const powerMw =
     output(beam.light) *
+    beam.weight *
     efficiency *
     beam.transverse.power *
     (na / objectives[defaultObjective].na) ** 2 *
@@ -753,15 +848,15 @@ export function fluorescence(
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[]) {
-  const paths = items.some((a) => a.role === "Beam splitter")
+  const paths = items.some((a) => a.role === "Source")
     ? (isOct(items)
         ? [trace(items, "Detector +"), trace(items, "Detector −")]
         : [trace(items)]
       ).flatMap(({ a, b }) => [a.path, b.path])
     : items
         .filter((a) => a.optic === "Source")
-        .flatMap((a) => {
-          const beam = traceFree(a, items);
+        .flatMap((a) => traceBranches(a, items))
+        .flatMap((beam) => {
           const paths = [beam.path];
           for (const red of [false, true]) {
             const emission = fluorescence(beam, items, red);
@@ -783,13 +878,20 @@ export function lensAlignment(items: Assembly[]) {
       const d = line.delta(q);
       best = gap;
       rotationRad = Math.atan2(d.x, -d.y);
+      if (
+        a.role === "Sample" ||
+        a.role?.startsWith("Detector") ||
+        (a.optic && optics[a.optic].type === "Mirror")
+      )
+        rotationRad += Math.PI;
       if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
       if (a.optic === "Channel") rotationRad += Math.PI / 4;
       if (rotationRad > Math.PI) rotationRad -= 2 * Math.PI;
       if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
       if (
+        a.optic &&
+        optics[a.optic].type === "Lens" &&
         !isPlano(a) &&
-        !isMicroscopy(a) &&
         Math.abs(rotationRad) > Math.PI / 2
       )
         rotationRad -= Math.sign(rotationRad) * Math.PI;
@@ -803,6 +905,83 @@ export function lensAlignment(items: Assembly[]) {
       };
     }
     return { ...a, rotationRad };
+  };
+}
+
+function detectorField(
+  beam: Path,
+  spot: V,
+  exit: V,
+  horizontal: V,
+  blocked = false,
+) {
+  const { radius, curvature, gouy } = beam.wave;
+  beam.transverse.advance(gouy);
+  const delta = new V();
+  return function field(p: V) {
+    delta.copy(p).sub(spot);
+    const axial = delta.dot(exit);
+    delta.addScaledVector(exit, -axial);
+    const r2 = delta.lengthSq();
+    const path = beam.opticalLength + axial + (curvature * r2) / 2;
+    const { re, im } = blocked
+      ? { re: 0, im: 0 }
+      : beam.transverse.at(
+          delta.dot(beam.right) / radius,
+          delta.dot(beam.up) / radius,
+        );
+    const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
+    const dz = exit.z + curvature * delta.z;
+    return { re: re / radius, im: im / radius, path, dx, dz };
+  };
+}
+
+type Beam = ReturnType<typeof traceFree>;
+export function incident(detector: Assembly, beams: Beam[], source?: Assembly) {
+  const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
+  const hits = beams.filter(
+    (b) => b.receiver === detector && (!source || b.source === source),
+  );
+  const strength = (b: Beam) => output(b.light) * b.weight * b.transverse.power;
+  hits.sort((a, b) => strength(b) - strength(a));
+  source ??= hits[0]?.source;
+  const light = source ? lightFor(source) : defaults;
+  const arms = hits.filter((b) => b.source === source);
+  // Keep the sample first for signed OCT delay. Each reflection at a
+  // lossless symmetric cube adds a quarter cycle relative to transmission.
+  const [a, b] = arms
+    .slice(0, 2)
+    .sort(
+      (a, b) =>
+        Number(b.route.some((p) => p.role === "Sample")) -
+        Number(a.route.some((p) => p.role === "Sample")),
+    )
+    .map((beam) => {
+      const reflections = beam.branch.split("R").length - 1;
+      const phase =
+        (reflections * Math.PI) / 2 +
+        (beam.route.some((p) => p.role === "Sample") ? Math.PI : 0);
+      return {
+        ...beam,
+        lost: beam.clipped,
+        gouy: beam.wave.gouy - phase,
+        field: detectorField(beam, beam.spot, beam.exit, horizontal),
+      };
+    });
+  const analyzer = detector.analyzerDeg;
+  const transmission =
+    analyzer === undefined
+      ? 1
+      : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
+  return {
+    a,
+    b,
+    count: hits.length,
+    light,
+    detector,
+    screen: center(detector),
+    horizontal,
+    transmission,
   };
 }
 
@@ -937,26 +1116,6 @@ export function trace(
         losses.add(loss);
       } else hits.push(p);
     });
-    const { radius, curvature, gouy } = beam.wave;
-    beam.transverse.advance(gouy);
-    const delta = new V();
-    function field(p: V) {
-      delta.copy(p).sub(spot);
-      const axial = delta.dot(exit);
-      delta.addScaledVector(exit, -axial);
-      const r2 = delta.lengthSq();
-      const path = beam.opticalLength + axial + (curvature * r2) / 2;
-      const { re, im } =
-        stop && !beam.receiver
-          ? { re: 0, im: 0 }
-          : beam.transverse.at(
-              delta.dot(beam.right) / radius,
-              delta.dot(beam.up) / radius,
-            );
-      const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
-      const dz = exit.z + curvature * delta.z;
-      return { re: re / radius, im: im / radius, path, dx, dz };
-    }
     return {
       ...beam,
       splitIndex,
@@ -968,8 +1127,14 @@ export function trace(
       total,
       losses: [...losses],
       hits,
-      gouy,
-      field,
+      gouy: beam.wave.gouy,
+      field: detectorField(
+        beam,
+        spot,
+        exit,
+        horizontal,
+        !!stop && !beam.receiver,
+      ),
     };
   }
   const a = arm("A"),
@@ -984,8 +1149,10 @@ export function trace(
 
 export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
+export type Fields = ReturnType<typeof trace> | ReturnType<typeof incident>;
+const dark = { re: 0, im: 0, path: 0, dx: 0, dz: 0 };
 export function pattern(
-  result: ReturnType<typeof trace>,
+  result: Fields,
   pixels: Uint8ClampedArray,
   size: number,
   { spanMm, xMm, zMm } = fullDetector,
@@ -995,10 +1162,12 @@ export function pattern(
     { rgb } = spectrum(light.wavelengthNm);
   const power = output(light) * transmission;
   const radius = Math.min(
-    ...[a, b]
-      .filter((arm) => arm.lost < arm.total)
-      .map((arm) => arm.wave.radius),
+    a && a.lost < a.total ? a.wave.radius : Infinity,
+    b && b.lost < b.total ? b.wave.radius : Infinity,
   );
+  const wa = a?.weight ?? 0,
+    wb = b?.weight ?? 0;
+  const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0);
   const exposure = Math.min(13, 0.22 * radius ** 2);
   const wavelength = light.wavelengthNm * 1e-6;
   const k = (2 * Math.PI) / wavelength;
@@ -1011,10 +1180,10 @@ export function pattern(
         xMm + ((i + 0.5) / size - 0.5) * spanMm,
       );
       p.z += zMm + (0.5 - (j + 0.5) / size) * spanMm;
-      const u = a.field(p),
-        v = b.field(p),
+      const u = a?.field(p) ?? dark,
+        v = b?.field(p) ?? dark,
         diff = u.path - v.path;
-      const phase = k * diff - a.gouy + b.gouy;
+      const phase = k * diff + phaseShift;
       // Fade only the interference term between four and two pixels per fringe.
       const gradient2 = (u.dx - v.dx) ** 2 + (u.dz - v.dz) ** 2;
       const frequency = (Math.sqrt(gradient2) * pitch) / wavelength;
@@ -1029,17 +1198,18 @@ export function pattern(
           (u.im * v.re - u.re * v.im) * Math.sin(phase));
       const signal = Math.max(
         0,
-        u.re ** 2 + u.im ** 2 + v.re ** 2 + v.im ** 2 + cross,
+        wa * (u.re ** 2 + u.im ** 2) +
+          wb * (v.re ** 2 + v.im ** 2) +
+          Math.sqrt(wa * wb) * cross,
       );
       total += signal;
       // Shorten the exposure as the spot contracts to keep fringes visible.
-      const intensity = 1 - Math.exp(-power * signal * exposure);
+      const intensity = 1 - Math.exp(-4 * power * signal * exposure);
       pixels[iPixel] = 4 + intensity * rgb[0];
       pixels[iPixel + 1] = 8 + intensity * rgb[1];
       pixels[iPixel + 2] = 10 + intensity * rgb[2];
       pixels[iPixel + 3] = 255;
     }
-  // Integrate before display exposure. Two 50/50 splitter passes give each
-  // arm 1/4 of the input power. The field normalization is 2/π.
-  return (power * total * pitch ** 2) / (2 * Math.PI);
+  // Integrate before display exposure. The field normalization is 2/π.
+  return (2 * power * total * pitch ** 2) / Math.PI;
 }
