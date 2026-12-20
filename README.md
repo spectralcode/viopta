@@ -37,10 +37,12 @@ The 488 nm source illuminates a test slide through an excitation filter, a dichr
 
 **Source** changes the laser wavelength alone. **Filters** lists the installed filters and lets you match the source, fluorescent label and primary filters in one edit. Choose an excitation → emission pair in nm (405 → 450, 488 → 520, 532 → 580, 561 → 610 or 640 → 665). Select a filter to edit its edges independently. The default 488 nm scan survives removal of either bandpass filter because the ideal source and label each emit one wavelength. A mismatched filter can still block the light.
 
-### Two detection channels
+### Optional second detection channel
+
+The confocal example opens with one photodetector and one 520 nm scan. **Reset demo** restores this single channel. To build a second path yourself, use **Add** to place a **Channel splitter**, **Generic lens**, **Emission filter**, **Pinhole** and **Photodetector**. You can also add a preassembled channel with the following steps.
 
 1. Choose **Add second channel** in the confocal example, then **Add 680 nm channel**. This switches to the root sample with **Chlorophyll autofluorescence** enabled. Undo restores the previous layout and sample.
-2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable. To build a branch manually, search **Add** for **Channel splitter** and place the second arm on the reflected return.
+2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable.
 3. Click the images to enlarge them or select a detector reading to locate its hardware. Under **XYZ stage**, turn chlorophyll off to compare the scans. Try changing the second filter's lower edge to 690 nm. Only its 680 nm signal should disappear.
 
 The default root tip has chlorophyll switched off. The optional greened root adds a synthetic distribution of fluorescent bodies in the inner tissue. When both wavelengths reach one detector, viota sums their intensities and displays a grayscale scan. The model uses one excitation source, ideal filter edges, approximate excitation curves and discrete emission lines. The generic filter sets and chlorophyll signal illustrate optical routing and cannot predict quantitative spectral overlap or background in a real specimen.

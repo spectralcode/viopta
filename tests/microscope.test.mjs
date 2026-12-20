@@ -44,10 +44,21 @@ test("the source, excitation filter, dichroic and label have independent spectra
   assert.equal(scan(items).signal, 0);
 });
 
+test("the confocal example starts with one detector and one return path", () => {
+  const items = confocal();
+  const { paths, scans } = detectorScans(traceFree(items[0], items), items);
+  assert.equal(items.filter((a) => a.optic === "Photodiode").length, 1);
+  assert(!items.some((a) => a.optic === "Channel" || a.chlorophyll));
+  assert.equal(paths.length, 1);
+  assert.equal(scans.length, 1);
+  assert.equal(scans[0].wavelengthNm, 520);
+  assert(scans[0].signal > 0);
+});
+
 test("the second channel routes two wavelengths to separate detectors for every filter set", () => {
   const base = confocal();
   const dual = secondChannel(base);
-  assert(!base[4].chlorophyll);
+  assert.deepEqual(base, confocal());
   assert.equal(secondChannel(dual), undefined);
   for (const a of dual) {
     assert(fitsTable(a) && travel(a).fits);
