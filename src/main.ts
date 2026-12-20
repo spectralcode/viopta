@@ -1,5 +1,9 @@
 import {
   bases,
+  defaultHeightMm,
+  defaultLabel,
+  defaultMirror,
+  fixedStations,
   holders,
   optics,
   objectives,
@@ -46,11 +50,14 @@ import {
 import { band, description, matchLabel, secondChannel } from "./channels";
 import {
   instruments,
-  instrument,
+  assemblyFor,
+  isInstrument,
   instrumentName,
   uniquePart,
   placement,
-  fixedStations,
+  examples,
+  exampleLayout,
+  type Example,
   automaticMeasurement,
   measurements,
   freeLayout,
@@ -61,12 +68,7 @@ import {
   type Instrument,
 } from "./builder";
 import { icon, decorate } from "./icons";
-import {
-  examples,
-  parseProject,
-  serializeProject,
-  type Project,
-} from "./project";
+import { parseProject, serializeProject, type Project } from "./project";
 import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
 import thumbnails from "./thumbnails.json";
 import { lensAlignment } from "./interference";
@@ -97,13 +99,13 @@ for (const [id, lens] of Object.entries(objectives)) {
   option.title = `${id} · ${lens.workingDistanceMm} mm working distance · Rated with a 200 mm tube lens`;
   objectiveSelect.add(option);
 }
-const first = standardAssembly("BA1/M", "PF10-03-P01", 105);
+const first = standardAssembly("BA1/M", defaultMirror, defaultHeightMm);
 let project: Project = { beamHeightMm: first.heightMm, assemblies: [first] };
 const isDemo = () => !!project.example;
 const interferometer = () => fixedStations(project.assemblies);
 const defaultMeasurement = () =>
-  project.example === "Confocal microscope"
-    ? "Confocal image"
+  project.example
+    ? examples[project.example]
     : automaticMeasurement(project.assemblies);
 const measurement = () => project.measurement ?? defaultMeasurement();
 const emitter = () =>
@@ -372,7 +374,7 @@ function measureMenu() {
     (Object.keys(measurements) as (keyof typeof measurements)[]).map(
       (name) => ({
         name,
-        detail: measurements[name],
+        detail: measurements[name].detail,
         active: measurement() === name,
         action: () => chooseMeasurement(name),
       }),
@@ -565,8 +567,6 @@ function catalog(attach = false) {
     })),
   );
 }
-const isInstrument = (id: Optic | Instrument): id is Instrument =>
-  Object.hasOwn(instruments, id);
 function assemblies(id: Optic | Instrument, attach: boolean) {
   const target = project.beamHeightMm;
   const optic = isInstrument(id) ? undefined : id;
@@ -590,11 +590,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
       : attach
         ? [current().base]
         : baseList
-  ).map((b) =>
-    isInstrument(id)
-      ? instrument(id, b, target)
-      : standardAssembly(b, id, target),
-  );
+  ).map((base) => assemblyFor(id, base, target));
   if (!attach && optic && optics[optic].type === "Mirror" && !interferometer())
     choices.push(standardAssembly("BA1/M", optic, target, { stageMm: 0 }));
   if (attach && current().post) {
@@ -1175,7 +1171,8 @@ function filterMenu() {
     rows(
       labelOptions().map((nm) => ({
         name: labelText(nm),
-        detail: nm === 488 ? "Green · MDF-GFP2 bands" : "Generic filter set",
+        detail:
+          nm === defaultLabel ? "Green · MDF-GFP2 bands" : "Generic filter set",
         image: `<i class="swatch" style="background:rgb(${spectrum(labels[nm].emissionNm).rgb})"></i>`,
         action: () => commit({ ...project, assemblies: matchLabel(items, nm) }),
       })),
@@ -1301,7 +1298,7 @@ function xyzControls(a: Assembly) {
   const sample = byId("specimen") as HTMLSelectElement;
   sample.value = kind;
   const label = byId("labelNm") as HTMLSelectElement;
-  label.value = String(a.labelNm ?? 488);
+  label.value = String(a.labelNm ?? defaultLabel);
   label.onchange = () => edit({ ...a, labelNm: Number(label.value) as Label });
   if (kind === "root")
     input("chlorophyll").onchange = () =>
@@ -2025,10 +2022,14 @@ button("theme").onclick = () => {
     localStorage.setItem("viota.theme", root.dataset.theme);
   } catch {}
 };
-function example(name?: keyof typeof examples) {
+function example(name?: Example) {
   showProject(
     name
-      ? { beamHeightMm: 105, assemblies: examples[name](), example: name }
+      ? {
+          beamHeightMm: defaultHeightMm,
+          assemblies: exampleLayout(name),
+          example: name,
+        }
       : (project.workspace ?? project),
   );
 }
@@ -2073,7 +2074,7 @@ button("examples").onclick = () => {
   cancelPlacement();
   menu("Examples");
   rows(
-    (Object.keys(examples) as (keyof typeof examples)[]).map((name) => ({
+    (Object.keys(examples) as Example[]).map((name) => ({
       name,
       detail: "",
       action: () => example(name),
@@ -2123,7 +2124,7 @@ button("redo").onclick = button("fileRedo").onclick = () =>
 const fileMenu = byId("fileMenu");
 fileMenu.onclick = () => fileMenu.hidePopover();
 button("newProject").onclick = () => {
-  showProject({ beamHeightMm: 105, assemblies: [] });
+  showProject({ beamHeightMm: defaultHeightMm, assemblies: [] });
 };
 button("measure").onclick = measureMenu;
 const projectFile = input("projectFile");

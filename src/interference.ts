@@ -16,6 +16,7 @@ import {
   labels,
   objectives,
   optics,
+  defaultLabel,
   defaultObjective,
   isObjective,
   type Objective,
@@ -23,6 +24,7 @@ import {
   foldMirror,
   mirrorOffsetMm,
   isOct,
+  fixedStations,
   type Assembly,
 } from "./catalog.ts";
 import {
@@ -779,7 +781,7 @@ export function fluorescence(
     return;
   const { na } = objectives[lens.optic];
   const direction = facing(lens).negate();
-  const labelNm = slide.labelNm ?? 488;
+  const labelNm = slide.labelNm ?? defaultLabel;
   const wavelengthNm = chlorophyll ? chlorophyllNm : labels[labelNm].emissionNm;
   const nm = beam.light.wavelengthNm;
   if (nm >= wavelengthNm) return;
@@ -848,7 +850,7 @@ export function fluorescence(
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[]) {
-  const paths = items.some((a) => a.role === "Source")
+  const paths = fixedStations(items)
     ? (isOct(items)
         ? [trace(items, "Detector +"), trace(items, "Detector −")]
         : [trace(items)]

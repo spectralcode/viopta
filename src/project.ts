@@ -1,12 +1,9 @@
 import {
   bases,
-  confocal,
   fitsTable,
   foldMirror,
   holders,
   labels,
-  michelson,
-  oct,
   optics,
   overlaps,
   posts,
@@ -17,24 +14,21 @@ import {
 } from "./catalog.ts";
 import { isKnob, knobs } from "./knobs.ts";
 import {
+  examples,
+  exampleLayout,
   instruments,
   measurements,
   uniquePart,
+  type Example,
   type Measurement,
 } from "./builder.ts";
 import { defaults, lightLimits, sweepSamples } from "./source.ts";
-
-export const examples = {
-  Michelson: michelson,
-  "Swept-source OCT": oct,
-  "Confocal microscope": confocal,
-};
 
 export type Project = {
   beamHeightMm: number;
   assemblies: Assembly[];
   measurement?: Measurement;
-  example?: keyof typeof examples;
+  example?: Example;
   workspace?: Project;
 };
 
@@ -220,7 +214,7 @@ export function parseProject(text: string): Project {
     throw new Error("Invalid project settings. Choose another file.");
 
   // Interferometers depend on fixed stations. Lenses and other additions are optional.
-  const stations = example ? examples[example]().filter((a) => a.role) : [];
+  const stations = example ? exampleLayout(example).filter((a) => a.role) : [];
   if (assemblies.length < stations.length)
     throw new Error("The project is missing required assemblies.");
   const items: Assembly[] = [];

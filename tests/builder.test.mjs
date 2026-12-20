@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mirrorOffsetMm, standardAssembly } from "../src/catalog.ts";
 import {
   michelson,
-  mirrorOffsetMm,
   oct,
-  standardAssembly,
-} from "../src/catalog.ts";
-import { freeLayout, instrument, nextPart, placement } from "../src/builder.ts";
+  freeLayout,
+  assemblyFor,
+  nextPart,
+  placement,
+} from "../src/builder.ts";
 import {
   incident,
   pattern,
@@ -100,11 +102,11 @@ test("a Mach-Zehnder with independent mirrors splits and recombines without a te
     yMm,
     rotationRad,
   });
-  const cube = instrument("Beam splitter", "direct", 105);
+  const cube = assemblyFor("Beam splitter", "direct", 105);
   const mirror = standardAssembly("direct", "PF10-03-P01", 105);
   const shift = +(mirrorOffsetMm / Math.sqrt(2)).toFixed(3);
   const screen = at(
-    instrument("Screen", "direct", 105),
+    assemblyFor("Screen", "direct", 105),
     562.5,
     312.5,
     Math.PI / 2,

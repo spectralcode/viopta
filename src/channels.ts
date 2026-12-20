@@ -1,4 +1,5 @@
 import {
+  defaultLabel,
   fitsTable,
   labels,
   optics,
@@ -23,9 +24,9 @@ export function band(a: Assembly) {
     case "Excitation":
     case "Emission":
     case "Dichroic":
-      return a.bandNm ?? labels[488][a.optic];
+      return a.bandNm ?? labels[defaultLabel][a.optic];
     case "Channel":
-      return a.bandNm ?? splitBand(520);
+      return a.bandNm ?? splitBand(labels[defaultLabel].emissionNm);
   }
 }
 
@@ -84,7 +85,7 @@ export function secondChannel(items: Assembly[]) {
   const splitter: Assembly = {
     ...filter,
     optic: "Channel",
-    bandNm: splitBand(labels[slide.labelNm ?? 488].emissionNm),
+    bandNm: splitBand(labels[slide.labelNm ?? defaultLabel].emissionNm),
   };
   const existing = items.map<Assembly>((a) =>
     a === filter

@@ -11,7 +11,6 @@ import {
   diodeRadiusMm,
   nudge,
   holders,
-  michelson,
   optics,
   overlaps,
   rotate,
@@ -38,7 +37,7 @@ import {
 } from "../src/interference.ts";
 import { spatialField } from "../src/wave.ts";
 import { defaults, glassIndex, visibility, spectrum } from "../src/source.ts";
-import { instruments } from "../src/builder.ts";
+import { michelson, instruments } from "../src/builder.ts";
 
 test("every Add menu entry has an offline preview", () => {
   const ids = [

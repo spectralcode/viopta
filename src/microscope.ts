@@ -1,4 +1,5 @@
 import {
+  defaultLabel,
   focalLength,
   objectives,
   isObjective,
@@ -46,7 +47,8 @@ export function microscope(
   excitation?: Beam,
   emission?: ReturnType<typeof fluorescence>,
 ) {
-  if (!excitation) return dark("Add a light source and set it to 488 nm.");
+  if (!excitation)
+    return dark(`Add a light source and set it to ${defaultLabel} nm.`);
   const { light, route, stop } = excitation;
   if (!output(light)) return dark("Turn on the light source.");
   if (stop === "Excitation filter" || stop === "Dichroic mirror")

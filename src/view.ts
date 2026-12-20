@@ -10,6 +10,7 @@ import {
   isOct,
   replaceAssembly,
   snap,
+  fixedStations,
   footprint,
   footprintOffset,
   offset,
@@ -28,7 +29,6 @@ import {
   type Fields,
   type traceFree,
 } from "./interference";
-import { fixedStations } from "./builder";
 import { detectorScans, drawSlide, microscope } from "./microscope";
 import {
   collectedPower,

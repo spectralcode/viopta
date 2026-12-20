@@ -1,6 +1,8 @@
-import { defaults, sweptSource, type Light } from "./source.ts";
+import type { Light } from "./source.ts";
 import zemax from "./lenses.json" with { type: "json" };
 
+export const defaultHeightMm = 105;
+export const defaultMirror = "PF10-03-P01";
 export const table = { width: 600, depth: 450, pitch: 25 };
 export const cageScrew = { diameterMm: 4, pitchMm: 0.7, lengthMm: 5, hexMm: 2 };
 export const fineStepMm = 0.001;
@@ -101,6 +103,7 @@ export const labels = {
   561: filterSet(610, [551, 571], [571, 590], [595, 625]),
   640: filterSet(665, [630, 648], [648, 655], [655, 675]),
 };
+export const defaultLabel = 488;
 export type Label = keyof typeof labels;
 export const specimens = {
   root: "Arabidopsis root",
@@ -264,6 +267,8 @@ export const scanWidthUm = (a: Assembly) =>
   a.specimen === "points" ? 0 : (a.scanWidthUm ?? 200);
 export const isMicroscopy = (a: Assembly) =>
   !!a.optic && optics[a.optic].type === "Microscopy";
+export const fixedStations = (items: Assembly[]) =>
+  items.some((a) => a.role === "Source");
 export const isOct = (items: Assembly[]) =>
   items.some((a) => a.role === "Recombiner");
 export const foldMirror = (a: Assembly) =>
@@ -381,13 +386,21 @@ export function standardAssembly(
       rotationRad: Math.PI / 2,
     };
   // Prefer the common 50 mm holder and post, then the closest reachable height.
-  const choices = holders.flatMap((postHolder) =>
-    posts.map((post) => ({ ...seed, post, postHolder })),
-  );
-  const error = (a: Assembly) => Math.abs(heightMm - travel(a).height);
-  return choices.sort((a, b) => error(a) - error(b))[0];
+  let best: Assembly | undefined,
+    error = Infinity;
+  for (const postHolder of holders)
+    for (const post of posts) {
+      const part = { ...seed, post, postHolder };
+      const distance = Math.abs(heightMm - travel(part).height);
+      if (!distance) return part;
+      if (distance < error) {
+        best = part;
+        error = distance;
+      }
+    }
+  return best!;
 }
-export const starter = (base: Base, post: boolean): Assembly => ({
+const starter = (base: Base, post: boolean): Assembly => ({
   ...standardAssembly(base),
   ...(!post ? { post: 0, postHolder: 0, heightMm: 10 } : {}),
 });
@@ -550,117 +563,4 @@ export function overlaps(a: Assembly, others: Assembly[]) {
       );
     });
   });
-}
-export function confocal(heightMm = 105): Assembly[] {
-  const place = (
-    optic: Optic,
-    xMm: number,
-    yMm = 212.5,
-    rotationRad = -Math.PI / 2,
-  ) => ({
-    ...standardAssembly("BA1/M", optic, heightMm),
-    xMm,
-    yMm,
-    rotationRad,
-    baseRotationRad: optic === "Slide" || xMm === 312.5 ? 0 : Math.PI / 2,
-  });
-  return [
-    {
-      ...place("Source", 312.5, 387.5),
-      light: { ...defaults, wavelengthNm: 488, diameterMm: 6 },
-    },
-    place("Excitation", 312.5, 287.5, 0),
-    place("Dichroic", 312.5, 212.5, -Math.PI / 4),
-    place(defaultObjective, 387.5, 212.5, Math.PI / 2),
-    place("Slide", 437.5, 212.5, Math.PI / 2),
-    place("Emission", 262.5),
-    place("Generic", 212.5),
-    place("Pinhole", 112.5),
-    place("Photodiode", 62.5),
-  ];
-}
-
-export function michelson(): Assembly[] {
-  const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
-  const station = { ...support, optic: undefined };
-  // Set the plates across the input beam with the holder knobs toward the front.
-  const inputRow = { yMm: 187.5, baseRotationRad: -Math.PI / 2 };
-  return [
-    {
-      ...support,
-      role: "A",
-      post: 30,
-      postHolder: 40,
-      stageMm: 0,
-      xMm: 437.5,
-      yMm: inputRow.yMm,
-      rotationRad: -Math.PI / 2,
-    },
-    {
-      ...support,
-      role: "B",
-      xMm: 287.5,
-      yMm: 387.5,
-    },
-    { ...support, ...inputRow, optic: "Source", role: "Source", xMm: 112.5 },
-    { ...station, ...inputRow, role: "Beam splitter", xMm: 287.5 },
-    { ...station, role: "Screen", xMm: 287.5, yMm: 62.5 },
-    {
-      ...standardAssembly("BA1/M", "LB1471", 105),
-      ...inputRow,
-      xMm: 187.5,
-      rotationRad: Math.PI / 2,
-    },
-  ];
-}
-
-// Equal air paths to the recombiner at zero sample depth.
-export function oct(): Assembly[] {
-  const support = standardAssembly("BA1/M", "PF10-03-P01", 105);
-  const station = { ...support, optic: undefined };
-  const reference: Assembly = {
-    ...support,
-    base: "direct",
-    post: 30,
-    postHolder: 40,
-    stageMm: 0,
-    xMm: 437.5,
-    yMm: 187.5,
-  };
-  return [
-    {
-      ...station,
-      role: "Sample",
-      xMm: 262.5,
-      yMm: 412.5,
-      depthMm: 0.2,
-      reflectivity: 0.04,
-    },
-    {
-      ...support,
-      role: "Source",
-      optic: "Source",
-      light: { ...sweptSource },
-      xMm: 112.5,
-      yMm: 237.5,
-    },
-    { ...station, role: "Beam splitter", xMm: 262.5, yMm: 237.5 },
-    { ...reference, role: "Reference 1", rotationRad: -Math.PI / 4 },
-    { ...reference, role: "Reference 2", rotationRad: (-3 * Math.PI) / 4 },
-    { ...station, role: "Recombiner", xMm: 262.5, yMm: 137.5 },
-    {
-      ...station,
-      role: "Detector +",
-      xMm: 162.5,
-      yMm: 137.5,
-      rotationRad: Math.PI / 2,
-    },
-    {
-      ...station,
-      role: "Detector −",
-      xMm: 262.5,
-      yMm: 37.5,
-      rotationRad: Math.PI,
-    },
-  ];
 }

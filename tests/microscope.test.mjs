@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Vector3 } from "three";
 import {
-  confocal,
   fitsTable,
   labels,
   overlaps,
@@ -12,6 +11,7 @@ import {
   rotate,
   xyzStage,
 } from "../src/catalog.ts";
+import { confocal } from "../src/builder.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { fluorescence, lensAlignment, traceFree } from "../src/interference.ts";
 import { detectorScans, microscope } from "../src/microscope.ts";

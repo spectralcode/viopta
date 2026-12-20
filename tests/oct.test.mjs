@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import {
-  oct,
   overlaps,
   replaceAssembly,
   rotate,
@@ -10,6 +9,7 @@ import {
   travel,
   turnAssembly,
 } from "../src/catalog.ts";
+import { oct } from "../src/builder.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { scan } from "../src/oct.ts";
 

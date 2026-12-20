@@ -1,13 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  confocal,
-  michelson,
-  oct,
-  standardAssembly,
-  starters,
-  table,
-} from "../src/catalog.ts";
+import { standardAssembly, starters, table } from "../src/catalog.ts";
+import { confocal, michelson, oct } from "../src/builder.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
 import { parseProject, serializeProject } from "../src/project.ts";

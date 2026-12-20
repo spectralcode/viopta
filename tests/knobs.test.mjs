@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { confocal, michelson } from "../src/catalog.ts";
+import { confocal, michelson } from "../src/builder.ts";
 import { makeAssembly, dispose } from "../src/hardware.ts";
 import { adjustKnob, knobs } from "../src/knobs.ts";
 
