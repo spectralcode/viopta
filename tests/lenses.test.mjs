@@ -7,8 +7,12 @@ import { glassIndex } from "../src/source.ts";
 
 test("plano singlets have the correct signed power and retrace through both faces", () => {
   for (const [id, f] of [
+    ["LA1422", 40],
     ["LA1131", 50],
+    ["LA1608", 75],
     ["LA1509", 100],
+    ["LA1433", 150],
+    ["LA1708", 200],
     ["LC1715", -50],
     ["LC1120", -100],
   ]) {

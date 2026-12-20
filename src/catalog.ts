@@ -20,8 +20,12 @@ const plano = (radiusMm: number, thicknessMm: number) => ({
 });
 const prescriptions = {
   ...zemax,
+  LA1422: plano(20.6, 6.4),
   LA1131: plano(25.8, 5.3),
+  LA1608: plano(38.6, 4.1),
   LA1509: plano(51.5, 3.6),
+  LA1433: plano(77.3, 3.1),
+  LA1708: plano(103, 2.8),
   LC1715: plano(-25.7, 3.5),
   LC1120: plano(-51.5, 4),
 };
@@ -64,8 +68,12 @@ export const optics = {
   },
   LB1471: lens("Biconvex lens", 50),
   LB1676: lens("Biconvex lens", 100),
+  LA1422: lens("Plano-convex lens", 40),
   LA1131: lens("Plano-convex lens", 50),
+  LA1608: lens("Plano-convex lens", 75),
   LA1509: lens("Plano-convex lens", 100),
+  LA1433: lens("Plano-convex lens", 150),
+  LA1708: lens("Plano-convex lens", 200),
   LC1715: lens("Plano-concave lens", -50),
   LC1120: lens("Plano-concave lens", -100),
   Generic: lens("Generic lens"),

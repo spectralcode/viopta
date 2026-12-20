@@ -14,7 +14,7 @@ The MIT license in the project root covers original viota work. Other authors re
 
 The two N-BK7 lenses use numeric parameters extracted from the manufacturer's Zemax files. The source files remain external. Download **Zemax (ZMX)** under Support Documents on [LB1471](https://www.thorlabs.com/item/LB1471) (3361-S03.zmx) and [LB1676](https://www.thorlabs.com/item/LB1676) (3364-S03.zmx). Name the downloads `LB1471.zmx` and `LB1676.zmx`, then run `node scripts/lenses.mjs <folder>`. The script verifies the two standard spherical surfaces and generates the dimensions in `src/lenses.json`. The [catalog](https://www.thorlabs.com/catalogpages/V21/676.PDF) rounds the center thicknesses.
 
-The [Thorlabs plano-convex catalog](https://www.thorlabs.com/images/Catalog/V19_08_Optics.pdf#page=56) and [plano-concave catalog](https://www.thorlabs.com/catalogpages/710.pdf#page=3) supply the rounded radii and center thicknesses for LA1131, LA1509, LC1715 and LC1120. These models use a plane and a spherical surface with N-BK7 dispersion. The generic thin lens uses no manufacturer prescription.
+The [Thorlabs plano-convex catalog](https://www.thorlabs.com/images/Catalog/V19_08_Optics.pdf#page=56) and [plano-concave catalog](https://www.thorlabs.com/catalogpages/710.pdf#page=3) supply the rounded radii and center thicknesses for LA1422, LA1131, LA1608, LA1509, LA1433, LA1708, LC1715 and LC1120. These models use a plane and a spherical surface with N-BK7 dispersion. The generic thin lens uses no manufacturer prescription.
 
 The meshes, materials and icons are original. No vendor CAD, product photos, logos or original lens files are included. Thorlabs part numbers identify nominal reference products. No manufacturer endorsement is implied.
 
