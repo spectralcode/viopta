@@ -1311,6 +1311,12 @@ footer span {
   padding: 0;
   cursor: pointer;
 }
+#popup:has(#tableForm) {
+  top: auto;
+  bottom: 8px;
+  left: 12px;
+  max-height: calc(100% - 16px);
+}
 #tableForm {
   border-top: 1px solid var(--line);
   margin-top: 16px;

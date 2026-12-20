@@ -189,7 +189,6 @@ function notice(text = "") {
 }
 function close() {
   popup.hidden = true;
-  popup.removeAttribute("style");
   popup.replaceChildren();
   view.highlight("");
 }
@@ -1861,9 +1860,11 @@ for (const { button, direction } of view.moveArrows) {
   };
 }
 let canvasPress: PointerEvent | undefined;
+let panned = false;
 canvas.addEventListener(
   "pointerdown",
   (e) => {
+    panned = false;
     canvasPress = e.button === 2 ? e : undefined;
     close();
     if (e.button !== 0) return;
@@ -1888,16 +1889,19 @@ canvas.addEventListener(
   },
   true,
 );
+// OrbitControls cancels the browser menu. Only let it do that after a pan.
+canvas.addEventListener(
+  "contextmenu",
+  (e) => {
+    if (!panned || e.button !== 2) e.stopImmediatePropagation();
+  },
+  true,
+);
 canvas.addEventListener("pointerup", (e) => {
   const start = canvasPress;
   canvasPress = undefined;
-  if (start?.pointerId !== e.pointerId) return;
-  const hit = view.hit(e);
-  if (start.button === 2) {
-    if (!placing && hit.index < 0 && !hit.screw) tableMenu(e);
+  if (e.button !== 0 || start?.pointerId !== e.pointerId || !view.hit(e).screw)
     return;
-  }
-  if (!hit.screw) return;
   view.recoverScrew();
   notice("Finally got the screw out of there!");
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1936,8 +1940,10 @@ canvas.addEventListener("pointermove", (e) => {
       e.clientX - canvasPress.clientX,
       e.clientY - canvasPress.clientY,
     ) > 5
-  )
+  ) {
+    panned = canvasPress.button === 2;
     canvasPress = undefined;
+  }
   if (placing) position(e);
   else if (!e.buttons) {
     const { index, knob, screw } = view.hit(e);
@@ -2086,7 +2092,7 @@ function backgroundControls() {
   markColor();
 }
 
-function tableMenu(event?: PointerEvent) {
+function tableMenu() {
   cancelPlacement();
   menu("Table and background");
   backgroundControls();
@@ -2157,15 +2163,8 @@ function tableMenu(event?: PointerEvent) {
     view.frame("3D", true);
   };
   previewSize();
-  popup.style.maxHeight = "calc(100% - 16px)";
-  const box = canvas.getBoundingClientRect();
-  const x = event ? event.clientX - box.left : 12;
-  const y = event ? event.clientY - box.top : box.height;
-  popup.style.left = clamp(x, 8, box.width - popup.offsetWidth - 8) + "px";
-  popup.style.top = clamp(y, 8, box.height - popup.offsetHeight - 8) + "px";
 }
-button("tableSize").onclick = button("tableSettings").onclick = () =>
-  tableMenu();
+button("tableSize").onclick = button("tableSettings").onclick = tableMenu;
 function example(name?: Example) {
   showProject(
     name

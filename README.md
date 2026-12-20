@@ -33,7 +33,7 @@ At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round 
 
 Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around the pointer in 3D, Top and Side views. **F** frames the selection. Escape cancels placement or a drag.
 
-Right-click empty space in the 3D view, click the table dimensions at the bottom left or choose **File → Table and background**. Pick a background color or choose **Auto** to follow the theme. The moon button switches between light and dark themes. Your browser remembers the theme, background and rendering mode independently.
+Click the table dimensions at the bottom left or choose **File → Table and background**. Pick a background color or choose **Auto** to follow the theme. The moon button switches between light and dark themes. Your browser remembers the theme, background and rendering mode independently.
 
 Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viopta shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
 
