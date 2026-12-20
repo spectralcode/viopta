@@ -615,6 +615,7 @@ let camera: T.PerspectiveCamera | T.OrthographicCamera = perspective;
 camera.up.set(0, 0, 1);
 orthographic.up.copy(camera.up);
 const controls = new OrbitControls(camera, canvas);
+controls.zoomToCursor = true;
 controls.minDistance = 40;
 controls.maxDistance = 2300;
 controls.minZoom = 0.12;

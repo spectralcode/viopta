@@ -29,7 +29,7 @@ An **Off grid** position lets you simulate alignment between holes. Check how yo
 
 At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
 
-Drag empty space to orbit, right drag to pan and scroll to zoom. **F** frames the selection. Escape cancels placement or a drag. **Save image** downloads a PNG.
+Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around the pointer in 3D, Top and Side views. **F** frames the selection. Escape cancels placement or a drag. **Save image** downloads a PNG.
 
 Use the moon button to switch between light and dark themes. viota follows your system preference until you choose a theme. The browser remembers your theme and **Realistic** or **Fast** rendering mode independently.
 
