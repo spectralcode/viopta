@@ -64,6 +64,8 @@ Derive part positions, surfaces and clearances from the assembly's position, con
 
 ## Optical acceptance tests
 
+Run `npm test -- validation.test.mjs` for the [analytical checks and published measurements](physics.md#quantitative-validation).
+
 - **Beam paths** — The reference returns coincide. Moving mirror B away by 5 mm adds 10 mm to its round trip. A 1 mrad tilt deflects its return by 2 mrad in the tilt plane. Blocking one arm leaves one contribution. A smaller aperture can clip the edge while passing the center.
 - **Interference** — In the ideal air model, [axial mirror motion doubles the round-trip change](https://web.mit.edu/2.710/OldFiles/Fall06/2.710-wk7-b-sl.pdf#page=65). At 532 nm, moving 133 nm takes a maximum to a minimum and 266 nm restores it. Check conservation across both outputs and loss of modulation with one arm blocked. Label virtual scans independently of mount travel and resolution.
 - **Gaussian beams** — At one Rayleigh range, expect √2 times the waist radius. Check thin-lens focus independently. Equal collinear plane waves give uniform intensity. Check fringe spacing for a small crossing angle.

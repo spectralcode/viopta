@@ -42,7 +42,7 @@ The layout, hardware geometry, wavefront and tissue are original approximations.
 
 The [Fourier-domain OCT treatment](https://qiweb.tudelft.nl/aoi/opticalcoherencetomography/opticalcoherencetomography/) provides the Gaussian axial resolution reference for both spectrometer models. The simulations integrate the source spectrum over the detector pixels and account for spectral windowing.
 
-The [line-field Fourier-domain OCT design](https://doi.org/10.1038/s41598-023-37646-4) informed the line illumination, single-axis scanning and slit spectrometer. The prism fold, mechanical layout, optical model and synthetic leaf sections are original. The reconstruction uses the existing fft.js dependency. No external images, measurements or hardware files are included.
+The [line-field Fourier-domain OCT design](https://doi.org/10.1038/s41598-023-37646-4) informed the line illumination, single-axis scanning and slit spectrometer. The prism fold, mechanical layout, optical model and synthetic leaf sections are original. The reconstruction uses the existing fft.js dependency. The [validation tests](../docs/physics.md#quantitative-validation) use selected numerical values from publications. The app bundles no experimental data, paper figures or hardware files.
 
 The focus model draws on studies of [line-field confocality](https://www.nature.com/articles/s41598-024-73402-y) and [coherent imaging with defocus](https://pmc.ncbi.nlm.nih.gov/articles/PMC10368066/). Both synthetic leaf presets use [the index measured for an infiltrated leaf by de Wit et al.](https://doi.org/10.1364/AO.408384) to estimate focus inside the tissue.
 

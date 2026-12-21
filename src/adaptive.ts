@@ -61,6 +61,7 @@ function pupil(correctionPct: number, nm: number) {
 export const pixels = 2048,
   columns = 161;
 const fft = new FFT(pixels);
+export const aoTaper = 0.2;
 const low = 800,
   high = 1030;
 const k = Float64Array.from(
@@ -73,7 +74,7 @@ const pitch = Math.PI / (pixels * dk);
 // Width of an isolated reflector's amplitude at half maximum in air.
 // Zero padding samples the main lobe between depth bins.
 const padded = new FFT(8 * pixels);
-function axialWidth(
+export function axialWidth(
   spectrum: ReturnType<typeof octSpectrum>,
   power: Float64Array,
 ) {
@@ -87,8 +88,8 @@ function axialWidth(
     const v = Math.hypot(out[2 * i], out[2 * i + 1]);
     if (v <= half)
       return (
-        (2 * (i - 1 + (prev - half) / (prev - v)) * pitch * 1000 * pixels) /
-        padded.size
+        ((i - 1 + (prev - half) / (prev - v)) * tau * 1000) /
+        (padded.size * spectrum.dk)
       );
     prev = v;
   }
@@ -162,7 +163,7 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
     1000;
   const compensated = ref.route.some((a) => a.optic === "Compensator");
   // Taper the outer 10% at each end to suppress ringing from the band edges.
-  const spectrum = octSpectrum(k, probe.light, 0.2);
+  const spectrum = octSpectrum(k, probe.light, aoTaper);
   if (!spectrum.captured) return warn(spectrum.status);
   const refGain = k.map(spectralGain(ref)),
     returnGain = spectralGain(back);

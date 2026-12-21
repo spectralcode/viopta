@@ -60,4 +60,27 @@ A vertical slit in a round Gaussian beam changes the horizontal sampling scale a
 
 [Confocal images](../src/microscope.ts) combine a depth-dependent excitation and pinhole response with a synthetic sample. The signal is relative. The [OCT](../src/oct.ts) sweep holds spatial modes and dispersion fixed at the center wavelength. Sample structure and scattering in the examples are illustrative.
 
-See the [optical acceptance tests](engineering-plan.md#optical-acceptance-tests) for reference calculations. Numerical agreement with a reference case establishes accuracy only within the tested conditions.
+## Quantitative validation
+
+Run `npm test -- validation.test.mjs` offline to print the prediction, reference and signed relative error for each [benchmark](../tests/validation.test.mjs). The full suite includes these checks. Tolerances guard against software regressions. Experimental uncertainties and model limitations are separate.
+
+### Analytical checks
+
+- The beam diameter at one Rayleigh range is √2 times the waist diameter. A plano-convex lens must match Snell’s law at both surfaces for rays 1 and 10 mm off axis.
+- Two equal Michelson arms without a lens give fringe spacing `λ / |sin(2θ)|` on a screen normal to the untilted beam. At three mirror tilts, the measured spacing must agree within 0.1%. The slit test locates both first minima and recovers the opening from `λ / sin(θ)` within 0.5%. Both tests sample power before display exposure.
+- For a Gaussian spectrum the axial amplitude FWHM in air approaches `(2 ln 2 / π) λ₀² / Δλ` at narrow bandwidth. Check at 512 and 2048 pixels. For flat power per wavenumber bin with a Hann window the width is `2π / Δk`, where Δk spans the detector. Both checks allow 0.1%.
+
+### Published measurements
+
+| Experiment | Inputs and comparison | Observed difference |
+| --- | --- | --- |
+| [Lee et al. (2010), §III, Fig. 2 and Table I](https://doi.org/10.1119/1.3230035) | Use microscope measurements of three slits to predict the widths inferred from diffraction at 1 m. Assume a 632.8 nm He–Ne beam with a 3 mm diameter. | −0.42% to +4.82%. The smallest slit differs by 4.25 µm, more than one microscope pixel (2.63 µm) plus the reported ±1.3 µm. |
+| [Hu et al. (2021), Tables 1–2](https://doi.org/10.3390/s21072421) | Compare the nominal index at 632.8 nm with the mean bidirectional measurements for N-BK7 lenses 2–4. | +0.00049 to +0.00059, larger than the repeatability scatter. viopta assumes air index 1 and uses nominal glass dispersion. |
+| [Zhang et al. (2023), Figs. 1b and 3b](https://doi.org/10.1038/s41598-023-37646-4) | A 1920-column camera covers 796–879 nm. Measured mirror width 8.3 µm. | 8.18 µm with the AO OCT taper and 10.95 µm with the line-field Hann window. |
+| [Yang et al. (2025), §§2–3, Fig. 3c](https://doi.org/10.1016/j.optlaseng.2024.108631) | Assume the 816-column camera spans 53.4 nm centered at 838 nm. Measured mirror width 9.0 µm. | 9.77 µm with the AO OCT taper and 14.25 µm with the line-field Hann window. |
+
+The OCT checks isolate the spectral reconstruction. They use the published camera sampling in place of the default 512 columns, approximate each source as Gaussian, assume uniform wavelength spacing and measure the Fourier amplitude at half height. Both experiments used Gaussian fits. Yang reports a Tukey window without specifying its fraction. We apply the same existing 20% Tukey taper to both instruments and report the full Hann window separately. The Hann predictions exceed both measurements by over 30%. A wider peak means poorer axial resolution.
+
+For the published measurements we chose regression limits of 10% for slit and Tukey widths and 0.1% for the glass index. The Hann comparison reports sensitivity to processing. The tests check its analytical width and broadening separately.
+
+Zhang informed the original layout. We used no measured widths or indices from these checks to fit the models. The AO wavefront endpoints and ghost coincidence contrast are calibration targets. Accuracy of complete instruments and biological images remains unverified.
