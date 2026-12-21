@@ -1,4 +1,4 @@
-import { Vector3 as V } from "three";
+import { Vector3 as V, type Vector3Like } from "three";
 import type { Assembly } from "./catalog";
 
 // Approximate the standard normal cumulative distribution.
@@ -82,6 +82,24 @@ export function horizontalAxis(direction: V) {
   return horizontal.lengthSq() < 1e-20
     ? horizontal.set(1, 0, 0)
     : horizontal.normalize();
+}
+// Secondary sources and the handheld pointer start at a point along a unit ray.
+export function emitAt(
+  point: Vector3Like,
+  d: Vector3Like,
+  light: Partial<Light>,
+) {
+  return {
+    xMm: point.x,
+    yMm: point.y,
+    heightMm: point.z,
+    rotationRad: Math.atan2(d.y, d.x),
+    light: {
+      ...defaults,
+      ...light,
+      elevationDeg: (Math.asin(d.z) * 180) / Math.PI,
+    },
+  };
 }
 export function launch(a: Assembly) {
   const { elevationDeg } = lightFor(a);

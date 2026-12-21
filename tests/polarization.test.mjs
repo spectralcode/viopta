@@ -102,6 +102,29 @@ test("the splitter sets reflection phase before the beams reach a detector", () 
   }
 });
 
+test("the power scale is independent of the polarization of an emitter", () => {
+  const [, , source] = michelson();
+  const polarizer = {
+    ...plate("Polarizer", 237.5, source.yMm, 0),
+    rotationRad: Math.PI / 2,
+  };
+  for (const relativePower of [true, undefined]) {
+    const read = (polarization) =>
+      traceBranches(
+        { ...source, relativePower, polarization },
+        [polarizer],
+        defaultTable,
+        true,
+      )[0];
+    near(read(undefined).weight, 1);
+    near(read(null).weight, 0.5);
+    assert.equal(
+      read(null).sections.at(-1).incidentMw,
+      relativePower ? null : defaults.powerMw / 2,
+    );
+  }
+});
+
 test("a polarizing splitter separates both components and preserves their total power", () => {
   const source = michelson()[2];
   const split = lensAlignment(

@@ -6,7 +6,7 @@ import {
   axis,
   cdf,
   defaults,
-  output,
+  emitAt,
   beamPower,
   throughput,
 } from "./source.ts";
@@ -42,7 +42,7 @@ export type GhostPlane = {
 
 export function pairSources(pump: Beam) {
   const { light, spot, exit } = pump;
-  if (pump.stop !== "SPDC" || !output(light)) return [];
+  if (pump.stop !== "SPDC" || !beamPower(pump)) return [];
   // One shared emission distribution per pump path. The effective pair yield
   // is illustrative. The two powers count the energy of each photon once.
   const pair: Pair = {
@@ -52,18 +52,12 @@ export function pairSources(pump: Beam) {
   };
   return [signalNm, idlerNm].map((wavelengthNm) => ({
     ...pump.route.at(-1)!,
-    xMm: spot.x,
-    yMm: spot.y,
-    heightMm: spot.z,
-    rotationRad: Math.atan2(exit.y, exit.x),
-    light: {
-      ...defaults,
+    ...emitAt(spot, exit, {
       wavelengthNm,
       powerMw: (pair.rate * 1.98644586e-13) / wavelengthNm,
-      elevationDeg: (Math.asin(exit.z) * 180) / Math.PI,
       // One correlated point. The cone gives ~14 µm FWHM at 2×.
       diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * 0.082),
-    },
+    }),
     pair,
   }));
 }

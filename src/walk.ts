@@ -22,7 +22,7 @@ import {
   traceBranches,
 } from "./interference.ts";
 import type { BeamPath } from "./simulation.ts";
-import { axis, defaults } from "./source.ts";
+import { axis, emitAt } from "./source.ts";
 import type { CageSlide } from "./kit.ts";
 import { adjustKnob, type Knob } from "./knobs.ts";
 
@@ -316,16 +316,7 @@ export function shine(
     base: "direct",
     post: 0,
     postHolder: 0,
-    xMm: tip.x,
-    yMm: tip.y,
-    heightMm: tip.z,
-    rotationRad: Math.atan2(aim.y, aim.x),
-    light: {
-      ...defaults,
-      wavelengthNm: 638,
-      diameterMm: 1.2,
-      elevationDeg: (Math.asin(aim.z) * 180) / Math.PI,
-    },
+    ...emitAt(tip, aim, { wavelengthNm: 638, diameterMm: 1.2 }),
   } satisfies Assembly;
   // The rendered surface is more precise than a post or mount's optical envelope.
   if (metal?.face) {

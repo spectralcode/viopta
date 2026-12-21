@@ -106,6 +106,7 @@ import {
   type Light,
   defaults,
   launch,
+  emitAt,
   horizontalAxis,
   lightFor,
   output,
@@ -331,9 +332,10 @@ export function beamPath(start: V, source: Emitter) {
     advance,
     inside,
     lens,
-    polarization: source.relativePower
-      ? source.polarization
-      : linear(light.polarizationDeg),
+    polarization:
+      source.polarization === null
+        ? undefined
+        : (source.polarization ?? linear(light.polarizationDeg)),
     weight: 1,
     length: 0,
     opticalLength: 0,
@@ -348,7 +350,7 @@ export function beamPath(start: V, source: Emitter) {
       refractiveIndex: index,
       incidentMw: source.relativePower
         ? null
-        : output(light) * beam.weight * transverse.power,
+        : output(light) * throughput(beam),
       focus: medium === "air" ? beamFocus(wave) : undefined,
       verticalFocus:
         medium === "air" && beam.line ? beamFocus(vertical) : undefined,
@@ -946,7 +948,7 @@ function nextHit(
 
 type Emitter = Assembly & {
   relativePower?: true;
-  polarization?: Jones;
+  polarization?: Jones | null; // null denotes unpolarized emission.
   collectionNa?: number;
   pair?: Pair;
 };
@@ -1656,21 +1658,15 @@ export function adaptivePaths(items: Assembly[], size: Table) {
   const beam = retinalBeam(outgoing);
   if (beam) {
     const { point: p, radius } = beam.spots.at(-1)!;
-    const d = beam.exit;
     const eye: Emitter = {
       ...beam.route.at(-1)!,
       relativePower: true,
       // OCT collects the coherent echo. The wavefront sensor collects diffuse light.
-      polarization: laser ? undefined : reflected(beam.polarization),
-      xMm: p.x,
-      yMm: p.y,
-      heightMm: p.z,
-      rotationRad: Math.atan2(-d.y, -d.x),
-      light: {
+      polarization: laser ? null : (reflected(beam.polarization) ?? null),
+      ...emitAt(p, beam.exit.clone().negate(), {
         ...beam.light,
         diameterMm: 2 * radius,
-        elevationDeg: (-Math.asin(d.z) * 180) / Math.PI,
-      },
+      }),
     };
     paths.push(...traceBranches(eye, items, size, true));
   }
@@ -1730,9 +1726,8 @@ function fluorescencePaths(beam: Beam, items: Assembly[], chlorophyll = false) {
     !lens ||
     !slide ||
     beam.stop !== "Fluorescent sample" ||
-    !output(beam.light) ||
-    (chlorophyll && (!slide.chlorophyll || slide.specimen !== "mature")) ||
-    !beam.transverse.power
+    !beamPower(beam) ||
+    (chlorophyll && (!slide.chlorophyll || slide.specimen !== "mature"))
   )
     return [];
   const labelNm = slide.labelNm ?? defaultLabel;
@@ -1770,28 +1765,21 @@ function fluorescencePaths(beam: Beam, items: Assembly[], chlorophyll = false) {
   // the illuminated area, canceling the inverse square of the spot radius.
   const cone = (na: number) => 1 - Math.sqrt(1 - na * na);
   const powerMw =
-    output(beam.light) *
-    beam.weight *
+    beamPower(beam) *
     efficiency *
-    beam.transverse.power *
     (cone(na) / cone(objectives[defaultObjective].na)) *
     (slide.specimen === "points" ? (0.0005 / excitationRadius(0)) ** 2 : 1);
   if (!powerMw) return [];
   const emitter: Emitter = {
     ...slide,
     relativePower: true,
+    polarization: null,
     collectionNa: na,
-    xMm: start.x,
-    yMm: start.y,
-    heightMm: start.z,
-    rotationRad: Math.atan2(direction.y, direction.x),
-    light: {
-      ...defaults,
+    ...emitAt(start, direction, {
       powerMw,
       wavelengthNm,
-      elevationDeg: (Math.asin(direction.z) * 180) / Math.PI,
       diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * na),
-    },
+    }),
   };
   return traceBranches(
     emitter,
