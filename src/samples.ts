@@ -1,3 +1,4 @@
+import FFT from "fft.js";
 import { sampleRadiusUm, scanWidthUm, type Assembly } from "./catalog.ts";
 import type { response } from "./pinhole.ts";
 
@@ -239,6 +240,34 @@ function beadPlane(
 
 // Gaussian convolution in two one-dimensional passes. Transpose the first
 // result so both passes have the same memory layout.
+// A strongly defocused spot covers many pixels. Convolve with the same
+// symmetric Gaussian in frequency space, padding both ends with edge values.
+function wideBlur(size: number, kernel: Float64Array) {
+  const radius = kernel.length - 1;
+  const n = 2 ** Math.ceil(Math.log2(size + 2 * radius));
+  const fft = new FFT(n);
+  const row = new Float64Array(n),
+    filter = new Float64Array(2 * n);
+  const spectrum = filter.slice(),
+    result = filter.slice();
+  row[0] = 1;
+  for (let i = 1; i <= radius; i++) row[i] = row[n - i] = kernel[i];
+  fft.realTransform(filter, row);
+  return (data: Float32Array, start: number) => {
+    row.fill(data[start], 0, radius);
+    row.set(data.subarray(start, start + size), radius);
+    row.fill(data[start + size - 1], radius + size);
+    fft.realTransform(spectrum, row);
+    // The transform of the even kernel is real.
+    for (let i = 0; i <= n; i += 2) {
+      spectrum[i] *= filter[i];
+      spectrum[i + 1] *= filter[i];
+    }
+    fft.completeSpectrum(spectrum);
+    fft.inverseTransform(result, spectrum);
+    return result;
+  };
+}
 function blur(data: Float32Array, size: number, sigma: number) {
   if (sigma < 0.2) return data;
   const radius = Math.min(size, Math.ceil(3 * sigma));
@@ -246,11 +275,18 @@ function blur(data: Float32Array, size: number, sigma: number) {
     exp(-0.5 * (i / sigma) ** 2),
   );
   const norm = 2 * kernel.reduce((a, b) => a + b) - 1;
+  const convolve = radius >= 48 ? wideBlur(size, kernel) : undefined;
   for (let pass = 0; pass < 2; pass++) {
     const result = new Float32Array(data.length);
-    for (let row = 0; row < size; row++)
+    for (let row = 0; row < size; row++) {
+      const start = row * size;
+      if (convolve) {
+        const values = convolve(data, start);
+        for (let i = 0; i < size; i++)
+          result[i * size + row] = Math.max(0, values[2 * (i + radius)] / norm);
+        continue;
+      }
       for (let i = 0; i < size; i++) {
-        const start = row * size;
         let sum = data[start + i];
         for (let j = 1; j <= radius; j++)
           sum +=
@@ -259,6 +295,7 @@ function blur(data: Float32Array, size: number, sigma: number) {
               data[start + Math.min(size - 1, i + j)]);
         result[i * size + row] = sum / norm;
       }
+    }
     data = result;
   }
   return data;
@@ -286,6 +323,8 @@ export function volumeScan(
     lastView = view;
   }
   const image = new Float32Array(scanPixels ** 2);
+  const left = new Uint16Array(scanPixels),
+    mix = new Float64Array(scanPixels);
   for (let i = -17; i <= 17; i++) {
     const k = abs(i),
       depth = (i * (k + 2)) / 2;
@@ -308,16 +347,20 @@ export function volumeScan(
     // Integrated Gaussian excitation is conserved across depth. Weight by
     // the collected fraction and slice thickness, with a 5 µm reference layer.
     const weight = (fraction * thickness) / 5;
+    for (let x = 0; x < scanPixels; x++) {
+      const u = Math.max(0, Math.min(size - 1, x / stride - dy / pitch));
+      left[x] = Math.floor(u);
+      mix[x] = u - left[x];
+    }
     for (let y = 0; y < scanPixels; y++) {
       const v = Math.max(0, Math.min(size - 1, y / stride + dz / pitch));
       const j = Math.floor(v),
         a = j * size,
         b = Math.min(j + 1, size - 1) * size;
       for (let x = 0; x < scanPixels; x++) {
-        const u = Math.max(0, Math.min(size - 1, x / stride - dy / pitch));
-        const l = Math.floor(u),
+        const l = left[x],
           r = Math.min(l + 1, size - 1),
-          t = u - l;
+          t = mix[x];
         const top = plane[a + l] * (1 - t) + plane[a + r] * t;
         const bottom = plane[b + l] * (1 - t) + plane[b + r] * t;
         image[y * scanPixels + x] += weight * (top + (bottom - top) * (v - j));

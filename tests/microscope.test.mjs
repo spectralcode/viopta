@@ -22,7 +22,7 @@ import {
 } from "../src/interference.ts";
 import { detectorScans, microscope } from "../src/microscope.ts";
 import { band, matchLabel, secondChannel } from "../src/channels.ts";
-import { rootPlane } from "../src/samples.ts";
+import { rootPlane, scanPixels, volumeScan } from "../src/samples.ts";
 import { response, transmission } from "../src/pinhole.ts";
 
 function scan(items) {
@@ -417,6 +417,37 @@ test("mature root chloroplasts stay inside the stele and move with the cell outl
       spots++;
     }
   assert(spots > 100);
+});
+
+test("a wide defocused spot matches direct Gaussian integration at the center and edges", () => {
+  const slide = { specimen: "root", scanWidthUm: 200, stageYUm: 65 };
+  const sigma = 25;
+  const image = volumeScan(slide, (depth) => ({
+    fraction: depth === 0 ? 1 : 0,
+    radius: (2 * sigma * slide.scanWidthUm) / scanPixels,
+    dy: 0,
+    dz: 0,
+  }));
+  const plane = rootPlane(slide, 0);
+  const limit = (x) => Math.max(0, Math.min(x, scanPixels - 1));
+  for (const [x, y] of [
+    [200, 200],
+    [399, 150],
+    [330, 0],
+  ]) {
+    let sum = 0,
+      norm = 0;
+    for (let j = -3 * sigma; j <= 3 * sigma; j++)
+      for (let i = -3 * sigma; i <= 3 * sigma; i++) {
+        const weight = Math.exp(-(i * i + j * j) / (2 * sigma ** 2));
+        sum += weight * plane[limit(y + j) * scanPixels + limit(x + i)];
+        norm += weight;
+      }
+    assert.ok(sum > 0);
+    assert.ok(
+      Math.abs(image[y * scanPixels + x] - (1.5 * sum) / (5 * norm)) < 1e-7,
+    );
+  }
 });
 
 test("the root scan responds to aperture, focus and a blocked return", () => {

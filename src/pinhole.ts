@@ -19,14 +19,17 @@ let rings: Float64Array | undefined;
 // kernel for a circular pupil, with dimensionless radius u = 2π NA r / λ.
 function kernel() {
   const values = new Float64Array(pupil * bins);
+  const directions = Float64Array.from({ length: 64 }, (_, k) =>
+    cos((PI * (k + 0.5)) / 64),
+  );
   for (let i = 0; i < bins; i++) {
     const u = (i + 0.5) * step;
     for (let j = 0; j < pupil; j++) {
       const rho = (j + 0.5) / pupil;
       let sum = 0;
-      for (let k = 0; k < 64; k++)
-        sum += cos(u * rho * cos((PI * (k + 0.5)) / 64));
-      values[i * pupil + j] = (2 * rho * sum) / (64 * pupil);
+      for (let k = 0; k < directions.length; k++)
+        sum += cos(u * rho * directions[k]);
+      values[i * pupil + j] = (2 * rho * sum) / (directions.length * pupil);
     }
   }
   return values;
