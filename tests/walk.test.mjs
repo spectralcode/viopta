@@ -128,14 +128,36 @@ test("walking respects the table, crouch and jump", () => {
   assert.ok(Math.abs(beam.path.at(-1).z) < 1e-8);
 });
 
-test("jump onto a mirror mount, jump again and step off onto its stage", () => {
+test("a short jump allows one extra press in midair until landing", () => {
+  const p = spawn([], -1, 105);
+  const wait = (seconds) => walk(p, new Set(), seconds, []);
+  jump(p);
+  wait(0.35);
+  assert.ok(Math.abs(p.feet - 35) < 0.1);
+  wait(0.1);
+  assert.ok(p.speedZ < 0);
+  jump(p);
+  wait(0.1);
+  assert.ok(p.feet > 35 && p.speedZ > 0);
+  const speed = p.speedZ;
+  jump(p);
+  assert.equal(p.speedZ, speed);
+  wait(2);
+  assert.equal(p.feet, 0);
+  jump(p);
+  assert.ok(p.speedZ > 0);
+});
+
+test("double jump onto a mirror mount, jump again and step off onto its stage", () => {
   const [mirror] = michelson();
   const { root } = makeAssembly(mirror, false);
   const boxes = platforms(root);
   dispose(root);
   const p = spawn([mirror], 0, 105, boxes);
   jump(p);
-  walk(p, new Set(["KeyW"]), 1.4, boxes);
+  walk(p, new Set(["KeyW"]), 0.35, boxes);
+  jump(p);
+  walk(p, new Set(["KeyW"]), 1.05, boxes);
   assert.ok(p.grounded);
   assert.equal(p.position.z, 105 + 124);
   jump(p);
@@ -143,7 +165,7 @@ test("jump onto a mirror mount, jump again and step off onto its stage", () => {
   assert.ok(p.feet > 124);
   const speed = p.speedZ;
   jump(p);
-  assert.equal(p.speedZ, speed);
+  assert.ok(p.speedZ > speed);
   walk(p, new Set(), 2, boxes);
   assert.equal(p.feet, 124);
   walk(p, new Set(["KeyC"]), 0.1, boxes);

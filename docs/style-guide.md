@@ -31,6 +31,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Compatibility reference | `reference` | Code for comparing nominal dimensions or function. Physical compatibility requires independent verification. |
 | Project | `project` | Experiment, including its layout and optical settings. |
 | First-person view | `firstPerson` | Walk or run across the table, jump onto assemblies, aim a laser pointer, carry assemblies and turn adjustment knobs. |
+| Double jump | `canDoubleJump` | Press Space again in midair for one extra jump before landing. |
 | Laser pointer | `pointer` | Temporary handheld beam in first-person view. It leaves project sources and measurements unchanged. |
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
 | Ghost image | `ghostImage` | Image reconstructed from camera positions paired with bucket detections. |

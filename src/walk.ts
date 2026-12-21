@@ -27,6 +27,7 @@ import type { CageSlide } from "./kit.ts";
 import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
+const gravity = 560; // mm/s² at table scale
 function onTable(p: V) {
   p.x = clamp(p.x, margin, table.width - margin);
   p.y = clamp(p.y, margin, table.depth - margin);
@@ -109,14 +110,18 @@ export function spawn(
     speedZ: 0,
     feet: 0,
     grounded: true,
+    canDoubleJump: true,
   };
 }
 
 type Player = ReturnType<typeof spawn>;
 export function jump(player: Player) {
-  if (!player.grounded) return;
+  if (!player.canDoubleJump) return;
+  // A normal jump clears the stage. A second press near the apex clears the mount.
+  const riseMm = player.grounded ? 35 : 110;
+  if (!player.grounded) player.canDoubleJump = false;
   player.grounded = false;
-  player.speedZ = 460;
+  player.speedZ = Math.sqrt(2 * gravity * riseMm);
 }
 export function look(player: Player, dx: number, dy: number) {
   player.yaw -= dx;
@@ -154,7 +159,6 @@ export function walk(
   const step = new V(key("KeyW") - key("KeyS"), key("KeyA") - key("KeyD"), 0)
     .applyAxisAngle(axis, yaw)
     .setLength(time * 105 * (fine ? fineScale : shift ? 2 : 1));
-  const gravity = 560;
   let floor = floorAt(position.x, position.y, boxes);
   for (let i = 0; i < count; i++) {
     // Walk over baseplates, but clear taller obstacles with a jump.
@@ -175,6 +179,7 @@ export function walk(
     if (player.grounded) {
       player.feet = floor;
       player.speedZ = 0;
+      player.canDoubleJump = true;
     }
   }
   position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.feet;
