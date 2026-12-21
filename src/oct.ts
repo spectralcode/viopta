@@ -46,7 +46,7 @@ export function receiverChannels(
 // Integrate the incident fields over the active disk. Hold transverse modes and
 // dispersion fixed at the center wavelength during the sweep.
 function diode(
-  { horizontal, screen, light, detector }: Fields,
+  { horizontal, screen, light, detector, overlap }: Fields,
   a?: Fields["a"],
   b?: Fields["b"],
 ) {
@@ -87,7 +87,8 @@ function diode(
         if (arm !== finer || !a || !b) continue;
         const u = a === arm ? field : a.field(p),
           v = b === arm ? field : b.field(p);
-        const phase = k * (u.path - v.path - delay) - a.gouy + b.gouy;
+        const phase =
+          k * (u.path - v.path - delay) - a.gouy + b.gouy + overlap.phase;
         const c = u.re * v.re + u.im * v.im,
           s = u.im * v.re - u.re * v.im;
         re += (c * Math.cos(phase) - s * Math.sin(phase)) * pitch ** 2;
@@ -98,7 +99,12 @@ function diode(
   const sample = wa * integrate(a),
     reference = wb * integrate(b);
   const scale = (output(light) * 2) / Math.PI;
-  const gain = 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
+  const gain =
+    2 *
+    scale *
+    Math.sqrt(wa * wb) *
+    visibility(light, delay) *
+    overlap.magnitude;
   const arm = a ?? b;
   const background = (sample + reference) * scale;
   const leaf = a?.octSample?.leaf

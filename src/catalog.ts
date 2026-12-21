@@ -42,7 +42,7 @@ export const settingLimits = {
   correctionPct: [0, 100],
   defocusUm: [-50, 50],
   wheelD: [-3, 3],
-  plateDeg: [0, 45],
+  plateDeg: [-90, 90],
   fiberTrimMm: [-2000, 2000],
   membraneUm: [20, 400],
 } as const;
@@ -233,6 +233,32 @@ const spectral = (name: string, mount: string, description: string) =>
     offset: 25.4,
     description,
   }) as const;
+export const plates = {
+  HalfWave: spectral(
+    "Half-wave plate",
+    "Rotation mount",
+    "Rotate linear polarization by twice the angle to the fast axis",
+  ),
+  QuarterWave: spectral(
+    "Quarter-wave plate",
+    "Rotation mount",
+    "Convert linear to circular polarization at 45° to the fast axis",
+  ),
+  Polarizer: spectral(
+    "Linear polarizer",
+    "Rotation mount",
+    "Transmit the field along one axis",
+  ),
+};
+export const isPlate = (id?: string) => !!id && Object.hasOwn(plates, id);
+export const polarizationOptics = {
+  ...plates,
+  PBS: spectral(
+    "Polarizing beam splitter",
+    "Cube platform",
+    "Reflect horizontal and transmit vertical polarization",
+  ),
+};
 export const aoOptics = {
   SLD: spectral(
     "Fiber SLD",
@@ -278,16 +304,6 @@ export const aoOptics = {
     "Femtosecond laser",
     "Laser cradle",
     "800 nm · 250 fs · 5 kHz",
-  ),
-  HalfWave: spectral(
-    "Half-wave plate",
-    "Rotation mount",
-    "Rotate linear polarization",
-  ),
-  PBS: spectral(
-    "Polarizing beam splitter",
-    "Cube platform",
-    "Reflect the laser · Transmit the return",
   ),
   DM: spectral(
     "Deformable mirror",
@@ -340,6 +356,7 @@ export const ghostOptics = {
 };
 export const optics = {
   ...ghostOptics,
+  ...polarizationOptics,
   ...aoOptics,
   Cylinder: spectral(
     "Cylindrical lens",

@@ -47,13 +47,19 @@ import {
   michelson,
   instruments,
 } from "../src/builder.ts";
-import { partList, partOwner, previewId, previewPart } from "../src/parts.ts";
+import {
+  partList,
+  partOwner,
+  previewId,
+  previewKey,
+  previewPart,
+} from "../src/parts.ts";
 import { secondChannel } from "../src/channels.ts";
 import { kitIds } from "../src/kit.ts";
 
 test("the catalog and example inspectors have offline previews for every part", () => {
   const ids = [
-    ...Object.keys(optics),
+    ...Object.keys(optics).map(previewKey),
     ...Object.keys(instruments),
     ...kitIds,
     ...starters.map(([id]) => id),

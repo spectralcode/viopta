@@ -6,6 +6,7 @@ import {
   slitHeightMm,
   type Assembly,
 } from "./catalog.ts";
+import { polarizationOverlap } from "./polarization.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
 import { shotNoise } from "./shot-noise.ts";
@@ -228,8 +229,9 @@ export function lineImage(
   const window = new Float64Array(n * 6);
   for (let i = 0; i < n; i++)
     weights(frequency[i] - Math.floor(frequency[i]), window, 6 * i);
-  const cos = k.map((w) => Math.cos(w * opd));
-  const sin = k.map((w) => Math.sin(w * opd));
+  const polarization = polarizationOverlap(sample, ref);
+  const cos = k.map((w) => Math.cos(w * opd + polarization.phase));
+  const sin = k.map((w) => Math.sin(w * opd + polarization.phase));
   const kernel = new Float64Array(6);
   fields ??= new Float64Array(2 * size * rows);
   fields.fill(0);
@@ -345,7 +347,7 @@ export function lineImage(
     const y = yAt(row);
     const s = sample ? rowPower(sample, y, pitch) : 0;
     const r = ref ? rowPower(ref, y, pitch) : 0;
-    const contrast = 2 * Math.sqrt(s * r) * overlap;
+    const contrast = 2 * Math.sqrt(s * r) * overlap * polarization.magnitude;
     synth.transform(
       harmonics,
       fields.subarray(row * size * 2, (row + 1) * size * 2),

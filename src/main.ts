@@ -21,6 +21,8 @@ import {
   optics,
   ghostOptics,
   aoOptics,
+  isPlate,
+  polarizationOptics,
   objectives,
   isObjective,
   posts,
@@ -105,6 +107,7 @@ import {
   partList,
   partOwner,
   previewPart,
+  previewKey,
 } from "./parts";
 import { parseProject, serializeProject, type Project } from "./project";
 import {
@@ -672,6 +675,7 @@ function catalog(attach = false) {
   const groups: Record<string, (Optic | Instrument)[]> = {
     Optics: [],
     Interferometry: [],
+    Polarization: [],
     "Line-field OCT": [],
     "Quantum ghost imaging": [],
     "Adaptive optics OCT": [],
@@ -681,19 +685,13 @@ function catalog(attach = false) {
   for (const id of opticList) {
     const { type } = optics[id];
     if (attach && id === "Slide") continue;
-    if (Object.hasOwn(aoOptics, id)) {
+    if (Object.hasOwn(polarizationOptics, id)) groups.Polarization.push(id);
+    else if (Object.hasOwn(aoOptics, id))
       groups["Adaptive optics OCT"].push(id);
-      continue;
-    }
-    if (Object.hasOwn(ghostOptics, id)) {
+    else if (Object.hasOwn(ghostOptics, id))
       groups["Quantum ghost imaging"].push(id);
-      continue;
-    }
-    if (type === "Spectral") {
-      groups["Line-field OCT"].push(id);
-      continue;
-    }
-    if (type === "Lens") groups.Lenses.push(id);
+    else if (type === "Spectral") groups["Line-field OCT"].push(id);
+    else if (type === "Lens") groups.Lenses.push(id);
     else if (type === "Microscopy" && id !== "Photodiode")
       groups.Microscopy.push(id);
     else groups.Optics.push(id);
@@ -705,7 +703,7 @@ function catalog(attach = false) {
     if (!ids.length) continue;
     addMenu(`<h3>${label}</h3>`);
     for (const id of ids) {
-      const image = view.preview(id);
+      const image = view.preview(previewKey(id));
       const action = () => assemblies(id, attach);
       if (isInstrument(id)) {
         const used = instrumentUsed(project.assemblies, id);
@@ -738,11 +736,13 @@ function catalog(attach = false) {
       const row = addRow({ name, detail, image, action });
       row.dataset.group = (
         (Object.hasOwn(ghostOptics, id) ? "quantum ghost imaging " : "") +
-        (Object.hasOwn(aoOptics, id)
-          ? "adaptive optics ao oct spectral domain "
-          : type === "Spectral"
-            ? "line-field oct spectral spectrometer "
-            : "") +
+        (Object.hasOwn(polarizationOptics, id)
+          ? "polarization "
+          : Object.hasOwn(aoOptics, id)
+            ? "adaptive optics ao oct spectral domain "
+            : type === "Spectral"
+              ? "line-field oct spectral spectrometer "
+              : "") +
         optics[id].mount +
         (type === "Mirror" && !attach ? " " + micrometer.id : "")
       ).toLowerCase();
@@ -1574,19 +1574,17 @@ function opticControls(a: Assembly) {
 function screenControls(a: Assembly) {
   const active = a.analyzerDeg !== undefined;
   addControls(
-    `<div class="control"><label><input id="analyzer" type="checkbox" ${active ? "checked" : ""}> Linear analyzer</label>${numberField("analyzerDeg", "Analyzer angle", a.analyzerDeg ?? 0, "°")}</div>`,
+    '<label class="option"><input id="analyzer" type="checkbox"> Linear analyzer</label>',
   );
-  const field = input("analyzerDeg");
-  field.disabled = !active;
-  input("analyzer").onchange = () =>
-    edit({ ...a, analyzerDeg: active ? undefined : 0 });
-  field.onchange = () =>
-    edit({
-      ...a,
-      analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
-    });
+  const toggle = input("analyzer");
+  toggle.checked = active;
+  toggle.onchange = () =>
+    edit({ ...a, analyzerDeg: active ? undefined : partDefaults.analyzerDeg });
+  if (active) setting(a, "analyzerDeg", "Analyzer angle", "°", "0.1");
 }
 const partDefaults = {
+  analyzerDeg: 45,
+  plateDeg: 0,
   ...kitDefaults,
   ...spectralDefaults,
   ...ghostDefaults,
@@ -1868,7 +1866,14 @@ function inspect() {
         "<small>0% is the aberrated system. 100% holds the measured residual. Use laser mode to check the wavefront, then switch to OCT.</small>",
       );
     }
-    if (a.optic === "HalfWave") setting(a, "plateDeg", "Fast axis", "°", "0.1");
+    if (isPlate(a.optic))
+      setting(
+        a,
+        "plateDeg",
+        a.optic === "Polarizer" ? "Transmission axis" : "Fast axis",
+        "°",
+        "0.1",
+      );
     if (a.optic === "Wheel") setting(a, "wheelD", "Vergence", "D");
     if (a.optic === "Probe")
       setting(a, "fiberTrimMm", "Extra optical path", "mm", "0.001");
@@ -2431,7 +2436,7 @@ const guides: Record<Example, [string, string]> = {
   ],
   Michelson: [
     "A beam splitter sends light to two mirrors. The returning waves overlap on the screen. Their different curvatures produce rings where the waves reinforce each other.",
-    "Turn a mirror knob to tilt the fringes, or move the stage to shift the rings.",
+    "Turn a mirror knob to tilt the fringes, or move the stage to shift the rings. Add a quarter-wave plate in one arm and set its fast axis to 45° to hide the rings. Enable the screen’s linear analyzer at 45° to bring them back.",
   ],
   "Swept-source OCT": [
     "A laser sweeps through wavelengths. Light returning from the sample interferes with a reference beam. Subtracting the two detector signals reveals a beat pattern that encodes depth.",

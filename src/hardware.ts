@@ -4,6 +4,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   bases,
+  isPlate,
   baseSlot,
   cageScrew,
   carriage,
@@ -2117,7 +2118,7 @@ export function makeAssembly(
       else for (const y of [-12, 0, 12]) face(ring(14, 11, 2), black, 0, y, 0);
     } else if (
       a.optic === "Flip" ||
-      a.optic === "HalfWave" ||
+      isPlate(a.optic) ||
       a.optic === "Pickoff"
     ) {
       const flip = a.optic === "Flip";

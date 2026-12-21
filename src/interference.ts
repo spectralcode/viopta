@@ -7,6 +7,12 @@ import {
   Vector3 as V,
   type Vector3Like,
 } from "three";
+import {
+  linear,
+  polarizationOverlap,
+  project,
+  retard,
+} from "./polarization.ts";
 import { amplitudeAt, spatialField } from "./wave.ts";
 import {
   ghostPlane,
@@ -258,6 +264,10 @@ export function beamPath(start: V, source: Emitter) {
     advance,
     inside,
     lens,
+    // Fluorescence and the diffuse retinal return start unpolarized.
+    polarization: source.relativePower
+      ? undefined
+      : linear(light.polarizationDeg),
     weight: 1,
     length: 0,
     opticalLength: 0,
@@ -874,7 +884,6 @@ type Flight = {
   p: V;
   d: V;
   n: number;
-  polarization: number;
   beam?: Path;
   size: Table;
   route: Assembly[];
@@ -941,21 +950,23 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
     case "FsLaser":
       return "Housing";
     case "HalfWave":
-      ray.polarization = 2 * (hit.plateDeg ?? 0) - ray.polarization;
+    case "QuarterWave":
+    case "Polarizer": {
+      if (!beam) return;
+      // Use the physical mount axis on both passes through a folded arm.
+      const angle = (hit.plateDeg ?? 0) * (side.dot(beam.right) < 0 ? -1 : 1);
+      if (hit.optic === "Polarizer") Object.assign(beam, project(beam, angle));
+      else if (beam.polarization)
+        beam.polarization = retard(beam.polarization, angle, hit.optic);
       return;
+    }
     case "PBS":
-      // The returning diffuse field is taken to be unpolarized.
-      if (d.dot(side) < 0) {
-        if (beam) beam.weight *= 0.5;
-        return;
-      }
-      if (beam)
-        beam.weight *= Math.cos((ray.polarization * Math.PI) / 180) ** 2;
-      return reflectRay(ray, normal);
     case "Pickoff": {
       const reflect = ray.split();
       if (reflect === undefined) return "Split limit";
-      if (beam) beam.weight *= reflect ? 0.04 : 0.96;
+      if (beam && hit.optic === "PBS")
+        Object.assign(beam, project(beam, reflect ? 0 : 90));
+      else if (beam) beam.weight *= reflect ? 0.04 : 0.96;
       if (reflect) reflectRay(ray, normal);
       return;
     }
@@ -1383,7 +1394,7 @@ export function traceFree(
   }
   // Skip the emitting aperture only on departure. A return can hit its housing.
   const surfaces = items.map(surface);
-  const initial = { n, polarization: light.polarizationDeg, size, source };
+  const initial = { n, size, source };
   const stop = flight(surfaces, { ...initial, p, d: exit, beam, route, split });
   let clipped = 0;
   const diffuse = route.some((a) => a.optic === "Diffuser");
@@ -1721,7 +1732,8 @@ export function lensAlignment(items: Assembly[], size: Table) {
         a.optic === "Galvo"
       )
         rotationRad += Math.PI;
-      if (a.optic === "Dichroic") rotationRad -= Math.PI / 4;
+      if (a.optic === "Dichroic" || a.optic === "PBS")
+        rotationRad -= Math.PI / 4;
       if (a.optic === "Channel") rotationRad += Math.PI / 4;
       if (a.optic === "Knife") rotationRad += Math.PI / 2;
       if (a.optic === "Galvo") rotationRad += Math.PI / 4;
@@ -1813,17 +1825,11 @@ export type Beam = ReturnType<typeof traceFree>;
 
 function detectorPlane(detector: Assembly, light: Light, port?: DetectorPort) {
   const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
-  const analyzer = detector.analyzerDeg;
-  const transmission =
-    analyzer === undefined
-      ? 1
-      : Math.cos(((analyzer - light.polarizationDeg) * Math.PI) / 180) ** 2;
   return {
     detector,
     light,
     screen: diskCenter(detector, port),
     horizontal,
-    transmission,
   };
 }
 export function incident(
@@ -1859,13 +1865,21 @@ export function incident(
       const profile = fieldProfile(beam);
       return {
         ...beam,
+        ...(detector.analyzerDeg !== undefined &&
+          project(beam, detector.analyzerDeg)),
         profile,
         lost: beam.clipped,
         gouy: beam.wave.gouy - phase,
         field: detectorField(profile, plane.horizontal),
       };
     });
-  return { a, b, count: hits.length, ...plane };
+  return {
+    a,
+    b,
+    count: hits.length,
+    overlap: polarizationOverlap(a, b),
+    ...plane,
+  };
 }
 
 // A single readout uses the same physical paths as the interactive table.
@@ -1907,11 +1921,11 @@ export function pattern(
   size: number,
   { spanMm, xMm, zMm } = fullDetector,
 ) {
-  const { a, b, screen, light, transmission } = result;
+  const { a, b, screen, light, overlap } = result;
   const horizontal = new V().copy(result.horizontal);
   const p = new V(),
     { rgb } = spectrum(light.wavelengthNm);
-  const power = output(light) * transmission;
+  const power = output(light);
   const radius = Math.min(
     a && a.clipped < a.total ? a.profile.radius : Infinity,
     b && b.clipped < b.total ? b.profile.radius : Infinity,
@@ -1920,7 +1934,8 @@ export function pattern(
   const second = b && detectorField(b.profile, horizontal);
   const wa = a?.weight ?? 0,
     wb = b?.weight ?? 0;
-  const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0);
+  const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0) + overlap.phase;
+  const interference = 2 * Math.sqrt(wa * wb) * overlap.magnitude;
   const exposure = Math.min(13, 0.22 * radius ** 2);
   const wavelength = light.wavelengthNm * 1e-6;
   const k = (2 * Math.PI) / wavelength;
@@ -1944,16 +1959,14 @@ export function pattern(
       const contrast =
         t * t * (3 - 2 * t) * Math.exp(-0.5 * (Math.PI * frequency) ** 2);
       const cross =
-        2 *
+        interference *
         visibility(light, diff) *
         contrast *
         ((u.re * v.re + u.im * v.im) * Math.cos(phase) -
           (u.im * v.re - u.re * v.im) * Math.sin(phase));
       const signal = Math.max(
         0,
-        wa * (u.re ** 2 + u.im ** 2) +
-          wb * (v.re ** 2 + v.im ** 2) +
-          Math.sqrt(wa * wb) * cross,
+        wa * (u.re ** 2 + u.im ** 2) + wb * (v.re ** 2 + v.im ** 2) + cross,
       );
       total += signal;
       // Shorten the exposure as the spot contracts to keep fringes visible.

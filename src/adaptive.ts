@@ -9,7 +9,6 @@ export const aoDefaults = {
   correctionPct: 100,
   defocusUm: 0,
   wheelD: 0,
-  plateDeg: 0,
   // Fixed one-way optical length difference of the two patch cords.
   fiberTrimMm: 622.087,
   membraneUm: 160,

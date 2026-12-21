@@ -7,7 +7,7 @@ test("simulation dependencies run from measurements to tracing to component data
   const src = new URL("../src/", import.meta.url).href;
   const layers = [
     "catalog kit source",
-    "wave spectral ghost pinhole channels samples leaf shot-noise interference",
+    "wave polarization spectral ghost pinhole channels samples leaf shot-noise interference",
     "builder microscope trap oct line-oct adaptive",
     "simulation",
   ].map((group) => group.split(" "));

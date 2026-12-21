@@ -14,6 +14,12 @@ Open **Measure → Beam paths** and choose a branch. Drag the slider or enter a 
 
 For swept and broadband sources these values describe the center wavelength. Display colors, guide rays, beam brightness and the fade beyond the table edge never enter the exported values.
 
+## Polarization
+
+In **Michelson**, choose **Add → Polarization → Quarter-wave plate**. Place it between the splitter and the fixed mirror. Set **Fast axis** to 45°. The light crosses the plate twice, so the two returns are orthogonally polarized. The rings disappear while both beams still reach the screen. Enable the screen’s **Linear analyzer** at 45° to recover the rings. At −45°, bright and dark rings exchange places. A half-wave plate in the same arm restores the initial polarization after two passes.
+
+[Polarization](../src/polarization.ts) uses one normalized Jones vector per beam in the unfolded transverse frame. The interferogram, swept-source OCT and line-field OCT use its complex overlap between arms. Ideal plates retard the slow component by π/2 or π per pass, with no common glass delay or wavelength dependence. The polarizing splitter reflects horizontal and transmits vertical. The symmetric 50/50 cube gives reflection a π/2 phase shift. Ordinary mirrors are polarization neutral in this model. Coating dispersion, oblique-incidence effects and spatial variation across the pupil are omitted. Fluorescence and diffuse retinal returns start unpolarized.
+
 ## Model limits
 
 [Ray tracing](../src/interference.ts) follows the nearest interaction and branches at splitters. The tracer allows up to six branching decisions and 24 interactions per path (40 for a reference collimator). A limit can truncate a return path. Generic lenses use the thin-lens approximation. Glass singlets use spherical or planar surfaces and a wavelength-dependent refractive index.

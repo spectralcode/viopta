@@ -123,6 +123,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Bandwidth | `bandwidthNm` | Full spectral width at half maximum. For swept sources this is the instantaneous linewidth. |
 | Elevation | `elevationDeg` | Angle of the source above the table plane. |
 | Linear polarization | `polarizationDeg` | Source polarization angle relative to the horizontal. |
+| Fast axis | `plateDeg` | Angle from the horizontal on a quarter-wave or half-wave plate. |
+| Transmission axis | `plateDeg` | Angle passed by a linear polarizer in the same rotation mount. |
 | Linear analyzer | `analyzerDeg` | Optional transmission axis at the screen. |
 | Beam | `beam` | Light traveling through the experiment. |
 | Ray | `ray` | One calculated path used to model light propagation. |

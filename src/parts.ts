@@ -9,6 +9,7 @@ import {
   focalLength,
   holders,
   isDetector,
+  isPlate,
   isObjective,
   postToFocusMm,
   micrometer,
@@ -28,6 +29,8 @@ import { defaults, lightFor, output } from "./source.ts";
 import { kit } from "./kit.ts";
 
 export const baseList = Object.keys(bases) as Base[];
+// All three plates use the same glass disk and rotation mount.
+export const previewKey = (id: string) => (isPlate(id) ? "HalfWave" : id);
 export const opticList = Object.keys(optics) as Optic[];
 
 export function partOwner(items: Assembly[], index: number, key: string) {
@@ -62,7 +65,7 @@ export function previewId(a: Assembly, part: string) {
       if (a.optic === "Generic" && focalLength(a) !== defaultFocalLengthMm)
         return "Generic " + focalLength(a);
       if (a.bandNm) return a.optic + " " + a.bandNm.join("-");
-      return a.optic ?? a.role!;
+      return previewKey(a.optic ?? a.role!);
     case "mount":
       return (
         "Mount " +
