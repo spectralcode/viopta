@@ -700,6 +700,18 @@ details canvas {
 #slideScan small {
   color: var(--muted);
 }
+#rootGuide {
+  margin-top: 4px;
+}
+#rootGuide summary,
+#rootGuide a {
+  color: var(--link);
+}
+#rootGuide p {
+  color: var(--text);
+  margin: 8px 0;
+  line-height: 1.4;
+}
 #detector canvas {
   height: auto;
 }
@@ -1117,12 +1129,12 @@ aside {
   outline-offset: -2px;
 }
 #plotGrip,
-details.float summary {
+details.float > summary {
   cursor: grab;
   user-select: none;
   touch-action: none;
 }
-details.float summary:active,
+details.float > summary:active,
 #plotGrip:active,
 #fringes.zoomed:active,
 #translate button:active,

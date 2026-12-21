@@ -138,6 +138,10 @@ test("chlorophyll, the red filter, pinhole and detector can change independently
   slide.chlorophyll = true;
   filter.bandNm = [690, 710];
   assert.equal(redSignal(), 0);
+  filter.bandNm = [660, 679];
+  assert.equal(redSignal(), 0);
+  filter.bandNm = [660, 680];
+  assert.equal(redSignal(), red.signal);
   filter.bandNm = [660, 710];
   hole.pinholeUm = 2;
   assert(redSignal() < red.signal / 5);

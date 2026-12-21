@@ -67,6 +67,7 @@ import {
 import {
   band,
   chlorophyllNm,
+  inBand,
   description,
   matchLabel,
   secondChannel,
@@ -270,10 +271,12 @@ function refresh(moved?: Assembly) {
     !items.some((a) => a.kit === "laser") ||
     !items.some((a) => a.kit === "driver");
   showStep();
+  const slide = items.find((a) => a.optic === "Slide");
   button("addChannel").hidden =
-    !items.some((a) => a.optic === "Slide") ||
+    !slide ||
     items.some((a) => a.optic === "Channel") ||
     items.filter((a) => a.optic === "Photodiode").length !== 1;
+  if (active === "Confocal image" && slide) showRootGuide(slide);
   const source = emitter();
   const has = (role: Assembly["role"]) => items.some((a) => a.role === role);
   const stage = items.find((a) => a.stageMm !== undefined);
@@ -1252,6 +1255,31 @@ function bindSlider(
 }
 const labelOptions = Object.keys(labels).map(Number) as Label[];
 const labelText = (nm: Label) => nm + " → " + labels[nm].emissionNm + " nm";
+function showRootGuide(slide: Assembly) {
+  const kind = slide.specimen ?? "root";
+  const guide = byId("rootGuide");
+  guide.hidden = kind !== "root" && kind !== "mature";
+  if (guide.hidden) return;
+  const label = slide.labelNm ?? defaultLabel;
+  byId("rootLabel").textContent =
+    `A label outlines cell walls in this simulated lengthwise slice. It absorbs light most strongly at ${label} nm and emits ${label === defaultLabel ? "green " : ""}light at ${labels[label].emissionNm} nm.`;
+  byId("rootAnatomy").textContent =
+    kind === "root"
+      ? "The rounded end is the protective root cap. The rows of small cells just above it form the meristem, where cells divide."
+      : "Long cells flank the stele, the central vascular tissue of this light-exposed root.";
+  byId("rootSignal").textContent =
+    kind === "root"
+      ? "Chlorophyll itself fluoresces red under laser light. This autofluorescence can be very faint near the tip, so viopta treats it as zero. Other natural fluorescence is omitted."
+      : slide.chlorophyll
+        ? `Chlorophyll fluoresces without a label. A separate ${chlorophyllNm} nm channel shows chloroplasts in the stele as red spots. This is the only autofluorescence modeled.`
+        : "Chlorophyll autofluorescence is off on the XYZ stage. Only the cell walls are labeled.";
+  const filters = project.assemblies.filter((a) => a.optic === "Emission");
+  const pass = filters.length === 1 && band(filters[0]);
+  byId("rootFilter").hidden = !pass;
+  if (pass)
+    byId("rootFilter").textContent =
+      `The ${pass.join("–")} nm emission filter ${inBand(chlorophyllNm, pass) ? "passes" : "blocks"} red chlorophyll fluorescence at ${chlorophyllNm} nm.`;
+}
 function filterMenu() {
   menu("Source and filters");
   const items = project.assemblies;
@@ -1322,16 +1350,28 @@ button("addChannel").onclick = () => {
     );
     return;
   }
+  const slide = next.findIndex((a) => a.optic === "Slide");
   addMenu(`<p>viopta will move the emission filter behind its lens and put a channel splitter in its place.</p>
   <p>The new detector uses a 100 mm lens, a 660–710 nm filter and a 20 µm pinhole.</p>
-  <p>Your sample and stage settings stay the same. The new channel stays dark at the root tip. To see chlorophyll, choose <strong>Mature Arabidopsis root</strong> on the XYZ stage.</p>
+  <p>Your sample and stage settings stay the same. ${chlorophyllHint(next[slide])}</p>
   <button class="primary" id="confirmChannel">Add ${chlorophyllNm} nm channel</button>`);
   button("confirmChannel").onclick = () => {
-    selected = next.findIndex((a) => a.optic === "Slide");
+    selected = slide;
     commit({ ...project, assemblies: next });
     view.frame("3D", true);
   };
 };
+function chlorophyllHint(slide: Assembly) {
+  const kind = slide.specimen ?? "root";
+  if (kind === "mature")
+    return slide.chlorophyll
+      ? "The new channel separates red chlorophyll autofluorescence from the cell outlines."
+      : "Turn on Chlorophyll autofluorescence on the XYZ stage to see the red signal.";
+  return (
+    (kind === "root" ? "The red channel stays dark at the root tip. " : "") +
+    `To see chlorophyll, choose <strong>${specimens.mature}</strong> on the XYZ stage.`
+  );
+}
 const xyzAxes = ["focusUm", "stageYUm", "stageZUm"] as const;
 function xyzControls(a: Assembly) {
   const kind = a.specimen ?? "root";
@@ -1346,8 +1386,8 @@ function xyzControls(a: Assembly) {
       <div class="control"><label for="labelNm">Fluorescent label</label><select id="labelNm">${labelOptions
         .map((n) => `<option value="${n}">${labelText(n)}</option>`)
         .join("")}</select></div>
-      ${kind === "root" ? "<small>The label outlines cells. The rounded end is the root cap. Choose a mature root to see chlorophyll.</small>" : ""}
-      ${kind === "mature" ? `<label class="option"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Light-exposed root · Chloroplasts in the central vascular tissue (stele) emit at ${chlorophyllNm} nm.</small>` : ""}
+      ${kind === "root" ? `<small>The label outlines cell walls. This model omits the tip’s faint chlorophyll signal. To see red autofluorescence, choose ${specimens.mature}.</small>` : ""}
+      ${kind === "mature" ? `<label class="option"><input type="checkbox" id="chlorophyll" ${a.chlorophyll ? "checked" : ""}> Chlorophyll autofluorescence</label><small>Chloroplasts in this light-exposed root emit near ${chlorophyllNm} nm.${a.chlorophyll && !byId("microscope").hidden && !button("addChannel").hidden ? " Choose Add second channel to see them separately." : ""}</small>` : ""}
       ${kind === "beads" ? "<small>Try X = 12 µm to see a ring shrink to a spot.</small>" : ""}
       <h3>XYZ stage · Ref. ${xyzStage.id}</h3>${controls}
       <small>Enter up to ±${xyzStage.limitUm} µm.</small>${knobTip}
@@ -2387,7 +2427,7 @@ const guides: Record<Example, [string, string]> = {
   ],
   "Confocal microscope": [
     "A focused laser excites fluorescent labels in the sample. The dichroic separates the emitted light from the excitation beam. A pinhole rejects out-of-focus light as the spot scans the image.",
-    "Open the pinhole to collect more light and see how background changes.",
+    `Open the pinhole to collect more out-of-focus light. To compare cell outlines with chlorophyll, choose ${specimens.mature} on the XYZ stage, then Add second channel.`,
   ],
   "Optical tweezers": [
     "An objective focuses a laser into a suspension of beads. The intensity gradient pulls a bead toward the focus. The camera tracks its motion as the stage moves the fluid.",

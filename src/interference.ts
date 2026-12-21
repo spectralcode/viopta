@@ -21,7 +21,7 @@ import {
   spectralDefaults,
   gratingAngle,
 } from "./spectral.ts";
-import { band, chlorophyllNm } from "./channels.ts";
+import { band, chlorophyllNm, inBand } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
 import {
   table,
@@ -1259,11 +1259,9 @@ function flight(
         return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
       switch (hit.optic) {
         case "Excitation":
-        case "Emission": {
-          const [low, high] = band(hit)!;
-          if (nm < low || nm > high) return hit.optic + " filter";
+        case "Emission":
+          if (!inBand(nm, band(hit)!)) return hit.optic + " filter";
           break;
-        }
         case "Dichroic":
         case "Channel": {
           const [low, high] = band(hit)!;

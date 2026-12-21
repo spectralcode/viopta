@@ -83,13 +83,13 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | System magnification | `magnification` | Transverse scale from sample to image. For a collimated relay, divide the tube lens focal length by the focusing optic's focal length. |
 | XYZ stage | `xyzStage` | Three-axis stage supporting the fluorescent sample. |
 | Sample | `specimen` | Simulated material on the slide. The default is an Arabidopsis root tip. |
-| Arabidopsis root tip | `root` | Longitudinal section through the root cap and dividing cells, with labeled cell outlines. |
+| Arabidopsis root tip | `root` | Simulated longitudinal section through the protective root cap and the region of dividing cells (meristem). A fluorescent label outlines cell walls. |
 | Mature Arabidopsis root | `mature` | Longitudinal section of a light-exposed root with elongated cells and a central vascular cylinder (stele). |
 | Fluorescent label | `labelNm` | Model fluorophore identified by its excitation peak in nm. Show excitation → emission. |
 | Filter band | `bandNm` | Lower and upper edges in nm. A bandpass transmits between them. A dichroic changes between reflection and transmission across them. |
 | Channel splitter | `Channel` | Shortpass dichroic that reflects longer wavelengths into a separate detection path. |
 | Detection channel | `detectorScans` | Signal collected by one physical detector through the optics in its path. |
-| Chlorophyll autofluorescence | `chlorophyll` | Optional red fluorescence from chloroplasts in the mature root stele. |
+| Chlorophyll autofluorescence | `chlorophyll` | Red light emitted by chlorophyll without an added label. The model includes it in the light-exposed mature root stele and treats the weak tip signal as zero. Other autofluorescence is omitted. |
 | Sample focus | `focusUm` | Sample displacement along the stage X axis, in µm. |
 | Scan width | `scanWidthUm` | Width of a square optical section, in µm. |
 | Fluorescent beads | `beads` | Spheres with fluorescent shells at different depths for comparing optical sections. |

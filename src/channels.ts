@@ -14,6 +14,8 @@ import {
 import { lightFor, wavelengthLimits } from "./source.ts";
 
 export const chlorophyllNm = 680;
+export const inBand = (nm: number, [low, high]: Band) =>
+  low <= nm && nm <= high;
 export function validBand(value: unknown): value is Band {
   if (!Array.isArray(value) || value.length !== 2) return false;
   const [low, high] = value;

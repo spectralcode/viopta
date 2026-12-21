@@ -552,7 +552,7 @@
               id="enlargeScan"
               aria-pressed="false"
               aria-label="Enlarge scan"
-              title="Click to change scan size"
+              title="The white circle marks the center reading. Click to change scan size."
             >
               <canvas
                 id="slideImage"
@@ -562,6 +562,19 @@
               ></canvas>
             </button>
             <small id="scanLabel"></small>
+            <details id="rootGuide" hidden>
+              <summary>What am I seeing?</summary>
+              <p id="rootLabel"></p>
+              <p id="rootAnatomy"></p>
+              <p id="rootSignal"></p>
+              <p id="rootFilter"></p>
+              <a
+                href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3336121/"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Root greening study ↗</a
+              >
+            </details>
             <label class="gain"
               >Display gain
               <select id="scanGain" title="Changes image brightness only">
