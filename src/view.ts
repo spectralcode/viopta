@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+import ScanWorker from "./scan-worker.ts?worker&inline";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -686,10 +688,57 @@ function showReadings(rows: Simulation["readings"]) {
   update();
 }
 
-function display(result: Simulation) {
+// The volume scan can take several frames. Keep one job in flight and
+// let dirty represent the newest edit, so intermediate drags never queue.
+let solver: Worker | undefined;
+let canUseWorker = typeof Worker !== "undefined";
+function updateSimulation() {
+  const project = { assemblies: items, table, measurement };
+  const volume = items.some(
+    (a) => a.optic === "Slide" && a.specimen !== "points",
+  );
+  if (canUseWorker && volume) {
+    if (solver?.onmessage) return;
+    try {
+      solver ??= new ScanWorker({ name: "Confocal scan" });
+      const active = solver;
+      active.onerror = (event) => {
+        event.preventDefault();
+        canUseWorker = false;
+        dirty = true;
+        draw();
+      };
+      active.onmessage = ({ data }: MessageEvent<Simulation>) => {
+        active.onmessage = null;
+        if (solver === active && !dirty) display(data);
+        draw();
+      };
+      dirty = false;
+      active.postMessage([project, selected]);
+      byId("microscope").setAttribute("aria-busy", "true");
+      byId("microStatus").textContent = "Updating scan…";
+      button("exportPaths").disabled = true;
+      return;
+    } catch {
+      // Local browser policies can block workers. Run the same solver here.
+      canUseWorker = false;
+    }
+  }
+  solver?.terminate();
+  solver = undefined;
+  dirty = false;
+  display(simulate(project, selected));
+}
+
+function clearBeams() {
   retired.push(...beams.children);
   beams.clear();
   beamSegments.length = 0;
+}
+function display(result: Simulation) {
+  byId("microscope").removeAttribute("aria-busy");
+  button("exportPaths").disabled = false;
+  clearBeams();
   const { focus, results } = result;
   paths.hidden = !result.hasSource && !result.hasKit;
   byId("beamReadout").hidden = paths.hidden;
@@ -1499,6 +1548,13 @@ export function sync(
   active = measurement,
   rebuild = false,
 ) {
+  if (measurement !== active) {
+    sampleBeam = undefined;
+    detector.show(undefined);
+    clearBeams();
+    byId("beamReadout").hidden = true;
+    byId("slideScan").hidden = true;
+  }
   measurement = active;
   const portable = list.some((a) => a.kit === "handles");
   if (surface.table !== table || surface.portable !== portable)
@@ -1900,10 +1956,8 @@ export function draw() {
     pending = requestAnimationFrame(() => {
       if (density !== devicePixelRatio) resize();
       pending = 0;
-      if (dirty) {
-        dirty = false;
-        display(simulate({ assemblies: items, table, measurement }, selected));
-      } else if (previews.length && !renderer.shadowMap.needsUpdate)
+      if (dirty) updateSimulation();
+      else if (previews.length && !renderer.shadowMap.needsUpdate)
         fillPreview();
       const status = byId("beamStatus");
       if (status) {

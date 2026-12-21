@@ -495,6 +495,10 @@ details.float {
 #ghost:has(#ghostZoom[aria-pressed="true"]) {
   width: min(406px, calc(100% - 40px));
 }
+#microscope[aria-busy] #slideScan,
+body:has(#microscope[aria-busy]) :is(#meterList, #beamValues) {
+  opacity: 0.55;
+}
 #microscope:has(#enlargeScan[aria-pressed="true"]) {
   width: min(430px, calc(100% - 40px));
 }
