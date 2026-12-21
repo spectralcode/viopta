@@ -65,3 +65,26 @@ test("the generic lens focuses parallel rays at the entered distance in mm", () 
     else assert(beam.radii.at(-1) > beam.radii[1]);
   }
 });
+
+test("off-axis thin lenses agree on ray slope, field orientation and optical path", () => {
+  const source = { ...standardAssembly("direct", "Source"), xMm: 62.5 };
+  for (const f of [-500, 500])
+    for (const optic of ["Generic", "Wheel", "Cylinder"]) {
+      const lens = {
+        ...standardAssembly("direct", optic),
+        rotationRad: Math.PI / 2,
+        focalLengthMm: f,
+        wheelD: 1000 / f,
+        horizontal: true,
+      };
+      const b = traceFree(
+        { ...source, yMm: lens.yMm + 3 },
+        [lens],
+        defaultTable,
+        true,
+      );
+      assert(Math.abs(b.exit.y / b.exit.x + 3 / f) < 1e-10, optic);
+      assert(Math.abs(b.exit.dot(b.right)) < 1e-10, optic);
+      assert(Math.abs(b.opticalLength - b.length + 9 / (2 * f)) < 1e-10, optic);
+    }
+});

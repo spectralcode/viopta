@@ -50,7 +50,7 @@ The sample reading includes estimated pupil loss and 78% objective transmission.
 
 ## Model limits
 
-[Ray tracing](../src/interference.ts) follows the nearest interaction and branches at splitters. The tracer allows up to six branching decisions and 24 interactions per path (40 for a reference collimator). A limit can truncate a return path. Generic lenses use the thin-lens approximation. Glass singlets use spherical or planar surfaces and a wavelength-dependent refractive index.
+[Ray tracing](../src/interference.ts) follows the nearest interaction and branches at splitters. The tracer allows up to six branching decisions and 24 interactions per path (40 for a reference collimator). A limit can truncate a return path. Generic lenses, lens wheel positions and cage lenses use the same thin-lens approximation. At distance `r` from the axis, a lens of focal length `f` adds `−r²/(2f)` to the optical path relative to the center. A cylindrical lens uses only the coordinate along its focusing axis. Glass singlets use spherical or planar surfaces and a wavelength-dependent refractive index.
 
 [Wave propagation](../src/wave.ts) uses a scalar paraxial field sampled on a 128 × 128 grid when an aperture or source profile requires it. The interferogram combines up to two paths from the strongest incident source and suppresses unresolved fringes. Check sampling and aperture sensitivity before drawing quantitative conclusions.
 

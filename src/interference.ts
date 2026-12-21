@@ -130,6 +130,26 @@ function center(a: Assembly) {
 const facing = (a: Assembly) =>
   new V(0, -1, 0).applyAxisAngle(axis, a.rotationRad);
 
+// Deflect a paraxial ray and transport its transverse axes. Glass singlets
+// and standalone lens traces advance the field separately at the entrance.
+function focusRay(
+  d: V,
+  normal: V,
+  offset: V,
+  f: number,
+  beam?: Path,
+  horizontal?: boolean,
+) {
+  const incident = beam && d.clone();
+  d.divideScalar(Math.abs(d.dot(normal)))
+    .addScaledVector(offset, -1 / f)
+    .normalize();
+  if (beam && incident) {
+    beam.turn(incident, d);
+    beam.thinLens(f, offset.lengthSq(), horizontal);
+  }
+}
+
 // The curved face of a plano lens is on the incident side when traveling along facing(a).
 export function throughLens(
   p: V,
@@ -148,9 +168,7 @@ export function throughLens(
     entry?.copy(p);
     const offset = p.clone().sub(vertex);
     if (!reference && offset.length() > lensMount.clearRadiusMm) return false;
-    d.divideScalar(d.dot(normalAxis))
-      .addScaledVector(offset, -1 / focalLength(a))
-      .normalize();
+    focusRay(d, normalAxis, offset, focalLength(a));
     return true;
   }
   const { radiusMm: r, thicknessMm: t, plano } = lensData(a)!;
@@ -298,9 +316,16 @@ export function beamPath(start: V, source: Emitter) {
       else vertical.rescale(ratio);
       add(point);
     },
-    thinLens(f: number) {
-      wave.thinLens(f);
-      vertical.thinLens(f);
+    turn(incident: V, exit: V) {
+      const turn = new Quaternion().setFromUnitVectors(incident, exit);
+      right.applyQuaternion(turn);
+      up.applyQuaternion(turn);
+    },
+    thinLens(f: number, radiusSquared = 0, horizontal?: boolean) {
+      beam.opticalLength -= radiusSquared / (2 * f);
+      if (horizontal !== undefined) beam.line = true;
+      if (horizontal !== false) wave.thinLens(f);
+      if (horizontal !== true) vertical.thinLens(f);
     },
     shadow,
     advance,
@@ -480,16 +505,9 @@ export function beamPath(start: V, source: Emitter) {
       ((forward ? -1 : 1) * (data?.thicknessMm ?? 0)) / 2,
     );
     aperture(entry, incident, front, normal, lensMount.clearRadiusMm);
-    const refraction = new Quaternion().setFromUnitVectors(incident, exit);
-    right.applyQuaternion(refraction);
-    up.applyQuaternion(refraction);
+    beam.turn(incident, exit);
     beam.lensCount++;
-    if (!data) {
-      const f = focalLength(a);
-      beam.thinLens(f);
-      beam.opticalLength -= p.distanceToSquared(front) / (2 * f);
-      return;
-    }
+    if (!data) return beam.thinLens(focalLength(a), p.distanceToSquared(front));
     for (const plane of [wave, vertical])
       plane.lens(
         data.radiusMm,
@@ -623,10 +641,7 @@ function throughObjective(
   beam?.wave.travel(before);
   beam?.vertical.travel(before);
   beam?.aperture(p, d, plane, normal, radius);
-  d.divideScalar(Math.abs(d.dot(normal)))
-    .addScaledVector(offset, -1 / focalLengthMm)
-    .normalize();
-  beam?.thinLens(focalLengthMm);
+  focusRay(d, normal, offset, focalLengthMm, beam);
   const after = ((forward ? lengthMm : -lengthMm) - toPlane) / d.dot(normal);
   p.addScaledVector(d, after);
   beam?.wave.travel(after);
@@ -1088,16 +1103,11 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
       if (hit.defocusUm) {
         // The nominal 2:1 pupil relay quadruples the mirror's vergence.
         const f = (-4000 * retinaDistanceMm ** 2) / hit.defocusUm;
-        beam?.thinLens(f);
-        d.addScaledVector(offset, -1 / f).normalize();
+        focusRay(d, normal, offset, f, beam);
       }
       return reflectRay(ray, normal);
     case "Wheel":
-      if (hit.wheelD) {
-        const f = 1000 / hit.wheelD;
-        d.addScaledVector(offset, -1 / f).normalize();
-        beam?.thinLens(f);
-      }
+      if (hit.wheelD) focusRay(d, normal, offset, 1000 / hit.wheelD, beam);
       return;
     case "Eye": {
       const { focalLengthMm, index, condenserMm } = modelEye;
@@ -1123,16 +1133,11 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
       return;
     }
     case "Cylinder": {
-      const f = focalLength(hit);
-      const height = hit.horizontal ? x : z;
-      d.divideScalar(Math.abs(incidence))
-        .addScaledVector(hit.horizontal ? side : axis, -height / f)
-        .normalize();
-      if (beam) {
-        beam.line = true;
-        (hit.horizontal ? beam.wave : beam.vertical).thinLens(f);
-        beam.opticalLength -= height ** 2 / (2 * f);
-      }
+      const horizontal = hit.horizontal ?? false;
+      const height = horizontal
+        ? side.multiplyScalar(x)
+        : axis.clone().multiplyScalar(z);
+      focusRay(d, normal, height, focalLength(hit), beam, horizontal);
       return;
     }
     case "Slit": {
@@ -1316,11 +1321,12 @@ function throughPinhole(ray: Flight, hit: Assembly, point: V, normal: V) {
     });
     if (transverse.power < 1e-10) return "Pinhole";
     beam.opticalLength += (wave.curvature * delta.lengthSq()) / 2;
-    const turn = new Quaternion().setFromUnitVectors(
-      d,
-      d.clone().addScaledVector(delta, wave.curvature).normalize(),
-    );
-    for (const axis of [d, right, up]) axis.applyQuaternion(turn);
+    const outgoing = d
+      .clone()
+      .addScaledVector(delta, wave.curvature)
+      .normalize();
+    beam.turn(d, outgoing);
+    d.copy(outgoing);
     beam.rescale(p.copy(point), scale);
   } else beam.aperture(p, d, point, normal, radius);
   if (!transverse.power) return "Pinhole";
@@ -1376,11 +1382,8 @@ function interact(
         return "Objective";
       }
       if (f) {
-        d.addScaledVector(p.clone().sub(point), -1 / f).normalize();
-        if (beam) {
-          beam.thinLens(f);
-          beam.lensCount++;
-        }
+        focusRay(d, normal, p.clone().sub(point), f, beam);
+        if (beam) beam.lensCount++;
         return;
       }
       if (hit.kit === "stop")
