@@ -42,7 +42,8 @@ import {
   modelEye,
   retinaDistanceMm,
   filterClearRadiusMm,
-  isolatorRadiusMm,
+  pinholeMountRadiusMm,
+  holderRadiusMm,
   sampleClearRadiusMm,
   delayMirror,
   spectralFrame,
@@ -71,7 +72,6 @@ import {
   defaultObjective,
   isObjective,
   type Objective,
-  pinholeUm,
   xyzStage,
   sampleRadiusUm,
   settingLimits,
@@ -365,7 +365,7 @@ export function beamPath(start: V, source: Emitter) {
       q.copy(offset)
         .addScaledVector(right, x * wave.radius)
         .addScaledVector(up, y * wave.radius);
-      return q.z <= 0 && Math.abs(q.dot(side)) < 12.5 ? 0 : 1;
+      return q.z <= 0 && Math.abs(q.dot(side)) < holderRadiusMm ? 0 : 1;
     });
   }
   function advance(p: V, normal?: V, delayMm = 0) {
@@ -719,6 +719,19 @@ function nextHit(
     normal: V | undefined;
   let kind = "clear";
   let port: DetectorPort | undefined;
+  function select(
+    part: Assembly,
+    t: number,
+    name: string,
+    face?: V,
+    channel?: DetectorPort,
+  ) {
+    hit = part;
+    distance = t;
+    kind = name;
+    normal = face;
+    port = channel;
+  }
   if (d.z < 0 && -p.z / d.z < distance) {
     distance = -p.z / d.z;
     kind = "Table";
@@ -738,12 +751,8 @@ function nextHit(
         t > 0.001 &&
         t < distance &&
         p.clone().addScaledVector(d, t).distanceTo(face.point) <= face.clear
-      ) {
-        distance = t;
-        normal = face.normal;
-        hit = a;
-        kind = "Cage optic";
-      }
+      )
+        select(a, t, "Cage optic", face.normal);
       continue;
     }
     const x = s.x - p.x,
@@ -776,13 +785,9 @@ function nextHit(
           ? q.length()
           : Math.max(Math.hypot(q.x, q.y), Math.abs(q.z));
         if (radius < (splitter ? 18 : 16)) {
-          hit = a;
-          distance = t;
-          normal = face;
-          kind =
-            splitter || (d.dot(face) < 0 && radius <= screenWidthMm / 2)
-              ? a.role
-              : "Housing";
+          const active =
+            splitter || (d.dot(face) < 0 && radius <= screenWidthMm / 2);
+          select(a, t, active ? a.role : "Housing", face);
           continue;
         }
       }
@@ -791,33 +796,24 @@ function nextHit(
       const { heightMm } = receiverFor(a);
       const head = detectorHit(a, p, d, reference);
       if (head.distance < distance) {
-        distance = head.distance;
-        normal = head.normal;
-        hit = a;
-        kind = normal ? "Detector" : (a.role ?? "Photodetector") + " housing";
-        port = head.port;
+        const name = head.normal
+          ? "Detector"
+          : (a.role ?? "Photodetector") + " housing";
+        select(a, head.distance, name, head.normal, head.port);
       }
       if (h >= a.heightMm - heightMm / 2) continue;
     } else if (a.optic === "Roof" || a.optic === "Knife") {
       const face = prismHit(a, p, d);
       if (face && face.distance < distance) {
-        distance = face.distance;
-        normal = face.normal;
-        hit = a;
-        kind = face.ridge
-          ? a.optic === "Knife"
-            ? "Knife edge"
-            : "Roof ridge"
-          : "Prism";
+        const edge = a.optic === "Knife" ? "Knife edge" : "Roof ridge";
+        select(a, face.distance, face.ridge ? edge : "Prism", face.normal);
       }
       continue;
     } else if (s.mirror) {
       const face = mirrorHit(s.mirror, p, d, reference);
       if (face && face.distance < distance) {
-        distance = face.distance;
-        normal = face.normal;
-        hit = a;
-        kind = normal ? "mirror" : "Mirror mount";
+        const name = face.normal ? "mirror" : "Mirror mount";
+        select(a, face.distance, name, face.normal);
       }
       if (h >= a.heightMm - 12) continue;
     } else if (type && type !== "Source") {
@@ -830,7 +826,7 @@ function nextHit(
         const radius = lens
           ? lensMount.radiusMm
           : a.optic === "Pinhole"
-            ? 18
+            ? pinholeMountRadiusMm
             : a.optic === "DelayMirror"
               ? 63
               : 22;
@@ -840,14 +836,12 @@ function nextHit(
               spectralFrame.halfMm
             : radial < radius
         ) {
-          kind = lens
+          const name = lens
             ? radial <= lensMount.clearRadiusMm
               ? "lens"
               : "Lens mount"
             : type;
-          distance = t;
-          hit = a;
-          normal = plane.normal;
+          select(a, t, name, plane.normal);
           continue;
         }
       }
@@ -858,18 +852,15 @@ function nextHit(
       reference &&
       !a.optic &&
       !a.role &&
-      r < 12.5 + margin &&
+      r < holderRadiusMm + margin &&
       h < a.heightMm + margin
     ) {
-      kind = "shadow";
+      select(a, u, "shadow");
     } else if (a.optic && r < 15 && Math.abs(h - a.heightMm) < 15) {
-      kind = a.optic === "Source" ? "Source housing" : "Housing";
-    } else if (r < 12.5 && h < a.heightMm - (a.optic ? 12 : 0)) {
-      kind = "Post in path";
-    } else continue;
-    distance = u;
-    hit = a;
-    normal = undefined;
+      select(a, u, a.optic === "Source" ? "Source housing" : "Housing");
+    } else if (r < holderRadiusMm && h < a.heightMm - (a.optic ? 12 : 0)) {
+      select(a, u, "Post in path");
+    }
   }
   return { kind, hit, normal, distance, port };
 }
@@ -889,82 +880,70 @@ type Flight = {
   route: Assembly[];
   source: Emitter;
   scatter?: V;
-  split?: () => boolean | undefined;
+  split: () => boolean | undefined;
 };
-function reflectRay(d: V, normal: V, beam?: Path) {
+function reflectRay({ d, beam }: Flight, normal: V): undefined {
   d.reflect(normal);
   beam?.reflect(normal);
 }
-function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
-  const { p, d, beam, source, n, scatter, split } = ray;
 
-  const offset = p.clone().sub(center(hit));
+function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
+  const { p, d, beam, source, n, scatter } = ray;
+  const point = center(hit);
+  const offset = p.clone().sub(point);
   const side = axis.clone().cross(normal);
-  const x = offset.dot(side);
+  const x = offset.dot(side),
+    z = offset.z;
+  const incidence = d.dot(normal);
+  const outside = (width: number, height: number) =>
+    Math.abs(x) > width / 2 || Math.abs(z) > height / 2;
+
+  // These parts have their own openings instead of the square frame.
   if (hit.optic === "DelayMirror") {
-    if (
-      d.dot(normal) >= 0 ||
-      Math.abs(x) > delayMirror.widthMm / 2 ||
-      Math.abs(offset.z) > delayMirror.heightMm / 2
-    )
+    if (incidence >= 0 || outside(delayMirror.widthMm, delayMirror.heightMm))
       return "Mirror bracket";
-    reflectRay(d, normal, beam);
-    return;
+    return reflectRay(ray, normal);
   }
   if (hit.optic === "Camera") {
     const pitch = pixelPitch(hit);
-    if (
-      d.dot(normal) <= 0 ||
-      Math.abs(x) > (pitch * sensor.columns) / 2 ||
-      Math.abs(offset.z) > (pitch * sensor.rows) / 2
-    )
+    if (incidence <= 0 || outside(pitch * sensor.columns, pitch * sensor.rows))
       return "Camera housing";
     if (beam) beam.receiver = hit;
     return "2D camera";
   }
   if (hit.optic === "Galvo") {
     const dx = galvo.mirrorWidthMm / 2 - Math.abs(x);
-    const dz = galvo.mirrorHeightMm / 2 - Math.abs(offset.z);
-    if (d.dot(normal) >= 0 || dx < 0 || dz < 0 || dx + dz < galvo.chamferMm)
+    const dz = galvo.mirrorHeightMm / 2 - Math.abs(z);
+    if (incidence >= 0 || dx < 0 || dz < 0 || dx + dz < galvo.chamferMm)
       return "Scanner mount";
-    reflectRay(d, normal, beam);
-    return;
+    return reflectRay(ray, normal);
   }
-  if (Math.max(Math.abs(x), Math.abs(offset.z)) > spectralFrame.clearHalfMm)
+  if (Math.max(Math.abs(x), Math.abs(z)) > spectralFrame.clearHalfMm)
     return "Mount";
-  if (
-    hit.optic === "Probe" ||
-    hit.optic === "Reference" ||
-    hit.optic === "Shack"
-  ) {
-    const sensor = hit.optic === "Shack";
-    if (
-      sensor
-        ? d.dot(normal) < 0.99 ||
-          Math.abs(x) > shackSensor.widthMm / 2 ||
-          Math.abs(offset.z) > shackSensor.heightMm / 2
-        : d.dot(normal) > -0.99999 || offset.length() > 1
-    )
-      return "Missed receiver";
-    if (beam) beam.receiver = hit;
-    return sensor ? "Shack–Hartmann sensor" : "Fiber return";
-  }
-  if (
-    hit.optic === "Coupler" ||
-    hit.optic === "Spectrometer" ||
-    hit.optic === "SLD" ||
-    hit.optic === "FsLaser"
-  )
-    return "Housing";
-  if (hit.optic === "HalfWave")
-    ray.polarization = 2 * (hit.plateDeg ?? 0) - ray.polarization;
-  if (
-    hit.optic === "Pickoff" ||
-    hit.optic === "Flip" ||
-    hit.optic === "DM" ||
-    hit.optic === "PBS"
-  ) {
-    if (hit.optic === "PBS") {
+
+  switch (hit.optic) {
+    case "Probe":
+    case "Reference":
+      if (incidence > -0.99999 || offset.length() > 1) return "Missed receiver";
+      if (beam) beam.receiver = hit;
+      return "Fiber return";
+    case "Shack":
+      if (
+        incidence < 0.99 ||
+        outside(shackSensor.widthMm, shackSensor.heightMm)
+      )
+        return "Missed receiver";
+      if (beam) beam.receiver = hit;
+      return "Shack–Hartmann sensor";
+    case "Coupler":
+    case "Spectrometer":
+    case "SLD":
+    case "FsLaser":
+      return "Housing";
+    case "HalfWave":
+      ray.polarization = 2 * (hit.plateDeg ?? 0) - ray.polarization;
+      return;
+    case "PBS":
       // The returning diffuse field is taken to be unpolarized.
       if (d.dot(side) < 0) {
         if (beam) beam.weight *= 0.5;
@@ -972,125 +951,134 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       }
       if (beam)
         beam.weight *= Math.cos((ray.polarization * Math.PI) / 180) ** 2;
-    }
-    if (hit.optic === "Pickoff") {
-      const reflect = split?.();
+      return reflectRay(ray, normal);
+    case "Pickoff": {
+      const reflect = ray.split();
       if (reflect === undefined) return "Split limit";
       if (beam) beam.weight *= reflect ? 0.04 : 0.96;
-      if (!reflect) return;
+      if (reflect) reflectRay(ray, normal);
+      return;
     }
-    if (hit.optic === "DM") {
-      if (d.dot(normal) >= 0 || offset.length() > dmRadiusMm)
+    case "Flip":
+      return reflectRay(ray, normal);
+    case "DM":
+      if (incidence >= 0 || offset.length() > dmRadiusMm)
         return "Membrane mount";
-      beam?.aperture(p, d, center(hit), normal, dmRadiusMm);
+      beam?.aperture(p, d, point, normal, dmRadiusMm);
       if (hit.defocusUm) {
         // The nominal 2:1 pupil relay quadruples the mirror's vergence.
         const f = (-4000 * retinaDistanceMm ** 2) / hit.defocusUm;
         beam?.thinLens(f);
         d.addScaledVector(offset, -1 / f).normalize();
       }
+      return reflectRay(ray, normal);
+    case "Wheel":
+      if (hit.wheelD) {
+        const f = 1000 / hit.wheelD;
+        d.addScaledVector(offset, -1 / f).normalize();
+        beam?.thinLens(f);
+      }
+      return;
+    case "Eye": {
+      const { pupilRadiusMm, focalLengthMm, index, condenserMm } = modelEye;
+      if (incidence < 0.95 || offset.length() > pupilRadiusMm)
+        return "Eye pupil";
+      beam?.aperture(p, d, point, normal, pupilRadiusMm);
+      const target = point
+        .clone()
+        .addScaledVector(normal, focalLengthMm * (index - 1))
+        .addScaledVector(d, focalLengthMm / incidence);
+      if (beam) {
+        beam.scanMm = target.clone().sub(point).dot(side);
+        beam.lineCenterMm = target.z - hit.heightMm;
+        beam.thinLens(retinaDistanceMm);
+        beam.advance(target, undefined, retinaDistanceMm * (index - 1));
+      }
+      p.copy(target);
+      if (!ray.split()) return "Retinal phantom";
+      // The exit condenser collects transmitted light onto the monitor.
+      p.addScaledVector(normal, condenserMm);
+      beam?.advance(p);
+      beam?.thinLens(condenserMm);
+      if (beam) beam.weight *= 0.25;
+      d.copy(normal);
+      return;
     }
-    reflectRay(d, normal, beam);
-    return;
-  }
-  if (hit.optic === "Wheel" && hit.wheelD) {
-    const f = 1000 / hit.wheelD;
-    d.addScaledVector(offset, -1 / f).normalize();
-    beam?.thinLens(f);
-  }
-  if (hit.optic === "Eye") {
-    const { pupilRadiusMm, focalLengthMm, index } = modelEye;
-    if (d.dot(normal) < 0.95 || offset.length() > pupilRadiusMm)
-      return "Eye pupil";
-    beam?.aperture(p, d, center(hit), normal, pupilRadiusMm);
-    const target = center(hit)
-      .addScaledVector(normal, focalLengthMm * (index - 1))
-      .addScaledVector(d, focalLengthMm / d.dot(normal));
-    if (beam) {
-      beam.scanMm = target.clone().sub(center(hit)).dot(side);
-      beam.lineCenterMm = target.z - hit.heightMm;
-      beam.thinLens(retinaDistanceMm);
-      beam.advance(target, undefined, retinaDistanceMm * (index - 1));
+    case "Cylinder": {
+      const f = focalLength(hit);
+      const height = hit.horizontal ? x : z;
+      d.divideScalar(Math.abs(incidence))
+        .addScaledVector(hit.horizontal ? side : axis, -height / f)
+        .normalize();
+      if (beam) {
+        beam.line = true;
+        (hit.horizontal ? beam.wave : beam.vertical).thinLens(f);
+        beam.opticalLength -= height ** 2 / (2 * f);
+      }
+      return;
     }
-    p.copy(target);
-    if (!split?.()) return "Retinal phantom";
-    // The exit condenser collects transmitted light onto the monitor.
-    p.addScaledVector(normal, 25.4);
-    beam?.advance(p);
-    beam?.thinLens(25.4);
-    if (beam) beam.weight *= 0.25;
-    d.copy(normal);
-    return;
-  }
-  if (hit.optic === "Cylinder") {
-    const f = focalLength(hit);
-    const height = hit.horizontal ? x : offset.z;
-    d.divideScalar(Math.abs(d.dot(normal)))
-      .addScaledVector(hit.horizontal ? side : axis, -height / f)
-      .normalize();
-    if (beam) {
-      beam.line = true;
-      (hit.horizontal ? beam.wave : beam.vertical).thinLens(f);
-      beam.opticalLength -= height ** 2 / (2 * f);
-    }
-  } else if (hit.optic === "Slit") {
-    const half = slitWidth(hit) / 2;
-    if (!beam) {
-      if (Math.abs(x) > half || Math.abs(offset.z) > slitHeightMm / 2)
-        return "Slit blades";
-    } else {
-      const projection = Math.abs(d.dot(normal));
+    case "Slit": {
+      const width = slitWidth(hit);
+      if (!beam)
+        return outside(width, slitHeightMm) ? "Slit blades" : undefined;
+      const projection = Math.abs(incidence);
       const slit = slitField(
-        half * projection,
+        (width / 2) * projection,
         x * projection,
-        offset.z,
+        z,
         beam.wave,
         beam.line ? beam.vertical : beam.wave,
       );
       if (!beam.dispersion) beam.slit = slit;
       beam.weight *= slit.transmission;
       if (slit.transmission < 1e-8) return "Slit blades";
+      return;
     }
-  } else if (hit.optic === "Grating") {
-    const dispersion = diffract(
-      d,
-      normal,
-      lightFor(source).wavelengthNm,
-      hit.grooves ?? spectralDefaults.grooves,
-    );
-    if (!dispersion) return "No transmitted first order";
-    if (beam) {
-      beam.dispersion = dispersion;
-      beam.gratingIndex = beam.path.length - 1;
-      beam.weight *= 0.75;
-      beam.right.copy(axis).cross(d).normalize();
+    case "Grating": {
+      const dispersion = diffract(
+        d,
+        normal,
+        lightFor(source).wavelengthNm,
+        hit.grooves ?? spectralDefaults.grooves,
+      );
+      if (!dispersion) return "No transmitted first order";
+      if (beam) {
+        beam.dispersion = dispersion;
+        beam.gratingIndex = beam.path.length - 1;
+        beam.weight *= 0.75;
+        beam.right.copy(axis).cross(d).normalize();
+      }
+      return;
     }
-  } else if (hit.optic === "Window") {
-    if (beam) beam.opticalLength += (n - 1) * ndThicknessMm;
-  } else if (hit.optic === "Diffuser") {
-    const slope = Math.tan(
-      ((hit.scatterDeg ?? spectralDefaults.scatterDeg) * Math.PI) / 180,
-    );
-    if (beam) {
-      beam.weight *= 0.8;
-      beam.wave.scatter(slope);
-      beam.vertical.scatter(slope);
-    } else if (scatter)
-      d.addScaledVector(side, slope * scatter.x)
-        .addScaledVector(axis, slope * scatter.y)
-        .normalize();
+    case "Window":
+      if (beam) beam.opticalLength += (n - 1) * ndThicknessMm;
+      return;
+    case "Diffuser": {
+      const slope = Math.tan(
+        ((hit.scatterDeg ?? spectralDefaults.scatterDeg) * Math.PI) / 180,
+      );
+      if (beam) {
+        beam.weight *= 0.8;
+        beam.wave.scatter(slope);
+        beam.vertical.scatter(slope);
+      } else if (scatter)
+        d.addScaledVector(side, slope * scatter.x)
+          .addScaledVector(axis, slope * scatter.y)
+          .normalize();
+    }
   }
 }
+
 function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
   const { p, d, beam, source, route } = ray;
-
-  const nm = lightFor(source).wavelengthNm;
+  const light = lightFor(source);
+  const nm = light.wavelengthNm;
   const { point } = opticPlane(hit, d);
   if (hit.optic === "SPDC") {
     const q = p.clone().sub(point);
     if (Math.abs(q.z) > 0.5 || q.length() > 1 || d.dot(normal) < 0.999)
       return "Align ppKTP crystal";
-    if (Math.abs(nm - ghostPump.wavelengthNm) > 0.5 || lightFor(source).sweepNm)
+    if (Math.abs(nm - ghostPump.wavelengthNm) > 0.5 || light.sweepNm)
       return "Set pump to 401 nm";
     return "SPDC";
   }
@@ -1100,7 +1088,7 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
     hit.optic === "GhostLeaf"
   ) {
     const delta = p.clone().sub(point);
-    if (delta.length() > filterClearRadiusMm || d.dot(normal) < 0.9)
+    if (delta.length() > filterClearRadiusMm(hit) || d.dot(normal) < 0.9)
       return "Housing";
     const plane =
       beam &&
@@ -1122,8 +1110,7 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
     if (!throughObjective(hit.optic, p, d, point, normal, beam)) return "Mount";
     return;
   }
-  const radius =
-    hit.optic === "Pinhole" ? pinholeUm(hit) / 2000 : filterClearRadiusMm;
+  const radius = filterClearRadiusMm(hit);
   if (
     beam &&
     source.collectionNa &&
@@ -1158,9 +1145,20 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
   if (
     p.distanceTo(point) > radius &&
     !(hit.optic === "Pinhole" && beam?.transverse.power)
-  )
+  ) {
+    if (hit.optic === "ND" || hit.optic === "Isolator") return "Filter mount";
     return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
+  }
   switch (hit.optic) {
+    case "Isolator":
+      if (d.dot(normal) <= 0) return "Optical isolator";
+      break;
+    case "ND":
+      if (beam) {
+        beam.weight *= ndTransmission(hit);
+        beam.opticalLength += (ray.n - 1) * ndThicknessMm;
+      }
+      break;
     case "Excitation":
     case "Emission":
       if (!inBand(nm, band(hit)!)) return hit.optic + " filter";
@@ -1170,7 +1168,7 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       const [low, high] = band(hit)!;
       if (nm > low && nm < high) return "Dichroic mirror";
       if (hit.optic === "Dichroic" ? nm <= low : nm >= high) {
-        reflectRay(d, normal, beam);
+        reflectRay(ray, normal);
       }
       break;
     }
@@ -1178,106 +1176,100 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       return "Fluorescent sample";
   }
 }
-function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
-  const { p, d, n, beam, route, source, split, size } = ray;
-  let previous: Assembly | undefined = source;
-  for (
-    let bounce = 0;
-    bounce < (source.optic === "Reference" ? 40 : 24);
-    bounce++
-  ) {
-    const edge = (x: number, v: number, max: number) =>
-      v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
-    const boundary = Math.min(
-      edge(p.x, d.x, size.width),
-      edge(p.y, d.y, size.depth),
-      Math.max(1500, size.width + size.depth),
-    );
-    const { hit, kind, distance, normal, port } = nextHit(
-      p,
-      d,
-      boundary,
-      surfaces,
-      previous,
-      beam,
-    );
-    previous = hit;
-    if (hit && kind !== "shadow") route.push(hit);
-    if (kind === "lens" || (beam && kind === "Lens mount")) {
-      const entry = new V();
-      const incident = beam && d.clone();
-      if (!throughLens(p, d, hit!, n, entry, !!beam)) {
-        beam?.advance(p);
-        return "Lens mount";
-      }
-      beam?.lens(hit!, entry, p, n, incident!, d);
-      if (beam && beam.transverse.power < 1e-10) return "Lens mount";
-      continue;
+
+// Return a stop reason, or continue with the outgoing ray and wave.
+function interact(
+  ray: Flight,
+  { hit, kind, distance, normal, port }: ReturnType<typeof nextHit>,
+) {
+  const { p, d, n, beam, route, source } = ray;
+  if (hit && kind !== "shadow") route.push(hit);
+  if (hit && (kind === "lens" || (beam && kind === "Lens mount"))) {
+    const entry = new V();
+    const incident = beam && d.clone();
+    if (!throughLens(p, d, hit, n, entry, !!beam)) {
+      beam?.advance(p);
+      return "Lens mount";
     }
-    p.addScaledVector(d, distance);
-    if (kind === "mirror" && normal) {
-      if (beam) {
-        const point = mirrorPoint(hit!);
-        const clear = mirrorMount.clearRadiusMm;
-        beam.advance(p, p.distanceTo(point) <= clear ? normal : undefined);
-        beam.aperture(p, d, point, normal, clear);
-        if (beam.transverse.power < 1e-10) return "Mirror mount";
-      }
-      reflectRay(d, normal, beam);
-      continue;
+    if (beam && incident) {
+      beam.lens(hit, entry, p, n, incident, d);
+      if (beam.transverse.power < 1e-10) return "Lens mount";
     }
-    beam?.advance(p, normal);
-    if (kind === "Cage optic" && hit && normal) {
+    return;
+  }
+  p.addScaledVector(d, distance);
+  if (kind === "mirror" && normal && hit) {
+    if (beam) {
+      const point = mirrorPoint(hit);
+      const clear = mirrorMount.clearRadiusMm;
+      beam.advance(p, p.distanceTo(point) <= clear ? normal : undefined);
+      beam.aperture(p, d, point, normal, clear);
+      if (beam.transverse.power < 1e-10) return "Mirror mount";
+    }
+    return reflectRay(ray, normal);
+  }
+  beam?.advance(p, normal);
+  if (kind === "shadow" && beam && hit) {
+    beam.shadow(p, d, hit);
+    if (beam.transverse.power < 1e-10) return "Post in path";
+    return;
+  }
+  if (!hit || !normal) return kind === "clear" ? "" : kind;
+
+  switch (kind) {
+    case "Cage optic": {
       const { point, f } = cagePlane(hit)!;
       if (hit.kit === "objective") {
         if (beam && d.z < 0) trapFocus(beam, point, d);
         return "Objective";
-      } else if (f) {
+      }
+      if (f) {
         d.addScaledVector(p.clone().sub(point), -1 / f).normalize();
         beam?.thinLens(f);
       } else if (
         hit.kit !== "splitter" ||
         lightFor(source).wavelengthNm > 605
       ) {
-        reflectRay(d, normal, beam);
+        reflectRay(ray, normal);
       }
-      continue;
+      return;
     }
-    if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
+    case "Beam splitter":
+    case "Sample": {
       const cube = kind === "Beam splitter";
       const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
       const clear = cube ? splitterClearRadiusMm : sampleClearRadiusMm;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
       beam?.aperture(p, d, point, normal, clear, cube);
-      if (beam) {
-        if (cube) {
+      if (cube) {
+        if (beam) {
           // Measure the output path from the coating halfway through the cube.
           const extra = hit.glassCube ? (n - 1) * cubeWidthMm : 0;
           beam.splitterLength = beam.opticalLength + extra / 2;
           beam.opticalLength += extra;
-        } else {
-          beam.octSample = hit;
-          beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
-          beam.lineCenterMm = p.z - point.z;
-          beam.lineRadius = beam.vertical.radius;
-          beam.lineFocus = beamFocus(beam.wave);
-          beam.wave.startImage();
-          beam.vertical.startImage();
+          beam.weight *= 0.5;
         }
-        beam.weight *= cube ? 0.5 : hit.reflectivity!;
+        const reflect = ray.split();
+        if (reflect === undefined) return "Split limit";
+        if (reflect) reflectRay(ray, normal);
+        return;
       }
-      const reflect = cube ? split?.() : true;
-      if (reflect === undefined) return "Split limit";
-      if (reflect) {
-        reflectRay(d, normal, beam);
+      if (beam) {
+        beam.octSample = hit;
+        beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
+        beam.lineCenterMm = p.z - point.z;
+        beam.lineRadius = beam.vertical.radius;
+        beam.lineFocus = beamFocus(beam.wave);
+        beam.wave.startImage();
+        beam.vertical.startImage();
+        beam.weight *= hit.reflectivity!;
       }
-      continue;
+      return reflectRay(ray, normal);
     }
-    if (kind === "Screen") {
+    case "Screen":
       if (beam) beam.receiver = hit;
       return "Screen";
-    }
-    if (kind === "Detector" && hit && normal) {
+    case "Detector":
       if (beam) {
         // OCT integrates both fields together at the disk.
         if (hit.optic === "Photodiode") {
@@ -1288,59 +1280,49 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
         beam.port = port;
       }
       return port ?? hit.role ?? "Photodetector";
-    }
-    if (kind === "Roof ridge" && hit) {
+    case "Roof ridge":
       // Limit of the two reflections when the path between them shrinks to zero.
-      route?.push(hit);
+      route.push(hit);
       d.x *= -1;
       d.y *= -1;
-      if (beam) {
-        beam.right.applyAxisAngle(axis, Math.PI);
-        beam.up.applyAxisAngle(axis, Math.PI);
-      }
-      continue;
-    }
-    if (kind === "Knife edge" && normal) {
-      const other = split?.();
+      beam?.right.applyAxisAngle(axis, Math.PI);
+      beam?.up.applyAxisAngle(axis, Math.PI);
+      return;
+    case "Knife edge": {
+      const other = ray.split();
       if (other === undefined) return "Split limit";
       if (other) normal.applyAxisAngle(axis, Math.PI / 2);
       if (beam) beam.weight *= 0.5;
+      return reflectRay(ray, normal);
     }
-    if ((kind === "Prism" || kind === "Knife edge") && normal) {
-      reflectRay(d, normal, beam);
-      continue;
-    }
-    if (kind === "Spectral" && hit && normal) {
-      const stop = throughSpectral(ray, hit, normal);
-      if (stop) return stop;
-      continue;
-    }
-    if (kind === "Filter" && hit && normal) {
-      const radius =
-        hit.optic === "ND" ? filterClearRadiusMm : isolatorRadiusMm;
-      const point = center(hit);
-      beam?.aperture(p, d, point, normal, radius);
-      if (p.distanceTo(point) > radius) return "Filter mount";
-      if (hit.optic === "Isolator") {
-        if (d.dot(normal) <= 0) return "Optical isolator";
-      } else if (beam) {
-        beam.weight *= ndTransmission(hit);
-        // Nominal glass delay relative to the same thickness in air.
-        beam.opticalLength += (n - 1) * ndThicknessMm;
-      }
-      continue;
-    }
-    if (kind === "Microscopy" && hit && normal) {
-      const stop = throughMicroscopy(ray, hit, normal);
-      if (stop) return stop;
-      continue;
-    }
-    if (kind === "shadow") {
-      beam!.shadow(p, d, hit!);
-      if (beam!.transverse.power < 1e-10) return "Post in path";
-      continue;
-    }
-    return kind === "clear" ? "" : kind;
+    case "Prism":
+      return reflectRay(ray, normal);
+    case "Spectral":
+      return throughSpectral(ray, hit, normal);
+    case "Filter":
+    case "Microscopy":
+      return throughMicroscopy(ray, hit, normal);
+    default:
+      return kind;
+  }
+}
+
+function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
+  const { p, d, beam, source, size } = ray;
+  let previous: Assembly | undefined = source;
+  const limit = source.optic === "Reference" ? 40 : 24;
+  const edge = (x: number, v: number, max: number) =>
+    v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
+  for (let bounce = 0; bounce < limit; bounce++) {
+    const boundary = Math.min(
+      edge(p.x, d.x, size.width),
+      edge(p.y, d.y, size.depth),
+      Math.max(1500, size.width + size.depth),
+    );
+    const step = nextHit(p, d, boundary, surfaces, previous, beam);
+    const stop = interact(ray, step);
+    if (stop !== undefined) return stop;
+    previous = step.hit;
   }
   return "Bounce limit";
 }

@@ -82,8 +82,12 @@ export const directions = [
 export type Direction = (typeof directions)[number];
 export const defaultFocalLengthMm = 100;
 export const lensMount = { radiusMm: 15.25, clearRadiusMm: 11.45 };
-export const filterClearRadiusMm = 11.5;
-export const modelEye = { focalLengthMm: 17, index: 1.33, pupilRadiusMm: 4 };
+export const modelEye = {
+  focalLengthMm: 17,
+  index: 1.33,
+  pupilRadiusMm: 4,
+  condenserMm: 25.4,
+};
 export const retinaDistanceMm = modelEye.focalLengthMm * modelEye.index;
 export const dmRadiusMm = 7.5;
 export const shackSensor = { widthMm: 4.8, heightMm: 3.6 };
@@ -92,7 +96,7 @@ export const cubeWidthMm = 25.4;
 export const splitterClearRadiusMm = 11.45;
 export const sampleClearRadiusMm = 12;
 export const diodeRadiusMm = 2;
-export const isolatorRadiusMm = 4;
+export const pinholeMountRadiusMm = 18;
 export const delayMirror = { widthMm: 120, heightMm: 24 };
 export const spectralFrame = { halfMm: 17, clearHalfMm: 11.5 };
 export const slitHeightMm = 10;
@@ -461,6 +465,7 @@ export const bases = {
   direct: { name: "Direct mount", width: 25 },
 };
 export type Base = keyof typeof bases;
+export const holderRadiusMm = 12.5;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
@@ -535,6 +540,10 @@ export const lensData = (a: Assembly) => lensFor(a)?.profile;
 export const focalLength = (a: Assembly) =>
   lensFor(a)?.focalLengthMm ?? a.focalLengthMm ?? defaultFocalLengthMm;
 export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
+export function filterClearRadiusMm(a: Assembly) {
+  if (a.optic === "Pinhole") return pinholeUm(a) / 2000;
+  return a.optic === "Isolator" ? 4 : 11.5;
+}
 export const scanWidthUm = (a: Assembly) =>
   a.specimen === "points" ? 0 : (a.scanWidthUm ?? scanWidths[0]);
 export const isMicroscopy = (a: Assembly) =>

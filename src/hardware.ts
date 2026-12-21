@@ -14,7 +14,8 @@ import {
   dmRadiusMm,
   retinaDistanceMm,
   filterClearRadiusMm,
-  isolatorRadiusMm,
+  pinholeMountRadiusMm,
+  holderRadiusMm,
   sampleClearRadiusMm,
   delayMirror,
   spectralFrame,
@@ -33,7 +34,6 @@ import {
   isMicroscopy,
   objectives,
   isObjective,
-  pinholeUm,
   xyzStage,
   focalLength,
   foldMirror,
@@ -482,8 +482,8 @@ const holderBody = sharedGeometry((h: number, real: boolean) => {
   const profile = [
     [6.45, 0],
     [12.2, 0],
-    [12.5, 0.3],
-    [12.5, 1.7],
+    [holderRadiusMm, 0.3],
+    [holderRadiusMm, 1.7],
     [12.15, 2],
     [12.15, 2.4],
     [12.35, 2.6],
@@ -2259,10 +2259,10 @@ export function makeAssembly(
       shininess: 100,
     });
     if (a.optic === "Slide") return addSlide(glass);
+    const r = filterClearRadiusMm(a);
     const foot = rounded(-7.5, -6, 15, 12, 1);
     mesh(mount, plate(foot, 12, edge), black, 0, 0, -offset(a));
     if (a.optic === "Isolator") {
-      const r = isolatorRadiusMm;
       face(ring(15, r, 30), black, 0, 15, 0, optic);
       for (const y of [-14, 17])
         face(ring(12, r, 3, true), anodized, 0, y, 0, optic);
@@ -2290,13 +2290,13 @@ export function makeAssembly(
       mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
     } else if (a.optic === "Dichroic" || a.optic === "Channel") {
       const frame = rounded(-21, -16, 42, 32, 2);
-      frame.holes.push(rounded(-16.5, -11.5, 33, 23, 1));
+      frame.holes.push(rounded(-16.5, -r, 33, 2 * r, 1));
       face(plate(frame, 6, edge), black, 0, 3, 0);
       mesh(optic, new T.BoxGeometry(35.6, 1.05, 25.2), glass);
     } else if (a.optic === "Pinhole") {
-      face(ring(18, 10, 12), black, 0, 6, 0);
+      face(ring(pinholeMountRadiusMm, 10, 12), black, 0, 6, 0);
       face(ring(11, 7, 4), steel, 0, 2, 0);
-      face(turnedRing(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
+      face(turnedRing(9, r, 0.8), anodized, 0, 0.4, 0, optic);
       for (const angle of [0, Math.PI / 2]) {
         const knob = addKnob(mount, angle ? "offsetUm" : "verticalUm", 29, 5);
         knob.rotation.y = angle;
@@ -2311,7 +2311,7 @@ export function makeAssembly(
           : a.optic === "Excitation"
             ? 5
             : 3.5;
-      face(ring(16, filterClearRadiusMm, 9), black, 0, 4.5, 0);
+      face(ring(16, r, 9), black, 0, 4.5, 0);
       face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
       face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
     }

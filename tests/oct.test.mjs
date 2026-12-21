@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import {
+  balancedReceiver,
   overlaps,
   replaceAssembly,
   rotate,
@@ -16,6 +17,7 @@ import { glassIndex } from "../src/source.ts";
 import { plotLine } from "../src/plot.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { scan } from "../src/oct.ts";
+import { nearest } from "../src/interference.ts";
 
 function near(actual, expected, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`);
@@ -218,6 +220,19 @@ test("two right-angle folds bring both arms to each balanced detector head", () 
     near(b.weight, 1 / 4);
   }
   near(plus.b.exit.dot(minus.b.exit), 0);
+});
+
+test("a nearer filter cannot inherit a balanced detector port", () => {
+  const head = standardAssembly("direct");
+  head.role = "Balanced detector";
+  const filter = standardAssembly("direct", "ND");
+  filter.xMm = head.xMm + balancedReceiver.spacingMm / 2;
+  filter.yMm = 120;
+  const start = new Vector3(filter.xMm, 40, head.heightMm);
+  const ray = (...items) => nearest(start, new Vector3(0, 1, 0), 300, items);
+  assert.equal(ray(head).port, "Detector +");
+  assert.equal(ray(head, filter).hit, filter);
+  assert.deepEqual(ray(head, filter), ray(filter, head));
 });
 
 test("a detector before the first splitter absorbs the input only once", () => {
