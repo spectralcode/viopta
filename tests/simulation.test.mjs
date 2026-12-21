@@ -10,6 +10,7 @@ import {
 import { defaultTable } from "../src/catalog.ts";
 import { defaults } from "../src/source.ts";
 import { simulate } from "../src/simulation.ts";
+import { scanPixels } from "../src/samples.ts";
 import { pattern, trace } from "../src/interference.ts";
 
 test("the simulation returns transferable data for every example without editing the project", () => {
@@ -104,19 +105,18 @@ test("beam readings use the modeled envelope and optical length before display r
   assert.equal(beamCsv([]), "");
 });
 
-test("confocal previews follow the optical path and preserve the final scan", () => {
+test("confocal scans track optics and stage motion at full resolution", () => {
   const assemblies = exampleLayout("Confocal microscope");
   const slide = assemblies.find((a) => a.optic === "Slide");
-  const scan = (preview = false) =>
-    simulate({ assemblies, table: defaultTable }, -1, preview).results[0];
-  const final = scan();
-  const live = scan(true);
-  assert.equal(live.span, final.span);
-  assert.ok(live.image.length < final.image.length);
+  const scan = () => {
+    const result = simulate({ assemblies, table: defaultTable }).results[0];
+    assert.equal(result.image.length, scanPixels ** 2);
+    return result;
+  };
+  const original = scan();
   const pinhole = assemblies.find((a) => a.optic === "Pinhole");
   pinhole.offsetUm = 15;
-  assert.ok(scan(true).signal < live.signal / 2);
-  assert.ok(scan().signal < final.signal / 2);
+  assert.ok(scan().signal < original.signal / 2);
   pinhole.offsetUm = 0;
   // Add a second lens between the tube lens and the pinhole.
   const tube = assemblies.find((a) => a.optic === "Generic");
@@ -126,11 +126,9 @@ test("confocal previews follow the optical path and preserve the final scan", ()
     focalLengthMm: 200,
   };
   assemblies.push(extra);
-  assert.ok(scan(true).signal < live.signal / 2);
-  assert.ok(scan().signal < final.signal / 2);
+  assert.ok(scan().signal < original.signal / 2);
   extra.yMm += 50;
-  assert.deepEqual(scan(true), live);
-  assert.deepEqual(scan(), final);
+  assert.deepEqual(scan(), original);
   // A positive lateral translation moves the center of fluorescence right.
   function center({ image, span }) {
     const width = Math.sqrt(image.length);
@@ -143,5 +141,5 @@ test("confocal previews follow the optical path and preserve the final scan", ()
     return (span * moment) / (sum * width);
   }
   slide.stageYUm = 10;
-  assert.ok(Math.abs(center(scan(true)) - center(live) - 10) < 0.5);
+  assert.ok(Math.abs(center(scan()) - center(original) - 10) < 0.5);
 });

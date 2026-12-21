@@ -31,13 +31,22 @@ const { sin, cos, exp, sqrt, abs, PI } = Math;
 const distanceToBoundary = (t: number) => abs(t - Math.round(t));
 export const scanPixels = 400;
 
+// Each depth samples the same lateral cell deformation on a subset of
+// the finest grid. Evaluate it once per position in the field of view.
+function rootGrid(size: number) {
+  const u = new Float64Array(size * size);
+  return { size, ripple: u.slice(), u: u.fill(NaN) };
+}
+
 // Fluorophore density in a longitudinal slice, before optical blur.
 export function rootPlane(
   slide: Assembly,
   depthUm: number,
   size = scanPixels,
   chlorophyll = false,
+  grid = rootGrid(size),
 ) {
+  const stride = grid.size / size;
   const pitch = scanWidthUm(slide) / size;
   const pixels = new Float32Array(size * size);
   const mature = slide.specimen === "mature";
@@ -72,15 +81,20 @@ export function rootPlane(
     for (let i = 0; i < size; i++) {
       const x = (i - size / 2) * pitch - axis;
       if (abs(x) > sampleRadiusUm) continue;
-      const warp =
-        0.42 * sin(h * 0.14 + x * 0.28) +
-        0.16 * cos(h * 0.42 - x * 0.34) +
-        0.07 * sin(x * 1.6 + h * 0.87);
-      const u = x + warp;
-      const ripple =
-        0.65 * sin(0.25 * x + 0.31 * h) +
-        0.18 * cos(0.71 * x - 0.43 * h) +
-        0.028 * x;
+      const index = (j * grid.size + i) * stride;
+      if (Number.isNaN(grid.u[index])) {
+        const warp =
+          0.42 * sin(h * 0.14 + x * 0.28) +
+          0.16 * cos(h * 0.42 - x * 0.34) +
+          0.07 * sin(x * 1.6 + h * 0.87);
+        grid.u[index] = x + warp;
+        grid.ripple[index] =
+          0.65 * sin(0.25 * x + 0.31 * h) +
+          0.18 * cos(0.71 * x - 0.43 * h) +
+          0.028 * x;
+      }
+      const u = grid.u[index],
+        ripple = grid.ripple[index];
       const r2 = u * u + d * d;
       let k = 0;
       while (k < layers.length && r2 > edge[k] + slope[k] * ripple) k++;
@@ -301,16 +315,15 @@ export function blur(data: Float32Array, size: number, sigma: number) {
   return data;
 }
 
-// Keep preview and full-resolution slices for just the current sample view.
-// Recompute the optical response for each adjustment, including pinhole motion.
+// Reuse the current specimen slices as the optics change.
 let lastView = "";
 const slices = new Map<string, Float32Array>();
 export function volumeScan(
   slide: Assembly,
   section: (depth: number) => ReturnType<typeof response>,
   chlorophyll = false,
-  pixels = scanPixels,
 ) {
+  const pixels = scanPixels;
   const span = scanWidthUm(slide);
   const view = [
     slide.specimen,
@@ -323,7 +336,10 @@ export function volumeScan(
     slices.clear();
     lastView = view;
   }
+  let grid: ReturnType<typeof rootGrid> | undefined;
   const image = new Float32Array(pixels ** 2);
+  let top = new Float64Array(pixels),
+    bottom = top.slice();
   const left = new Uint16Array(pixels),
     mix = new Float64Array(pixels);
   for (let i = -17; i <= 17; i++) {
@@ -336,13 +352,19 @@ export function volumeScan(
       size = pixels / stride,
       pitch = span / size;
     const thickness = k === 0 ? 1.5 : k + 1;
-    const key = [size, chlorophyll, i].join();
+    const key = [chlorophyll, i].join();
     if (!slices.has(key))
       slices.set(
         key,
         slide.specimen === "beads"
           ? beadPlane(slide, depth, size, thickness)
-          : rootPlane(slide, depth, size, chlorophyll),
+          : rootPlane(
+              slide,
+              depth,
+              size,
+              chlorophyll,
+              (grid ??= rootGrid(pixels)),
+            ),
       );
     const plane = blur(slices.get(key)!, size, radius / (2 * pitch));
     // Integrated Gaussian excitation is conserved across depth. Weight by
@@ -353,19 +375,24 @@ export function volumeScan(
       left[x] = Math.floor(u);
       mix[x] = u - left[x];
     }
+    // Adjacent output rows share the two interpolated rows of a coarse slice.
+    let next = 0;
     for (let y = 0; y < pixels; y++) {
       const v = Math.max(0, Math.min(size - 1, y / stride + dz / pitch));
-      const j = Math.floor(v),
-        a = j * size,
-        b = Math.min(j + 1, size - 1) * size;
-      for (let x = 0; x < pixels; x++) {
-        const l = left[x],
-          r = Math.min(l + 1, size - 1),
-          t = mix[x];
-        const top = plane[a + l] * (1 - t) + plane[a + r] * t;
-        const bottom = plane[b + l] * (1 - t) + plane[b + r] * t;
-        image[y * pixels + x] += weight * (top + (bottom - top) * (v - j));
+      const j = Math.floor(v);
+      while (next <= j + 1) {
+        const row = Math.min(size - 1, next++) * size;
+        [top, bottom] = [bottom, top];
+        for (let x = 0; x < pixels; x++) {
+          const l = left[x],
+            r = Math.min(l + 1, size - 1),
+            t = mix[x];
+          bottom[x] = plane[row + l] * (1 - t) + plane[row + r] * t;
+        }
       }
+      for (let x = 0; x < pixels; x++)
+        image[y * pixels + x] +=
+          weight * (top[x] + (bottom[x] - top[x]) * (v - j));
     }
   }
   return image;

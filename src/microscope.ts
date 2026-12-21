@@ -52,7 +52,6 @@ const dark = (status: string) => ({
 export function microscope(
   excitation?: Beam,
   emission?: ReturnType<typeof fluorescence>,
-  preview = false,
 ) {
   if (!excitation)
     return dark(`Add a light source and set it to ${defaultLabel} nm.`);
@@ -153,15 +152,13 @@ export function microscope(
     );
   const focus = section(0);
   const peak = power * focus.point(0, 0);
-  // Keep the full field of view and every axial slice during a drag.
-  const width = span ? (preview ? 160 : scanPixels) : 432;
+  const width = span ? scanPixels : 432;
   const image = span
     ? power
       ? volumeScan(
           slide,
           (z) => (z === 0 ? focus : section(z)),
           emission.chlorophyll,
-          width,
         )
       : new Float32Array(width ** 2)
     : pointScan(slide, focus.point, emission.excitationRadius(0) * 1000);
@@ -224,13 +221,13 @@ export function microscope(
 
 // Each physical detector sums incident intensity. Only separate detectors
 // can distinguish the two contributions without changing filters.
-export function detectorScans(beam: Beam, items: Assembly[], preview = false) {
+export function detectorScans(beam: Beam, items: Assembly[]) {
   type Scan = ReturnType<typeof microscope>;
   const paths: ReturnType<typeof emissions> = [];
   const readings = new Map<Assembly, Scan>();
   let blocked: Scan | undefined;
   for (const emission of emissions(beam, items)) {
-    const result = microscope(beam, emission, preview);
+    const result = microscope(beam, emission);
     if (!result.outside) paths.push(emission);
     const detector = emission.route.at(-1);
     if (detector?.optic !== "Photodiode" || !result.image) {

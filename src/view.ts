@@ -604,8 +604,7 @@ function drawSlide(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  const width = result.span ? Math.sqrt(result.image.length) : canvas.width;
-  const bitmap = ctx.createImageData(width, result.image.length / width);
+  const bitmap = ctx.createImageData(canvas.width, canvas.height);
   const data = bitmap.data;
   const nm = result.wavelengthNm;
   const tint = !nm
@@ -632,9 +631,6 @@ function drawSlide(
   ctx.putImageData(bitmap, 0, 0);
   if (result.span) {
     ctx.fillStyle = "white";
-    // Keep the scale bar and reticle sharp even over a coarser preview.
-    if (width < scanPixels)
-      ctx.drawImage(canvas, 0, 0, width, width, 0, 0, scanPixels, scanPixels);
     ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
     ctx.font = "bold 17px system-ui";
     ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
@@ -709,68 +705,70 @@ function showReadings(rows: Simulation["readings"]) {
   update();
 }
 
-const volumeSample = () =>
-  items.find((a) => a.optic === "Slide" && a.specimen !== "points");
-
-// Any optic can change the confocal image. Refine on commit or after a pause.
-let previewTimer = 0;
-function requestSimulation(live = false) {
-  clearTimeout(previewTimer);
-  previewTimer =
-    live && volumeSample() ? window.setTimeout(requestSimulation, 100) : 0;
+function requestSimulation() {
   dirty = true;
   draw();
 }
 
-let solver: Worker | undefined;
+// Keep the newest pending edit. Each worker returns one complete scan.
+// A slower frame must never overwrite a newer image or another setup.
+const solvers: Worker[] = [];
+const capacity = Math.max(
+  1,
+  Math.min(3, (navigator.hardwareConcurrency || 2) - 1),
+);
 let canUseWorker = typeof Worker !== "undefined";
+let submitted = 0,
+  shown = 0;
 function updateSimulation() {
   const project = { assemblies: items, table, measurement };
-  const volume = volumeSample();
-  if (volume && canUseWorker && solver?.onmessage) return;
-  dirty = false;
-  const preview = previewTimer ? volume : undefined;
+  const volume = items.find(
+    (a) => a.optic === "Slide" && a.specimen !== "points",
+  );
   const layout = models;
-  function show(data: Simulation) {
-    // A newer position can be waiting while we show this preview. Discard
-    // old layouts and publish measurements only for a settled position.
-    if (layout !== models || (dirty && !preview)) return;
+  function show(data: Simulation, frame: number) {
+    if (layout !== models || frame <= shown) return;
+    shown = frame;
     clearBeams();
     for (const beam of data.paths) showPath(beam);
-    if (preview) showScans(data.results, scanWidthUm(preview));
+    if (volume && (dirty || frame < submitted))
+      showScans(data.results, scanWidthUm(volume));
     else display(data);
-  }
-  if (volume && (canUseWorker || preview)) {
-    byId("microscope").setAttribute("aria-busy", "true");
-    button("exportPaths").disabled = true;
   }
   if (canUseWorker && volume) {
     try {
-      solver ??= new ScanWorker({ name: "Confocal scan" });
-      const active = solver;
-      active.onerror = (event) => {
-        event.preventDefault();
-        canUseWorker = false;
-        dirty = true;
-        draw();
-      };
-      active.onmessage = ({ data }: MessageEvent<Simulation>) => {
-        active.onmessage = null;
-        if (solver !== active) return;
-        show(data);
+      let worker = solvers.find((w) => !w.onmessage);
+      if (!worker) {
+        if (solvers.length >= capacity) return;
+        worker = new ScanWorker({ name: "Confocal scan" });
+        solvers.push(worker);
+        worker.onerror = (event) => {
+          event.preventDefault();
+          canUseWorker = false;
+          requestSimulation();
+        };
+      }
+      dirty = false;
+      const frame = ++submitted;
+      worker.onmessage = ({ data }: MessageEvent<Simulation>) => {
+        worker.onmessage = null;
+        show(data, frame);
         if (dirty) updateSimulation();
         else draw();
       };
-      active.postMessage([project, selected, !!preview]);
+      worker.postMessage([project, selected]);
+      byId("microscope").setAttribute("aria-busy", "true");
+      button("exportPaths").disabled = true;
       return;
     } catch {
       // Local browser policies can block workers. Run the same solver here.
       canUseWorker = false;
     }
   }
-  solver?.terminate();
-  solver = undefined;
-  show(simulate(project, selected, !!preview));
+  for (const worker of solvers) worker.terminate();
+  solvers.length = 0;
+  dirty = false;
+  show(simulate(project, selected), ++submitted);
 }
 
 function clearBeams() {
@@ -1700,11 +1698,11 @@ export function update(a: Assembly) {
   });
   items = next;
   updateLighting();
-  requestSimulation(true);
+  requestSimulation();
 }
 export function previewLight(i: number, light: Light) {
   items[i] = { ...items[i], light };
-  requestSimulation(true);
+  requestSimulation();
 }
 export function highlight(name: string) {
   const next = models[partOwner(items, selected, name)]?.colors?.get(name);
