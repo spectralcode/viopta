@@ -28,7 +28,7 @@ The tracer intersects the passbands along each branch. It integrates Gaussian br
 
 ## Polarization
 
-In **Polarization**, a 5 mW horizontally polarized laser passes through two [wave plates](https://interactivetextbooks.tudelft.nl/interactive-optics/content/Chap4_Polarisation/Polarization_2022_01Clean.html). Leave the quarter-wave plate at 0°. Setting the half-wave plate to θ sends cos²(2θ) of the power to detector 1 and sin²(2θ) to detector 2. At 22.5° the field traces a diagonal line. Set the quarter-wave plate to ±45° and the field traces a circle. Both detectors now stay at 2.5 mW as the half-wave plate turns.
+Open **More → Experimental → Polarization**. A 5 mW horizontally polarized laser passes through two [wave plates](https://interactivetextbooks.tudelft.nl/interactive-optics/content/Chap4_Polarisation/Polarization_2022_01Clean.html). Leave the quarter-wave plate at 0°. Setting the half-wave plate to θ sends cos²(2θ) of the power to detector 1 and sin²(2θ) to detector 2. At 22.5° the field traces a diagonal line. Set the quarter-wave plate to ±45° and the field traces a circle. Both detectors now stay at 2.5 mW as the half-wave plate turns.
 
 **Measure → Polarization** works on any table. It plots the normalized electric field for the first polarized beam traced into a polarizing splitter. H and V show the fractions of incident power. Δφ is the phase of V relative to H. The detectors measure the power that reaches them after any losses.
 

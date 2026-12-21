@@ -1718,7 +1718,7 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1360px) {
+@media (max-width: 1320px) {
   header:has(#exampleInfo[hidden]) :is(.divider, .name) {
     display: none;
   }
@@ -1727,13 +1727,13 @@ dialog::backdrop {
     min-height: 34px;
   }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1200px) {
   #oct span,
   #confocal span {
     display: none;
   }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1040px) {
   #exampleList button:not(#examples) {
     display: none;
   }

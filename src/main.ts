@@ -2556,7 +2556,6 @@ function showProject(next: Project) {
 }
 const toolbarExamples = {
   demo: "Michelson",
-  polarDemo: "Polarization",
   oct: "Swept-source OCT",
   confocal: "Confocal microscope",
   ghostDemo: "Quantum ghost imaging",
@@ -2567,6 +2566,7 @@ button("leafOct").onclick = () => example("Swept-source OCT 2");
 button("lineOct").onclick = () => example("Line-field OCT");
 button("aoDemo").onclick = () => example("Adaptive optics OCT");
 button("tweezers").onclick = () => example("Optical tweezers");
+button("polarDemo").onclick = () => example("Polarization");
 for (const reset of resets) reset.onclick = () => example(project.example);
 button("toggleLaser").onclick = () => {
   const a = project.assemblies.find((a) => a.kit === "laser");
