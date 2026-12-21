@@ -7,9 +7,14 @@ import {
   automaticMeasurement,
   alignmentDiffuser,
 } from "../src/builder.ts";
-import { traceBranches, traceFree } from "../src/interference.ts";
+import {
+  lensAlignment,
+  traceBranches,
+  traceFree,
+} from "../src/interference.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { lineImage, cameraPower } from "../src/line-oct.ts";
+import { defaults } from "../src/source.ts";
 import { leafSection } from "../src/leaf.ts";
 import { makeAssembly, dispose } from "../src/hardware.ts";
 import { defaultTable, sensor, standardAssembly } from "../src/catalog.ts";
@@ -35,6 +40,25 @@ function sectionPower(image, from, to, start = 0, width = sensor.rows) {
       power += image.depth[z * sensor.rows + i] ** 2;
   return power;
 }
+
+test("grating alignment uses the wavelength of the intercepted beam", () => {
+  const source = standardAssembly("direct", "Source", 105);
+  const blue = { ...source, xMm: 87.5, yMm: 87.5 };
+  const red = {
+    ...blue,
+    yMm: 237.5,
+    light: { ...defaults, wavelengthNm: 658 },
+  };
+  const part = {
+    ...standardAssembly("direct", "Grating", 105),
+    xMm: 212.5,
+    yMm: red.yMm,
+  };
+  const angle = (...items) =>
+    lensAlignment(items, defaultTable)(part).rotationRad;
+  near(angle(blue, red), angle(red));
+  assert.notEqual(angle(red), angle({ ...blue, yMm: red.yMm }));
+});
 
 test("a centered beam splits at the knife edge and retraces from a hollow roof", () => {
   const source = {
