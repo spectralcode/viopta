@@ -12,6 +12,7 @@ import {
   baseSlot,
   cageScrew,
   carriage,
+  mountRotation,
   receiverFor,
   balancedReceiver,
   centeredMirror,
@@ -21,7 +22,7 @@ import {
   screenWidthMm,
   lensData,
   lensMount,
-  isDetector,
+  isDetectorHead,
   isMicroscopy,
   objectives,
   isObjective,
@@ -965,8 +966,7 @@ export function makeAssembly(
   if (a.post) addPost();
 
   if (a.optic === "Source") addSource();
-  else if (a.optic === "Photodiode" || a.role === "Sample" || isDetector(a))
-    addSensor();
+  else if (a.role === "Sample" || isDetectorHead(a)) addSensor();
   else if (a.role === "Screen") addScreen();
   else if (a.role === "Beam splitter") addSplitter();
   else if (opticType(a.optic) === "Mirror") addMirror();
@@ -1303,6 +1303,8 @@ export function makeAssembly(
         depthMm,
         spacingMm,
         collarRadiusMm,
+        rimRadiusMm,
+        rimProjectionMm,
         radiusMm,
       } = balancedReceiver;
       const front = diskYMm + frontMm;
@@ -1323,7 +1325,14 @@ export function makeAssembly(
           0,
           optic,
         );
-        face(ring(7, radiusMm, 1), steel, x, diskYMm + 0.9, 0, optic);
+        face(
+          ring(rimRadiusMm, radiusMm, 1),
+          steel,
+          x,
+          diskYMm + 1 - rimProjectionMm,
+          0,
+          optic,
+        );
         face(
           new T.CircleGeometry(radiusMm, 64),
           finish(0x243065, 0.5, 0.14, real),
@@ -1374,6 +1383,8 @@ export function makeAssembly(
         depthMm,
         frontMm,
         collarRadiusMm,
+        rimRadiusMm,
+        rimProjectionMm,
       } = receiverFor(a);
       mesh(
         mount,
@@ -1387,7 +1398,13 @@ export function makeAssembly(
         ring(collarRadiusMm, port, frontMm + 0.4, real),
         black,
       ).rotation.x = -Math.PI / 2;
-      mesh(mount, ring(6, port, 1.4), steel, 0, -0.5).rotation.x = -Math.PI / 2;
+      mesh(
+        mount,
+        ring(rimRadiusMm, port, 1.4),
+        steel,
+        0,
+        -rimProjectionMm,
+      ).rotation.x = -Math.PI / 2;
       mesh(
         optic,
         new T.CircleGeometry(port, 48),
@@ -2097,8 +2114,7 @@ export function makeAssembly(
       group.rotation[axis] = knobAngle(key, data[key] ?? 0);
     }
     for (const group of [mount, optic]) {
-      group.rotation.z =
-        data.rotationRad + (data.optic === "Photodiode" ? Math.PI : 0);
+      group.rotation.z = mountRotation(data);
       group.position.z = data.heightMm;
       if (centeredMirror(data)) group.translateY(mirrorOffsetMm);
     }

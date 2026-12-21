@@ -154,7 +154,7 @@ Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cub
 - **Edit source** starts at 850 nm, 30 nm span (835–865 nm) and 20 kHz. At 100% active sweep each record takes 50 µs. Doubling the rate doubles the mean beat frequency at a fixed path difference. Open **Sweep, direction and spectrum** to change the instantaneous linewidth, active fraction, sweep law, direction and samples per sweep.
 - **Sample depth** adjusts a single reflector in air. The initial depth is 200 µm and reflectivity is 4%. The detector shows optical powers at the center wavelength, the power difference over time and the A-scan. The time axis zooms into the start of dense fringes. The depth calculation uses the entire sweep.
 - **Beam path** uses a logarithmic scale for OCT path losses so you can follow weak returns between the cubes. Set **Reflectivity** to 0% to see the sample return disappear. Detector readings and the A-scan use the original optical powers.
-- Either detector head can intercept light anywhere along the beam path. Aim the front disk toward the incoming beam to measure its power. The housing blocks light from the sides and rear. Intercepting an arm before the second cube removes the interference peak. The model approximates each housing with a box and a cylindrical collar.
+- Either detector head can intercept light anywhere along the beam path. Aim the front disk toward the incoming beam to measure its power. The OCT panel reports when the housing, collar or metal rim blocks a beam. Blocking one arm before the second cube removes the interference peak. Light from the other arm can still reach the outputs.
 
 ### Leaf OCT
 

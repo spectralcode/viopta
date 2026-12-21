@@ -6,6 +6,7 @@ import {
   replaceAssembly,
   rotate,
   snap,
+  standardAssembly,
   travel,
   turnAssembly,
 } from "../src/catalog.ts";
@@ -227,6 +228,63 @@ test("a detector before the first splitter absorbs the input only once", () => {
   near(plusMw, rig[1].light.powerMw, 0.001);
   near(minusMw, 0);
   assert.equal(peakMm, null);
+  rig[6].yMm += 8;
+  const collar = scan(rig);
+  assert.equal(collar.beams.length, 1);
+  assert.equal(collar.beams[0].stop, "Detector + housing");
+  assert.equal(collar.plus.count, 0);
+  near(collar.plusMw + collar.minusMw, 0);
+});
+
+test("the metal rim stops a beam skimming either detector face", () => {
+  const rig = oct();
+  for (const [index, xMm, yMm, axis, edge] of [
+    [7, 187.5, 237.25, "x", 181.5],
+    [6, 262.25, 312.5, "y", 306.5],
+  ]) {
+    const head = { ...rig[index], xMm, yMm };
+    const result = scan(replaceAssembly(rig, index, head));
+    const hit = result.beams.find((beam) => beam.route.at(-1) === head);
+    assert.equal(hit?.stop, head.role + " housing");
+    near(hit.spot[axis], edge);
+    assert.equal(hit.receiver, undefined);
+    assert.equal(result.peakMm, null);
+    if (index === 7) near(result.plusMw + result.minusMw, 0);
+  }
+});
+
+test("a standalone photodetector blocks the OCT input across its housing", () => {
+  const head = {
+    ...standardAssembly("BA1/M", "Photodiode", 105),
+    xMm: 187.5,
+    yMm: 262.5,
+  };
+  const rig = [...oct(), head];
+  const blocked = scan(rig);
+  assert.equal(blocked.beams.length, 1);
+  assert.equal(blocked.beams[0].route.at(-1), head);
+  assert.equal(blocked.beams[0].receiver, undefined);
+  near(blocked.beams[0].spot.x, 168.5);
+  near(blocked.plusMw + blocked.minusMw, 0);
+  assert.equal(blocked.peakMm, null);
+  head.yMm += 25;
+  near(scan(rig).peakMm, 0.2, 0.001);
+});
+
+test("a grazing beam cannot pass through the rim or reach the recessed disk", () => {
+  const rig = oct();
+  const head = rig[7];
+  head.xMm = 187.5;
+  head.rotationRad = Math.PI + 0.06;
+  for (const y of [236.7, 237.5]) {
+    head.yMm = y;
+    const { beams, plusMw, minusMw } = scan(rig);
+    assert.equal(beams.length, 1);
+    assert.equal(beams[0].stop, "Detector − housing");
+    near(plusMw + minusMw, 0);
+  }
+  head.yMm = 235;
+  near(scan(rig).peakMm, 0.2, 0.001);
 });
 
 test("the side and back of a detector block the sample arm without collecting light", () => {

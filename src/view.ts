@@ -27,6 +27,7 @@ import {
   galvo,
   opticType,
   isDetector,
+  isDetectorHead,
   screenWidthMm,
   scanWidthUm,
   specimens,
@@ -693,6 +694,16 @@ function showInstruments(beams: Beam[]) {
   const { plus, minus } = receiverChannels(items, beams, swept);
   if (swept && plus && minus && !byId("octDisplay").hidden) {
     const warnings = new Set<string>();
+    for (const beam of beams) {
+      const last = beam.route.at(-1);
+      if (
+        beam.source === swept &&
+        !beam.receiver &&
+        last &&
+        isDetectorHead(last)
+      )
+        warnings.add(`${beam.stop} blocks the beam.`);
+    }
     for (const port of [plus, minus]) {
       const name = port === plus ? "PD+" : "PD−";
       if (!port.b)

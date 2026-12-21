@@ -420,6 +420,8 @@ export const isDetector = (a: Pick<Assembly, "role">) =>
   a.role === "Balanced detector" ||
   a.role === "Detector +" ||
   a.role === "Detector −";
+export const isDetectorHead = (a: Assembly) =>
+  isDetector(a) || a.optic === "Photodiode";
 function lensFor(a: Assembly) {
   const optic = a.optic && optics[a.optic];
   return optic?.type === "Lens" ? optic : undefined;
@@ -445,6 +447,8 @@ export const detectorHead = {
   depthMm: 23,
   frontMm: 6,
   collarRadiusMm: 13,
+  rimRadiusMm: 6,
+  rimProjectionMm: 0.5,
   radiusMm: diodeRadiusMm,
   spacingMm: 0,
   diskYMm: 0,
@@ -457,6 +461,8 @@ export const balancedReceiver = {
   depthMm: 23,
   frontMm: 6,
   collarRadiusMm: 13,
+  rimRadiusMm: 7,
+  rimProjectionMm: 0.1,
   radiusMm: 2.5,
   spacingMm: 50.8,
   diskYMm: -17,
@@ -466,6 +472,9 @@ export const balancedReceiver = {
 };
 export const receiverFor = (a: Assembly) =>
   a.role === "Balanced detector" ? balancedReceiver : detectorHead;
+// Standalone photodiodes use the same head with the opposite mounting direction.
+export const mountRotation = (a: Assembly) =>
+  a.rotationRad + (a.optic === "Photodiode" ? Math.PI : 0);
 export const screenWidthMm = 25.4;
 export function title(a: Assembly) {
   if (a.kit) return kit[a.kit].name;

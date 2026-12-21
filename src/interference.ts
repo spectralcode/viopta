@@ -15,18 +15,19 @@ import {
   clamp,
   round,
   carriage,
+  mountRotation,
   receiverFor,
   centeredMirror,
   ndThicknessMm,
   cubeWidthMm,
   ndTransmission,
   type DetectorPort,
-  diodeRadiusMm,
   screenWidthMm,
   galvo,
   lensData,
   lensMount,
   isDetector,
+  isDetectorHead,
   isLens,
   wrapAngle,
   focalLength,
@@ -414,6 +415,7 @@ function detectorHit(
   a: Assembly,
   p: V,
   d: V,
+  beam?: Path,
 ): { distance: number; normal?: V; port?: DetectorPort } {
   const {
     widthMm,
@@ -421,42 +423,65 @@ function detectorHit(
     frontMm,
     depthMm,
     collarRadiusMm,
+    rimRadiusMm,
+    rimProjectionMm,
+    radiusMm,
     spacingMm,
     diskYMm,
   } = receiverFor(a);
-  const q = p.clone().sub(center(a)).applyAxisAngle(axis, -a.rotationRad);
+  const angle = mountRotation(a);
+  const q = p.clone().sub(center(a)).applyAxisAngle(axis, -angle);
   q.y -= diskYMm;
-  const v = d.clone().applyAxisAngle(axis, -a.rotationRad);
+  const v = d.clone().applyAxisAngle(axis, -angle);
+  const k = v.x ** 2 + v.z ** 2;
   const t = -q.y / v.y;
   const x = q.x + t * v.x;
+  const radial = Math.hypot(Math.abs(x) - spacingMm / 2, q.z + t * v.z);
+  // The rim hides the entire disk once the lateral shift across its depth
+  // exceeds the diameter of the opening.
   if (
-    v.y > 1e-9 &&
+    rimProjectionMm * Math.sqrt(k) < 2 * radiusMm * v.y &&
     t > 0.001 &&
-    Math.hypot(Math.abs(x) - spacingMm / 2, q.z + t * v.z) <= collarRadiusMm
+    radial <= collarRadiusMm &&
+    (radial <= radiusMm ||
+      (beam && (radial - radiusMm) * v.y <= 3 * beam.wave.radiusAt(t)))
   )
     return {
       distance: t,
-      normal: facing(a),
+      normal: new V(0, -1, 0).applyAxisAngle(axis, angle),
       port: spacingMm ? (x > 0 ? "Detector +" : "Detector −") : undefined,
     };
 
   const housing = new Box3(
     new V(-widthMm / 2, frontMm, -heightMm / 2),
     new V(widthMm / 2, frontMm + depthMm, heightMm / 2),
-  );
+  ).expandByScalar(1e-9);
   const hit = new Ray(q, v).intersectBox(housing, new V());
   let distance = hit ? q.distanceTo(hit) : Infinity;
-  // First intersection with the cylindrical collar between disk and case.
-  const k = v.x ** 2 + v.z ** 2;
+  // The retaining rim projects in front of the disk, so a beam parallel
+  // to the face can still hit metal before reaching the main collar.
   for (const offset of spacingMm ? [-spacingMm / 2, spacingMm / 2] : [0]) {
     const dx = q.x - offset;
     const b = dx * v.x + q.z * v.z;
-    const disc = b * b - k * (dx ** 2 + q.z ** 2 - collarRadiusMm ** 2);
-    if (!k || disc < 0) continue;
-    const side = (-b - Math.sqrt(disc)) / k;
-    const y = q.y + side * v.y;
-    if (side > 0.001 && y >= -1e-8 && y <= frontMm)
-      distance = Math.min(distance, side);
+    function cylinder(radius: number, front: number, back: number) {
+      // At a shallow angle the ray can enter through the end and leave
+      // through the side without ever crossing the detector plane.
+      const end = ((v.y > 0 ? front : back) - q.y) / v.y;
+      if (
+        end > 0.001 &&
+        end < distance &&
+        (dx + end * v.x) ** 2 + (q.z + end * v.z) ** 2 <= radius ** 2
+      )
+        distance = end;
+      const disc = b * b - k * (dx ** 2 + q.z ** 2 - radius ** 2);
+      if (!k || disc < 0) return;
+      const side = (-b - Math.sqrt(disc)) / k;
+      const y = q.y + side * v.y;
+      if (side > 0.001 && y >= front - 1e-8 && y <= back + 1e-8)
+        distance = Math.min(distance, side);
+    }
+    cylinder(collarRadiusMm, 0, frontMm);
+    cylinder(rimRadiusMm, -rimProjectionMm, 0);
   }
   return { distance };
 }
@@ -524,20 +549,19 @@ export function nearest(
         }
       }
     }
-    if (isDetector(a)) {
+    if (isDetectorHead(a)) {
       const { widthMm, heightMm, frontMm, depthMm } = receiverFor(a);
       if (r > Math.hypot(widthMm / 2, frontMm + depthMm)) continue;
-      const head = detectorHit(a, p, d);
+      const head = detectorHit(a, p, d, reference);
       if (head.distance < distance) {
         distance = head.distance;
         normal = head.normal;
         hit = a;
-        kind = normal ? "Detector" : a.role + " housing";
+        kind = normal ? "Detector" : (a.role ?? "Photodetector") + " housing";
         port = head.port;
       }
       if (h >= a.heightMm - heightMm / 2) continue;
-    }
-    if (a.optic === "Roof" || a.optic === "Knife") {
+    } else if (a.optic === "Roof" || a.optic === "Knife") {
       const face = prismHit(a, p, d);
       if (face && face.distance < distance) {
         distance = face.distance;
@@ -550,8 +574,7 @@ export function nearest(
           : "Prism";
       }
       continue;
-    }
-    if (a.optic && a.optic !== "Source") {
+    } else if (a.optic && a.optic !== "Source") {
       const lens = isLens(a);
       const type = opticType(a.optic);
       const plane = type === "Mirror" ? mirrorPlane(a) : opticPlane(a, d);
@@ -681,16 +704,17 @@ function flight(
       if (beam) beam.receiver = hit;
       return "Screen";
     }
-    if (kind === "Detector" && hit) {
-      // Integrate the whole field over the disk, even for an off-center beam.
+    if (kind === "Detector" && hit && normal) {
       if (beam) {
+        // OCT integrates both fields together at the disk.
+        if (hit.optic === "Photodiode") {
+          beam.aperture(p, d, center(hit), normal, receiverFor(hit).radiusMm);
+          if (!beam.transverse.power) return "Photodetector housing";
+        }
         beam.receiver = hit;
         beam.port = port;
-      } else if (
-        p.distanceTo(diskCenter(hit, port)) > receiverFor(hit).radiusMm
-      )
-        return hit.role + " housing";
-      return port ?? hit.role!;
+      }
+      return port ?? hit.role ?? "Photodetector";
     }
     if (kind === "Roof ridge" && hit) {
       // Limit of the two reflections when the path between them shrinks to zero.
@@ -811,12 +835,7 @@ function flight(
           return "Mount";
         continue;
       }
-      const radius =
-        hit.optic === "Pinhole"
-          ? pinholeUm(hit) / 2000
-          : hit.optic === "Photodiode"
-            ? diodeRadiusMm
-            : 11.5;
+      const radius = hit.optic === "Pinhole" ? pinholeUm(hit) / 2000 : 11.5;
       if (
         beam &&
         source.collectionNa &&
@@ -847,15 +866,10 @@ function flight(
         beam.weight *= transmission(hole)(Math.hypot(hole.y, hole.z));
         continue;
       }
-      if (hit.optic === "Photodiode" && d.dot(normal) <= 0) return "Housing";
       beam?.aperture(p, d, point, normal, radius);
       if (
         p.distanceTo(point) > radius &&
-        !(
-          beam &&
-          (hit.optic === "Pinhole" || hit.optic === "Photodiode") &&
-          beam.transverse.power > 0
-        )
+        !(hit.optic === "Pinhole" && beam?.transverse.power)
       )
         return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
       switch (hit.optic) {
@@ -877,9 +891,6 @@ function flight(
         }
         case "Slide":
           return "Fluorescent sample";
-        case "Photodiode":
-          if (beam) beam.receiver = hit;
-          return "Photodetector";
       }
       continue;
     }
