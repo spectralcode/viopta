@@ -14,7 +14,13 @@ import {
   centeredMirror,
   dmRadiusMm,
   retinaDistanceMm,
-  filterClearRadiusMm,
+  apertureFor,
+  pinholeUm,
+  plateRadiusMm,
+  wheelRadiusMm,
+  compensatorRadiusMm,
+  dichroicHalfWidthMm,
+  photonPort,
   pinholeMountRadiusMm,
   holderRadiusMm,
   sampleClearRadiusMm,
@@ -1409,7 +1415,8 @@ export function makeAssembly(
     const half = camera ? 19 : 15;
     const depth = crystal ? 20 : camera ? 47 : 29;
     const housing = rounded(-half, -half, half * 2, half * 2, 3);
-    housing.holes.push(bore(6.5));
+    const port = photonPort.radiusMm;
+    housing.holes.push(bore(port + 0.5));
     face(plate(housing, depth, edge), anodized, 0, 10, 0, optic);
     mesh(
       mount,
@@ -1419,8 +1426,8 @@ export function makeAssembly(
       0,
       -25.4,
     );
-    face(ring(11, 6, 6, true), black, 0, 14, 0, optic);
-    face(ring(8, 6, 1), steel, 0, 14.2, 0, optic);
+    face(ring(11, port, 6, true), black, 0, 14, 0, optic);
+    face(ring(8, port, 1), steel, 0, 14.2, 0, optic);
     face(
       ring(6.3, 0, 1),
       finish(
@@ -2101,8 +2108,8 @@ export function makeAssembly(
         const angle = (i * 2 * Math.PI) / 7,
           x = 25 * Math.sin(angle),
           z = -25 * Math.cos(angle);
-        disk.holes.push(bore(9, 32, x, z));
-        if (i) face(ring(9, 0, 2), glass, x, 1, z, wheel);
+        disk.holes.push(bore(wheelRadiusMm, 32, x, z));
+        if (i) face(ring(wheelRadiusMm, 0, 2), glass, x, 1, z, wheel);
       }
       face(plate(disk, 6, edge), anodized, 0, 3, 0, wheel);
       face(ring(2, 0, 1), steel, 0, -3, -12, wheel);
@@ -2115,7 +2122,9 @@ export function makeAssembly(
       block(optic, 25, 25, 25, 0, 0, 0, glass).rotation.z =
         a.optic === "PBS" ? Math.PI / 4 : 0;
       if (a.optic === "PBS") block(optic, 35, 0.5, 25, 0, 0, 0, glass);
-      else for (const y of [-12, 0, 12]) face(ring(14, 11, 2), black, 0, y, 0);
+      else
+        for (const y of [-12, 0, 12])
+          face(ring(14, compensatorRadiusMm, 2), black, 0, y, 0);
     } else if (
       a.optic === "Flip" ||
       isPlate(a.optic) ||
@@ -2123,9 +2132,9 @@ export function makeAssembly(
     ) {
       const flip = a.optic === "Flip";
       block(mount, 35, 15, 6, 0, 0, -17);
-      face(ring(17, 12, 8, true), anodized, 0, 6, 0, optic);
+      face(ring(17, plateRadiusMm, 8, true), anodized, 0, 6, 0, optic);
       face(
-        ring(12, 0, flip ? 4 : 1),
+        ring(plateRadiusMm, 0, flip ? 4 : 1),
         flip ? silver : glass,
         0,
         flip ? 4 : 0,
@@ -2272,7 +2281,10 @@ export function makeAssembly(
       shininess: 100,
     });
     if (a.optic === "Slide") return addSlide(glass);
-    const r = filterClearRadiusMm(a);
+    const r =
+      a.optic === "Pinhole"
+        ? pinholeUm(a) / 2000
+        : (apertureFor(a)?.clearMm ?? 0);
     const foot = rounded(-7.5, -6, 15, 12, 1);
     mesh(mount, plate(foot, 12, edge), black, 0, 0, -offset(a));
     if (a.optic === "Isolator") {
@@ -2303,7 +2315,8 @@ export function makeAssembly(
       mesh(mount, ring(3, 0, 6), brass, 0, 0, 17);
     } else if (a.optic === "Dichroic" || a.optic === "Channel") {
       const frame = rounded(-21, -16, 42, 32, 2);
-      frame.holes.push(rounded(-16.5, -r, 33, 2 * r, 1));
+      const w = dichroicHalfWidthMm;
+      frame.holes.push(rounded(-w, -r, 2 * w, 2 * r, 1));
       face(plate(frame, 6, edge), black, 0, 3, 0);
       mesh(optic, new T.BoxGeometry(35.6, 1.05, 25.2), glass);
     } else if (a.optic === "Pinhole") {

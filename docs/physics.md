@@ -18,6 +18,10 @@ For swept and broadband sources these values describe the center wavelength. Dis
 
 Select a screen and choose **Match arm lengths**. For two returning paths through the same splitter, viopta previews one end-mirror move at a time. It uses the optical paths to the screen, including mirror offsets and glass delays. It tries the stage first when it can provide the full movement. Otherwise it moves the assembly. Check the fasteners after an off-grid move. Only moves that fit and reduce the residual difference to 2 µm or less are offered. Equal optical path does not guarantee matching wavefront curvature or polarization.
 
+## Clear apertures
+
+A round plate and a rectangular dichroic clip the beam differently. The tracer uses the opening in the [catalog](../src/catalog.ts) for both the central ray and the beam profile. A beam centered on the rim can still transmit light. For flat optics the tracer follows the beam up to one projected beam radius beyond the opening. It omits weaker tails farther out. The fiber relay estimates transmitted Gaussian power without propagating a clipped wavefront.
+
 ## Filters
 
 **Excitation filter** and **Emission filter** are editable bandpass filters. Both pass wavelengths from the lower through the upper edge in either direction. A dichroic reflects the short wavelengths and transmits the long ones. A channel splitter does the opposite. Both reject the transition interval. Each pass through an ideal neutral density filter multiplies power by 10⁻ᴼᴰ.

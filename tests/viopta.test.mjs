@@ -136,6 +136,22 @@ test("the M4 setscrew leans in one bore and rests just above its floor", () => {
     dispose(root);
   }
 });
+test("every catalog optic builds a mesh and responds to a centered ray", () => {
+  const source = { ...standardAssembly("direct", "Source", 105), xMm: 62.5 };
+  const align = lensAlignment([source], table);
+  for (const id of Object.keys(optics)) {
+    const part = align(standardAssembly("direct", id, 105));
+    const { root } = makeAssembly(part, false);
+    assert.ok(root.getObjectByName("optic")?.children.length, id);
+    dispose(root);
+    const beam = traceFree(source, [part], table, true);
+    assert.equal(beam.route[0], part, id);
+    assert.ok(Number.isFinite(beam.opticalLength) && beam.length > 0, id);
+    if (!["Coupler", "Spectrometer", "SLD", "FsLaser"].includes(id))
+      assert.notEqual(beam.stop, "Housing", id);
+  }
+});
+
 test("every mounted optic reaches the standard beam height with each support", () => {
   for (const id of Object.keys(optics))
     for (const base of Object.keys(bases)) {
@@ -408,7 +424,10 @@ test("the chief ray respects rectangular and circular clear apertures", () => {
     const optic = standardAssembly("direct", id, 105);
     optic.rotationRad = id === "DelayMirror" ? -Math.PI / 2 : Math.PI / 2;
     const source = standardAssembly("direct", "Source", optic.heightMm + z);
-    source.xMm = 100;
+    source.xMm = optic.xMm - 5;
+    const wavelengthNm =
+      { Bucket: 1527, TimeCamera: 543 }[id] ?? defaults.wavelengthNm;
+    source.light = { ...defaults, diameterMm: 0.1, wavelengthNm };
     source.yMm = optic.yMm + y;
     return traceFree(source, [optic], table, true);
   }
@@ -420,6 +439,26 @@ test("the chief ray respects rectangular and circular clear apertures", () => {
   assert.equal(ray("ND", 11.4, 11.4).stop, "Filter mount");
   assert.equal(ray("Isolator", 3.9).stop, "");
   assert.equal(ray("Isolator", 4.1).stop, "Filter mount");
+  for (const id of ["Window", "Diffuser", "QuarterWave", "Polarizer", "Flip"])
+    assert.match(ray(id, 9, 9).stop, /mount/i, id);
+  assert.equal(ray("Dichroic", 15).stop, "");
+  assert.equal(ray("Dichroic", 17).stop, "Mount");
+  for (const id of ["TimeCamera", "Bucket"]) {
+    assert.equal(ray(id, 5.9).receiver?.optic, id);
+    assert.equal(ray(id, 6.1).stop, "Housing");
+  }
+});
+
+test("a finite beam can pass a round window even when its center is on the rim", () => {
+  const window = rotate(standardAssembly("direct", "Window"), Math.PI / 2);
+  const source = {
+    ...standardAssembly("direct", "Source"),
+    xMm: 112.5,
+    yMm: window.yMm + 11.6,
+  };
+  const b = traceFree(source, [window], table);
+  assert.equal(b.stop, "");
+  assert.ok(b.transverse.power > 0.3 && b.transverse.power < 0.5);
 });
 
 test("the photodetector integrates the front aperture even when the beam center misses", () => {

@@ -57,10 +57,11 @@ import {
   mountRotation,
   receiverFor,
   centeredMirror,
-  dmRadiusMm,
   modelEye,
   retinaDistanceMm,
-  filterClearRadiusMm,
+  apertureFor,
+  pinholeUm,
+  pickoffReflection,
   photonPort,
   pinholeMountRadiusMm,
   holderRadiusMm,
@@ -206,6 +207,21 @@ function beamFocus(wave: ReturnType<typeof envelope>) {
     slope: Math.sqrt(slopeSquared),
   };
 }
+// Rectangular openings use their in-plane half-width and vertical half-height.
+// A single dimension describes a circular opening.
+function inOpening(
+  q: V,
+  normal: V,
+  clear: number,
+  halfWidth?: number,
+  margin = 0,
+) {
+  return halfWidth === undefined
+    ? q.lengthSq() <= (clear + margin) ** 2
+    : Math.abs(q.z) <= clear + margin &&
+        Math.abs(q.x * normal.y - q.y * normal.x) <= halfWidth + margin;
+}
+
 export function beamPath(start: V, source: Emitter) {
   const light = lightFor(source);
   const fiberSystem =
@@ -330,7 +346,7 @@ export function beamPath(start: V, source: Emitter) {
     point: V,
     normal: V,
     clear: number,
-    splitter = false,
+    halfWidth?: number,
   ) {
     const offset = p.clone().sub(point);
     const project = (v: V) =>
@@ -343,15 +359,27 @@ export function beamPath(start: V, source: Emitter) {
         beam.line ? vertical.radius / wave.radius : 1,
       );
     const span = Math.max(h.length(), v.length());
-    if (offset.length() + 2.5 * span < clear) return;
+    if (offset.length() + 2.5 * span < Math.min(clear, halfWidth ?? clear))
+      return;
+    const q = new V();
+    const inside = (x: number, y: number) =>
+      inOpening(
+        q.copy(offset).addScaledVector(h, x).addScaledVector(v, y),
+        normal,
+        clear,
+        halfWidth,
+      );
     // The AO model propagates a single Gaussian mode through the pupil
     // relays. Integrate clipped power without retaining a second phase grid.
-    if (fiberSystem && light.gaussian && !splitter) {
-      if (offset.length() < 1e-6 && Math.abs(h.length() - v.length()) < 1e-6) {
+    if (fiberSystem && light.gaussian) {
+      if (
+        !halfWidth &&
+        offset.length() < 1e-6 &&
+        Math.abs(h.length() - v.length()) < 1e-6
+      ) {
         beam.weight *= 1 - Math.exp(-2 * (clear / span) ** 2);
         return;
       }
-      const point = new V();
       let total = 0,
         passed = 0;
       for (let i = -16; i <= 16; i++)
@@ -360,28 +388,13 @@ export function beamPath(start: V, source: Emitter) {
             y = j / 8,
             weight = Math.exp(-2 * (x * x + y * y));
           total += weight;
-          if (
-            point
-              .copy(offset)
-              .addScaledVector(h, x)
-              .addScaledVector(v, y)
-              .lengthSq() <=
-            clear * clear
-          )
-            passed += weight;
+          if (inside(x, y)) passed += weight;
         }
       beam.weight *= passed / total;
       return;
     }
     transverse.advance(wave.gouy, vertical.gouy);
-    const q = new V();
-    transverse.sampleMask((x, y) => {
-      q.copy(offset).addScaledVector(h, x).addScaledVector(v, y);
-      const r = splitter
-        ? Math.hypot(q.x * normal.y - q.y * normal.x, q.z)
-        : q.length();
-      return r <= clear ? 1 : 0;
-    });
+    transverse.sampleMask((x, y) => (inside(x, y) ? 1 : 0));
   }
   function reflect(normal: V, direction: V) {
     right.reflect(normal);
@@ -593,7 +606,7 @@ function throughObjective(
     objectives[id];
   const forward = d.dot(normal) > 0;
   const toPlane = workingDistanceMm - focalLengthMm + (forward ? lengthMm : 0);
-  const plane = entry.addScaledVector(normal, toPlane);
+  const plane = entry.clone().addScaledVector(normal, toPlane);
   const before = toPlane / d.dot(normal);
   p.addScaledVector(d, before);
   const offset = p.clone().sub(plane);
@@ -763,19 +776,21 @@ function nextHit(
     hit: Assembly | undefined,
     normal: V | undefined;
   let kind = "clear";
-  let port: DetectorPort | undefined;
+  let port: DetectorPort | undefined, point: V | undefined;
   function select(
     part: Assembly,
     t: number,
     name: string,
     face?: V,
     channel?: DetectorPort,
+    origin?: V,
   ) {
     hit = part;
     distance = t;
     kind = name;
     normal = face;
     port = channel;
+    point = origin;
   }
   if (d.z < 0 && -p.z / d.z < distance) {
     distance = -p.z / d.z;
@@ -833,7 +848,7 @@ function nextHit(
         if (radius < (splitter ? 18 : 16)) {
           const active =
             splitter || (d.dot(face) < 0 && radius <= screenWidthMm / 2);
-          select(a, t, active ? a.role : "Housing", face);
+          select(a, t, active ? a.role : "Housing", face, undefined, point);
           continue;
         }
       }
@@ -886,8 +901,8 @@ function nextHit(
             ? radial <= lensMount.clearRadiusMm
               ? "lens"
               : "Lens mount"
-            : type;
-          select(a, t, name, plane.normal);
+            : "optic";
+          select(a, t, name, plane.normal, undefined, plane.point);
           continue;
         }
       }
@@ -903,7 +918,7 @@ function nextHit(
       select(a, u, "Post in path");
     }
   }
-  return { kind, hit, normal, distance, port };
+  return { kind, hit, normal, distance, port, point };
 }
 
 type Emitter = Assembly & {
@@ -962,9 +977,27 @@ function dichroic(ray: Flight, normal: V, [lo, hi]: Band, shortpass: boolean) {
   if (reflect) reflectRay(ray, normal);
 }
 
-function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
-  const { p, d, beam, light, n, scatter } = ray;
-  const point = center(hit);
+function splitBeam(ray: Flight, normal: V, reflectance: number | "PBS") {
+  const reflect = ray.split();
+  if (reflect === undefined) return "Split limit";
+  const { beam, light } = ray;
+  if (beam) {
+    if (reflectance !== "PBS") splitField(beam, reflect, reflectance);
+    else {
+      if (throughput(beam) && output(light))
+        beam.splitterInput ??= beam.polarization;
+      Object.assign(beam, project(beam, reflect ? 0 : 90));
+    }
+  }
+  if (reflect) reflectRay(ray, normal);
+}
+
+function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
+  const { p, d, beam, light, scatter } = ray;
+  if (isObjective(hit.optic)) {
+    if (!throughObjective(hit.optic, p, d, point, normal, beam)) return "Mount";
+    return;
+  }
   const offset = p.clone().sub(point);
   const side = axis.clone().cross(normal);
   const x = offset.dot(side),
@@ -973,7 +1006,18 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
   const outside = (width: number, height: number) =>
     Math.abs(x) > width / 2 || Math.abs(z) > height / 2;
 
-  // These parts have their own openings instead of the square frame.
+  const opening = apertureFor(hit);
+  if (opening) {
+    const { clearMm, halfWidthMm, stop } = opening;
+    // As on an end mirror, keep a grazing hit if the projected beam overlaps.
+    const margin = beam
+      ? Math.max(beam.wave.radius, beam.vertical.radius) / Math.abs(incidence)
+      : 0;
+    if (!inOpening(offset, normal, clearMm, halfWidthMm, margin)) return stop;
+    beam?.aperture(p, d, point, normal, clearMm, halfWidthMm);
+    if (beam && !beam.transverse.power) return stop;
+  }
+
   if (hit.optic === "DelayMirror") {
     if (incidence >= 0 || outside(delayMirror.widthMm, delayMirror.heightMm))
       return "Mirror bracket";
@@ -993,9 +1037,6 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       return "Scanner mount";
     return reflectRay(ray, normal);
   }
-  if (Math.max(Math.abs(x), Math.abs(z)) > spectralFrame.clearHalfMm)
-    return "Mount";
-
   switch (hit.optic) {
     case "Probe":
     case "Reference":
@@ -1027,23 +1068,15 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       return;
     }
     case "PBS":
-    case "Pickoff": {
-      const reflect = ray.split();
-      if (reflect === undefined) return "Split limit";
-      if (beam && hit.optic === "PBS") {
-        if (throughput(beam) && output(light))
-          beam.splitterInput ??= beam.polarization;
-        Object.assign(beam, project(beam, reflect ? 0 : 90));
-      } else if (beam) splitField(beam, reflect, 0.04);
-      if (reflect) reflectRay(ray, normal);
-      return;
-    }
+      return splitBeam(ray, normal, "PBS");
+    case "Pickoff":
+      return splitBeam(ray, normal, pickoffReflection);
     case "Flip":
       return reflectRay(ray, normal);
+    case "Compensator":
+      return; // The spectrometer applies the residual dispersion.
     case "DM":
-      if (incidence >= 0 || offset.length() > dmRadiusMm)
-        return "Membrane mount";
-      beam?.aperture(p, d, point, normal, dmRadiusMm);
+      if (incidence >= 0) return "Membrane mount";
       if (hit.defocusUm) {
         // The nominal 2:1 pupil relay quadruples the mirror's vergence.
         const f = (-4000 * retinaDistanceMm ** 2) / hit.defocusUm;
@@ -1059,10 +1092,8 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       }
       return;
     case "Eye": {
-      const { pupilRadiusMm, focalLengthMm, index, condenserMm } = modelEye;
-      if (incidence < 0.95 || offset.length() > pupilRadiusMm)
-        return "Eye pupil";
-      beam?.aperture(p, d, point, normal, pupilRadiusMm);
+      const { focalLengthMm, index, condenserMm } = modelEye;
+      if (incidence < 0.95) return "Eye pupil";
       const target = point
         .clone()
         .addScaledVector(normal, focalLengthMm * (index - 1))
@@ -1145,9 +1176,6 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       }
       return;
     }
-    case "Window":
-      if (beam) beam.opticalLength += (n - 1) * ndThicknessMm;
-      return;
     case "Diffuser": {
       const slope = Math.tan(
         ((hit.scatterDeg ?? spectralDefaults.scatterDeg) * Math.PI) / 180,
@@ -1160,69 +1188,86 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
         d.addScaledVector(side, slope * scatter.x)
           .addScaledVector(axis, slope * scatter.y)
           .normalize();
+      return;
     }
+    case "SPDC":
+      if (Math.abs(z) > 0.5 || offset.length() > 1 || incidence < 0.999)
+        return "Align ppKTP crystal";
+      if (
+        Math.abs(light.wavelengthNm - ghostPump.wavelengthNm) > 0.5 ||
+        light.sweepNm
+      )
+        return "Set pump to 401 nm";
+      return "SPDC";
+    case "TimeCamera":
+    case "Bucket":
+    case "GhostLeaf": {
+      if (incidence < 0.9) return "Housing";
+      const plane =
+        beam &&
+        ghostPlane(
+          hit,
+          offset,
+          normal,
+          beam.wave.magnification,
+          beam.wave.radius,
+        );
+      if (hit.optic === "GhostLeaf") {
+        if (beam) beam.specimen = plane;
+        return;
+      }
+      const camera = hit.optic === "TimeCamera";
+      const { cameraNm, bandwidthNm, bucketNm } = photonPort;
+      const stop = passFilter(
+        ray,
+        camera
+          ? [cameraNm - bandwidthNm / 2, cameraNm + bandwidthNm / 2]
+          : [bucketNm, Infinity],
+        "Detector filter",
+      );
+      if (stop) return stop;
+      if (beam) {
+        beam.receiver = hit;
+        beam.sensorPlane = plane;
+      }
+      return camera ? "Time-tagging camera" : "Bucket detector";
+    }
+    case "Pinhole":
+      return throughPinhole(ray, hit, point, normal);
+    case "Dichroic":
+    case "Channel":
+      return dichroic(ray, normal, band(hit)!, hit.optic === "Channel");
+    case "Excitation":
+    case "Emission":
+      return passFilter(ray, band(hit)!, hit.optic + " filter");
+    case "Isolator":
+      if (incidence <= 0) return "Optical isolator";
+      return;
+    case "ND":
+    case "Window":
+      if (beam) {
+        if (hit.optic === "ND") beam.weight *= ndTransmission(hit);
+        beam.opticalLength += (ray.n - 1) * ndThicknessMm;
+      }
+      return;
+    case "Slide":
+      return "Fluorescent sample";
+    default:
+      return "Housing";
   }
 }
 
-function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
+function throughPinhole(ray: Flight, hit: Assembly, point: V, normal: V) {
   const { p, d, beam, source, route, light } = ray;
-  const nm = light.wavelengthNm;
-  const { point } = opticPlane(hit, d);
-  if (hit.optic === "SPDC") {
-    const q = p.clone().sub(point);
-    if (Math.abs(q.z) > 0.5 || q.length() > 1 || d.dot(normal) < 0.999)
-      return "Align ppKTP crystal";
-    if (Math.abs(nm - ghostPump.wavelengthNm) > 0.5 || light.sweepNm)
-      return "Set pump to 401 nm";
-    return "SPDC";
-  }
-  if (
-    hit.optic === "TimeCamera" ||
-    hit.optic === "Bucket" ||
-    hit.optic === "GhostLeaf"
-  ) {
-    const delta = p.clone().sub(point);
-    if (delta.length() > filterClearRadiusMm(hit) || d.dot(normal) < 0.9)
-      return "Housing";
-    const plane =
-      beam &&
-      ghostPlane(hit, delta, normal, beam.wave.magnification, beam.wave.radius);
-    if (hit.optic === "GhostLeaf") {
-      if (beam) beam.specimen = plane;
-      return;
-    }
-    const camera = hit.optic === "TimeCamera";
-    const { cameraNm, bandwidthNm, bucketNm } = photonPort;
-    const stop = passFilter(
-      ray,
-      camera
-        ? [cameraNm - bandwidthNm / 2, cameraNm + bandwidthNm / 2]
-        : [bucketNm, Infinity],
-      "Detector filter",
-    );
-    if (stop) return stop;
-    if (beam) {
-      beam.receiver = hit;
-      beam.sensorPlane = plane;
-    }
-    return camera ? "Time-tagging camera" : "Bucket detector";
-  }
-  if (isObjective(hit.optic)) {
-    if (!throughObjective(hit.optic, p, d, point, normal, beam)) return "Mount";
-    return;
-  }
-  const radius = filterClearRadiusMm(hit);
-  if (
-    beam &&
-    source.collectionNa &&
-    hit.optic === "Pinhole" &&
-    tubeLens(route) &&
-    !beam.pinhole
-  ) {
+  const radius = pinholeUm(hit) / 2000;
+  if (beam && source.collectionNa && tubeLens(route) && !beam.pinhole) {
     // Keep tracing the collection path to the detector. Each emitting
     // point sees a different portion of this stop, including off-axis light.
     const m = imageScale(source.collectionNa, beam);
-    const shift = point.sub(p).multiplyScalar(1000 / m);
+    const shift = point
+      .clone()
+      .sub(p)
+      .multiplyScalar(1000 / m);
     const axialUm = round(
       (hit.axialUm ?? 0) + 1000 * beam.wave.focus * normal.dot(d),
     );
@@ -1236,45 +1281,20 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       y: shift.dot(axis.clone().cross(d)),
       z: -shift.z,
       defocus: (-1000 * beam.wave.focus) / (m * m),
-      wavelength: nm / 1000,
+      wavelength: light.wavelengthNm / 1000,
     });
     // The beam overlay shows the on-axis point. The scan integrates the volume separately.
     beam.onAxis = transmission(hole)(Math.hypot(hole.y, hole.z));
     return;
   }
   beam?.aperture(p, d, point, normal, radius);
-  if (
-    p.distanceTo(point) > radius &&
-    !(hit.optic === "Pinhole" && beam?.transverse.power)
-  ) {
-    if (hit.optic === "ND" || hit.optic === "Isolator") return "Filter mount";
-    return hit.optic === "Pinhole" ? "Pinhole" : "Mount";
-  }
-  switch (hit.optic) {
-    case "Isolator":
-      if (d.dot(normal) <= 0) return "Optical isolator";
-      break;
-    case "ND":
-      if (beam) {
-        beam.weight *= ndTransmission(hit);
-        beam.opticalLength += (ray.n - 1) * ndThicknessMm;
-      }
-      break;
-    case "Excitation":
-    case "Emission":
-      return passFilter(ray, band(hit)!, hit.optic + " filter");
-    case "Dichroic":
-    case "Channel":
-      return dichroic(ray, normal, band(hit)!, hit.optic === "Channel");
-    case "Slide":
-      return "Fluorescent sample";
-  }
+  if (p.distanceTo(point) > radius && !beam?.transverse.power) return "Pinhole";
 }
 
 // Return a stop reason, or continue with the outgoing ray and wave.
 function interact(
   ray: Flight,
-  { hit, kind, distance, normal, port }: ReturnType<typeof nextHit>,
+  { hit, kind, distance, normal, port, point }: ReturnType<typeof nextHit>,
 ) {
   const { p, d, n, beam, route } = ray;
   if (hit && kind !== "shadow") route.push(hit);
@@ -1337,10 +1357,10 @@ function interact(
     case "Beam splitter":
     case "Sample": {
       const cube = kind === "Beam splitter";
-      const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
+      if (!point) return "Housing";
       const clear = cube ? splitterClearRadiusMm : sampleClearRadiusMm;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
-      beam?.aperture(p, d, point, normal, clear, cube);
+      beam?.aperture(p, d, point, normal, clear);
       if (cube) {
         if (beam) {
           // Measure the output path from the coating halfway through the cube.
@@ -1348,11 +1368,7 @@ function interact(
           beam.splitterLength = beam.opticalLength + extra / 2;
           beam.opticalLength += extra;
         }
-        const reflect = ray.split();
-        if (reflect === undefined) return "Split limit";
-        if (beam) splitField(beam, reflect, 0.5);
-        if (reflect) reflectRay(ray, normal);
-        return;
+        return splitBeam(ray, normal, 0.5);
       }
       if (beam) {
         beam.octSample = hit;
@@ -1397,11 +1413,8 @@ function interact(
     }
     case "Prism":
       return reflectRay(ray, normal);
-    case "Spectral":
-      return throughSpectral(ray, hit, normal);
-    case "Filter":
-    case "Microscopy":
-      return throughMicroscopy(ray, hit, normal);
+    case "optic":
+      return throughOptic(ray, hit, point!, normal);
     default:
       return kind;
   }

@@ -97,6 +97,11 @@ export const splitterClearRadiusMm = 11.45;
 export const sampleClearRadiusMm = 12;
 export const diodeRadiusMm = 2;
 export const pinholeMountRadiusMm = 18;
+export const plateRadiusMm = 12;
+export const wheelRadiusMm = 9;
+export const compensatorRadiusMm = 11;
+export const dichroicHalfWidthMm = 16.5;
+export const pickoffReflection = 0.04;
 export const delayMirror = { widthMm: 120, heightMm: 24 };
 export const spectralFrame = { halfMm: 17, clearHalfMm: 11.5 };
 export const slitHeightMm = 10;
@@ -130,12 +135,32 @@ const plano = (f: number, radiusMm: number, thicknessMm: number) =>
   });
 const biconvex = (f: number, radiusMm: number, thicknessMm: number) =>
   lens("Biconvex lens", f, { radiusMm, thicknessMm, plano: false });
-const microscopy = (
-  name: string,
-  mount: string,
-  description: string,
-  offset = 25.4,
-) => ({ name, type: "Microscopy", mount, offset, description }) as const;
+// An opening is circular unless it also specifies a horizontal half-width.
+const opening = (clearMm: number, halfWidthMm?: number, stop = "Mount") => ({
+  clearMm,
+  halfWidthMm,
+  stop,
+});
+const plateOpening = opening(plateRadiusMm);
+const frameOpening = opening(
+  spectralFrame.clearHalfMm,
+  spectralFrame.clearHalfMm,
+);
+const filterOpening = opening(11.5);
+const dichroicOpening = opening(filterOpening.clearMm, dichroicHalfWidthMm);
+const windowOpening = opening(filterOpening.clearMm, undefined, "Filter mount");
+const mounted =
+  <T extends "Microscopy" | "Spectral" | "Filter">(type: T) =>
+  (
+    name: string,
+    mount: string,
+    description: string,
+    aperture?: ReturnType<typeof opening>,
+    offset = 25.4,
+  ) => ({ name, type, mount, description, aperture, offset });
+const microscopy = mounted("Microscopy");
+const spectral = mounted("Spectral");
+const filter = mounted("Filter");
 export type Band = [number, number];
 // The common shoulder is 95 mm from the focus and 45 mm behind the post.
 export const postToFocusMm = 50;
@@ -225,29 +250,24 @@ export const galvo = {
   thicknessMm: 1.5,
   chamferMm: 4.5,
 };
-const spectral = (name: string, mount: string, description: string) =>
-  ({
-    name,
-    type: "Spectral",
-    mount,
-    offset: 25.4,
-    description,
-  }) as const;
 export const plates = {
   HalfWave: spectral(
     "Half-wave plate",
     "Rotation mount",
     "Rotate linear polarization by twice the angle to the fast axis",
+    plateOpening,
   ),
   QuarterWave: spectral(
     "Quarter-wave plate",
     "Rotation mount",
     "Convert linear to circular polarization at 45° to the fast axis",
+    plateOpening,
   ),
   Polarizer: spectral(
     "Linear polarizer",
     "Rotation mount",
     "Transmit the field along one axis",
+    plateOpening,
   ),
 };
 export const isPlate = (id?: string) => !!id && Object.hasOwn(plates, id);
@@ -257,6 +277,7 @@ export const polarizationOptics = {
     "Polarizing beam splitter",
     "Cube platform",
     "Reflect horizontal and transmit vertical polarization",
+    opening(splitterClearRadiusMm),
   ),
 };
 export const aoOptics = {
@@ -294,11 +315,13 @@ export const aoOptics = {
     "Dispersion compensator",
     "Glass holder",
     "Matched glass stack · Reference arm",
+    opening(compensatorRadiusMm),
   ),
   Flip: spectral(
     "Flip mirror",
     "Flip mount",
     "Select OCT or femtosecond laser",
+    plateOpening,
   ),
   FsLaser: spectral(
     "Femtosecond laser",
@@ -309,6 +332,7 @@ export const aoOptics = {
     "Deformable mirror",
     "Membrane mount",
     `${2 * dmRadiusMm} mm pupil · 52 actuators · Modal control`,
+    opening(dmRadiusMm, undefined, "Membrane mount"),
   ),
   Shack: spectral(
     "Shack–Hartmann sensor",
@@ -318,17 +342,20 @@ export const aoOptics = {
   Pickoff: spectral(
     "Monitor pickoff",
     "Plate holder",
-    "4% reflection · Power monitor",
+    `${100 * pickoffReflection}% reflection · Power monitor`,
+    plateOpening,
   ),
   Wheel: spectral(
     "Lens wheel",
     "Indexed wheel",
     "Stepped vergence · −3 to +3 D",
+    opening(wheelRadiusMm),
   ),
   Eye: spectral(
     "Model eye",
     "Chamber cradle",
     `${modelEye.focalLengthMm} mm asphere · Water · Retinal phantom`,
+    opening(modelEye.pupilRadiusMm, undefined, "Eye pupil"),
   ),
 };
 export const sorghumTilt = 0.2; // radians from vertical in the leaf clip
@@ -338,6 +365,7 @@ export const photonPort = {
   bandwidthNm: 6,
   bucketNm: 850,
 };
+const photonOpening = opening(photonPort.radiusMm, undefined, "Housing");
 export const ghostOptics = {
   SPDC: microscopy(
     "Photon-pair source",
@@ -348,16 +376,19 @@ export const ghostOptics = {
     "Leaf sample",
     "Leaf clip",
     "Sorghum or fern · Near-infrared transmission · XY adjustment",
+    opening(sampleClearRadiusMm, undefined, "Housing"),
   ),
   Bucket: microscopy(
     "Bucket detector",
     "SPAD bracket",
     `InGaAs SPAD · ${photonPort.bucketNm} nm longpass · Single pixel`,
+    photonOpening,
   ),
   TimeCamera: microscopy(
     "Time-tagging camera",
     "Camera relay",
     `40× relay · ${photonPort.cameraNm}/${photonPort.bandwidthNm} nm bandpass · Photon positions and times`,
+    photonOpening,
   ),
 };
 export const optics = {
@@ -368,6 +399,7 @@ export const optics = {
     "Cylindrical lens",
     "Rotating rectangular holder",
     "Focus one axis · Adjustable focal length",
+    frameOpening,
   ),
   Knife: spectral(
     "Knife-edge right-angle prism mirror",
@@ -393,6 +425,7 @@ export const optics = {
     "Transmission grating",
     "Grating holder",
     "Vertical grooves · First diffraction order",
+    frameOpening,
   ),
   Camera: spectral(
     "2D camera",
@@ -403,11 +436,13 @@ export const optics = {
     "Ground glass diffuser",
     "Diffuser ring",
     "Adjustable scattering angle",
+    filterOpening,
   ),
   Window: spectral(
     "Compensation window",
     "Window holder",
     `${ndThicknessMm} mm crown glass · Match the ND substrate`,
+    windowOpening,
   ),
   Source: {
     name: "Light source",
@@ -441,38 +476,49 @@ export const optics = {
   LC1715: plano(-50, -25.7, 3.5),
   LC1120: plano(-100, -51.5, 4),
   Generic: lens("Generic lens"),
-  ND: {
-    name: "Neutral density filter",
-    type: "Filter",
-    mount: "ND filter holder",
-    offset: 25.4,
-    description: "Adjustable optical density · 0–4 OD",
-  },
-  Isolator: {
-    name: "Optical isolator",
-    type: "Filter",
-    mount: "Isolator clamp",
-    offset: 25.4,
-    description: "Blocks light returning to the source",
-  },
-  Excitation: microscopy("Excitation filter", "Filter holder", "482/18 nm"),
+  ND: filter(
+    "Neutral density filter",
+    "ND filter holder",
+    "Adjustable optical density · 0–4 OD",
+    windowOpening,
+  ),
+  Isolator: filter(
+    "Optical isolator",
+    "Isolator clamp",
+    "Blocks light returning to the source",
+    opening(4, undefined, "Filter mount"),
+  ),
+  Excitation: microscopy(
+    "Excitation filter",
+    "Filter holder",
+    "482/18 nm",
+    filterOpening,
+  ),
   Dichroic: microscopy(
     "Dichroic mirror",
     "Plate holder",
     "45° dichroic filter",
+    dichroicOpening,
   ),
   ...objectives,
   Slide: microscopy(
     "Fluorescent sample",
     "Ref. " + xyzStage.id,
     "Fluorescent label · XYZ stage",
+    filterOpening,
     0,
   ),
-  Emission: microscopy("Emission filter", "Filter holder", "520/28 nm"),
+  Emission: microscopy(
+    "Emission filter",
+    "Filter holder",
+    "520/28 nm",
+    filterOpening,
+  ),
   Channel: microscopy(
     "Channel splitter",
     "Plate holder",
     "Shortpass dichroic filter · 600 nm",
+    dichroicOpening,
   ),
   Pinhole: microscopy("Pinhole", "XY mount", "Adjustable aperture"),
   Photodiode: microscopy(
@@ -563,9 +609,9 @@ export const lensData = (a: Assembly) => lensFor(a)?.profile;
 export const focalLength = (a: Assembly) =>
   lensFor(a)?.focalLengthMm ?? a.focalLengthMm ?? defaultFocalLengthMm;
 export const pinholeUm = (a: Assembly) => a.pinholeUm ?? 15;
-export function filterClearRadiusMm(a: Assembly) {
-  if (a.optic === "Pinhole") return pinholeUm(a) / 2000;
-  return a.optic === "Isolator" ? 4 : 11.5;
+export function apertureFor(a: Assembly) {
+  const part = a.optic && optics[a.optic];
+  return part && "aperture" in part ? part.aperture : undefined;
 }
 export const scanWidthUm = (a: Assembly) =>
   a.specimen === "points" ? 0 : (a.scanWidthUm ?? scanWidths[0]);
