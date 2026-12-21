@@ -2458,18 +2458,17 @@ const guides: Record<Example, [string, string]> = {
     "The bright spots on the simulated sorghum leaf may be stomata. Compare raw counts with corrected transmission. Under Timing, widen the window from 500 to 15,000 ps to see more chance matches.",
   ],
 };
+function exampleProject(name: Example): Project {
+  return {
+    table: exampleTable(name),
+    beamHeightMm: defaultHeightMm,
+    assemblies: exampleLayout(name),
+    measurement: examples[name],
+    example: name,
+  };
+}
 function example(name?: Example) {
-  showProject(
-    name
-      ? {
-          table: exampleTable(name),
-          beamHeightMm: defaultHeightMm,
-          assemblies: exampleLayout(name),
-          measurement: examples[name],
-          example: name,
-        }
-      : (project.workspace ?? project),
-  );
+  showProject(name ? exampleProject(name) : (project.workspace ?? project));
 }
 function showProject(next: Project) {
   cancelDrag?.();
@@ -2707,6 +2706,7 @@ try {
     (localStorage.getItem("viopta.mode") ??
       localStorage.getItem("viota.mode")) !== "fast";
 } catch {}
+view.prepareScan(exampleProject("Confocal microscope"));
 mode(realistic);
 refresh();
 view.frame();

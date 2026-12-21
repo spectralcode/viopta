@@ -783,8 +783,7 @@ function requestSimulation() {
   draw();
 }
 
-// Keep the newest pending edit. Each worker returns one complete scan.
-// A slower frame must never overwrite a newer image or another setup.
+// Keep one worker warm for the first edit. Release the rest when leaving a volume.
 const solvers: Worker[] = [];
 const capacity = Math.max(
   1,
@@ -793,37 +792,77 @@ const capacity = Math.max(
 let canUseWorker = typeof Worker !== "undefined";
 let submitted = 0,
   shown = 0;
+type ScanProject = Parameters<typeof simulate>[0];
+type PreparedScan = { key: string; result?: Simulation };
+let prepared: PreparedScan | undefined;
+let openingScan = false;
+
+function sendScan(
+  project: ScanProject,
+  camera: number,
+  receive: (data: Simulation) => void,
+) {
+  let worker = solvers.find((w) => !w.onmessage);
+  if (!worker) {
+    worker = new ScanWorker({ name: "Confocal scan" });
+    solvers.push(worker);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      canUseWorker = false;
+      requestSimulation();
+    };
+  }
+  worker.onmessage = ({ data }: MessageEvent<Simulation>) => {
+    worker.onmessage = null;
+    receive(data);
+    if (dirty) updateSimulation();
+  };
+  worker.postMessage([project, camera]);
+}
+
+// Compute the actual opening scan alongside WebGL startup. Never send a
+// background result directly to the display, since the user may have edited it.
+export function prepareScan({ assemblies, table, measurement }: ScanProject) {
+  const project = { assemblies, table, measurement };
+  const cache: PreparedScan = { key: JSON.stringify(project) };
+  prepared = cache;
+  if (!canUseWorker) return;
+  try {
+    sendScan(project, -1, (data) => {
+      cache.result = data;
+    });
+  } catch {
+    canUseWorker = false;
+  }
+}
 function updateSimulation() {
   const project = { assemblies: items, table, measurement };
   const volume = items.find(
     (a) => a.optic === "Slide" && a.specimen !== "points",
   );
+  if (openingScan && volume) {
+    openingScan = false;
+    dirty = false;
+    const cache =
+      prepared?.key === JSON.stringify(project) ? prepared : undefined;
+    const result = cache?.result ?? simulate(project, selected);
+    if (cache) cache.result = result;
+    display(result);
+    return;
+  }
   if (canUseWorker && volume) {
+    // Leave the newest edit pending until a worker is free.
+    if (solvers.length >= capacity && solvers.every((w) => w.onmessage)) return;
     try {
-      let worker = solvers.find((w) => !w.onmessage);
-      if (!worker) {
-        if (solvers.length >= capacity) return;
-        worker = new ScanWorker({ name: "Confocal scan" });
-        solvers.push(worker);
-        worker.onerror = (event) => {
-          event.preventDefault();
-          canUseWorker = false;
-          requestSimulation();
-        };
-      }
       dirty = false;
       const layout = models,
         frame = ++submitted;
-      worker.onmessage = ({ data }: MessageEvent<Simulation>) => {
-        worker.onmessage = null;
-        if (layout === models && frame > shown) {
-          shown = frame;
-          display(data, dirty || frame < submitted ? volume : undefined);
-          draw();
-        }
-        if (dirty) updateSimulation();
-      };
-      worker.postMessage([project, selected]);
+      sendScan(project, selected, (data) => {
+        if (layout !== models || frame <= shown) return;
+        shown = frame;
+        display(data, dirty || frame < submitted ? volume : undefined);
+        draw();
+      });
       byId("microscope").setAttribute("aria-busy", "true");
       button("exportPaths").disabled = true;
       return;
@@ -832,8 +871,7 @@ function updateSimulation() {
       canUseWorker = false;
     }
   }
-  for (const worker of solvers) worker.terminate();
-  solvers.length = 0;
+  for (const worker of solvers.splice(canUseWorker ? 1 : 0)) worker.terminate();
   dirty = false;
   display(simulate(project, selected));
 }
@@ -1648,6 +1686,9 @@ export function sync(
   active = measurement,
   rebuild = false,
 ) {
+  const replacing = list.every((part, i) => part !== items[i]);
+  openingScan =
+    active === "Confocal image" && (measurement !== active || replacing);
   if (measurement !== active) {
     sampleBeam = undefined;
     detector.show(undefined);
@@ -1692,7 +1733,7 @@ export function sync(
     updateLighting();
     // Queue shader compilation while the CPU traces the new layout. Reflections
     // use linear output, so they need a second variant of the same materials.
-    if (list.length > 1 && list.every((_, i) => !keep(i))) {
+    if (list.length > 1 && (rebuild || replacing)) {
       if (environment) {
         renderer.setRenderTarget(environment);
         renderer.compile(scene, camera);
