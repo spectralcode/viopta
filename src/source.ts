@@ -143,8 +143,8 @@ export function envelope(light: Light) {
       radius: number,
       thickness: number,
       index: number,
-      front = true,
-      back = true,
+      front: boolean,
+      back: boolean,
     ) {
       const power = (index - 1) / radius;
       if (front) refract(power);

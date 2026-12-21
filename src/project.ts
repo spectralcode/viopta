@@ -73,10 +73,10 @@ const between = (
   [min, max]: readonly [number, number],
 ): v is number => typeof v === "number" && v >= min && v <= max;
 
-function validLight(v: unknown, swept: boolean) {
+function validLight(v: unknown) {
   if (!record(v) || Object.keys(v).length !== Object.keys(defaults).length)
     return false;
-  const limits = lightLimits(swept);
+  const limits = lightLimits(!!v.sweepNm);
   return Object.keys(defaults).every((key) => {
     const value = v[key];
     if (key === "samplesPerSweep")
@@ -94,12 +94,7 @@ function validSetting(key: string, value: unknown) {
   if (key === "specimen") return keyOf(specimens, value);
   if (key === "labelNm")
     return typeof value === "number" && Object.hasOwn(labels, value);
-  if (
-    key === "chlorophyll" ||
-    key === "cream" ||
-    key === "laserOff" ||
-    key === "horizontal"
-  )
+  if (["chlorophyll", "cream", "laserOff", "horizontal"].includes(key))
     return typeof value === "boolean";
   if (key === "scanWidthUm")
     return typeof value === "number" && scanWidths.includes(value);
@@ -170,10 +165,7 @@ function validAssembly(v: unknown): v is Assembly {
       : depthMm !== undefined || reflectivity !== undefined
   )
     return false;
-  if (
-    light !== undefined &&
-    (optic !== "Source" || !validLight(light, record(light) && !!light.sweepNm))
-  )
+  if (light !== undefined && (optic !== "Source" || !validLight(light)))
     return false;
   if (!Object.entries(settings).every(([k, value]) => validSetting(k, value)))
     return false;

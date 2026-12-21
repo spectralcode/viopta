@@ -1,6 +1,6 @@
 // A synthetic broadleaf in sample coordinates. Distances are in mm.
 // Interpolate a fixed field so moving the galvo revisits the same tissue.
-function texture(x: number, y: number, layer = 0) {
+function texture(x: number, y: number, layer: number) {
   const corner = (i: number, j: number) => {
     let v =
       Math.imul(i, 374761393) ^

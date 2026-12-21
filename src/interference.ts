@@ -592,15 +592,8 @@ function surface(a: Assembly) {
   return { a, x, y, type, mirror, detector, plane, cage, radius };
 }
 
-export function nearest(
-  p: V,
-  d: V,
-  max: number,
-  items: Assembly[],
-  skip?: Assembly,
-  reference?: Path,
-) {
-  return nextHit(p, d, max, items.map(surface), skip, reference);
+export function nearest(p: V, d: V, max: number, items: Assembly[]) {
+  return nextHit(p, d, max, items.map(surface));
 }
 function nextHit(
   p: V,
@@ -1546,11 +1539,8 @@ export function incident(
 }
 
 // A single readout uses the same physical paths as the interactive table.
-export function trace(
-  items: Assembly[],
-  port: "Screen" | DetectorPort = "Screen",
-) {
-  const detector = items.find((a) => a.role === port);
+export function trace(items: Assembly[]) {
+  const detector = items.find((a) => a.role === "Screen");
   if (!detector) return;
   return incident(
     detector,

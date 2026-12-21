@@ -1,5 +1,6 @@
 import { glassIndex, type Light } from "./source.ts";
-import { kit, kitDefaults, type KitPart } from "./kit.ts";
+import { kit, type KitPart } from "./kit.ts";
+import type { Knob } from "./knobs.ts";
 
 export const defaultHeightMm = 105;
 export const beamHeightLimits = [1, 300] as const;
@@ -218,7 +219,30 @@ const spectral = (name: string, mount: string, description: string) =>
     offset: 25.4,
     description,
   }) as const;
-export const spectralOptics = {
+export const ghostOptics = {
+  SPDC: microscopy(
+    "Photon-pair source",
+    "Crystal oven",
+    "Type-0 ppKTP · 401 nm pump · Pump rejection filter",
+  ),
+  GhostLeaf: microscopy(
+    "Fern leaf",
+    "Leaf clip",
+    "Near-infrared transmission · XY adjustment",
+  ),
+  Bucket: microscopy(
+    "Bucket detector",
+    "SPAD bracket",
+    "InGaAs SPAD · 850 nm longpass · Single pixel",
+  ),
+  TimeCamera: microscopy(
+    "Time-tagging camera",
+    "Camera relay",
+    "40× relay · 543/6 nm bandpass · Photon positions and times",
+  ),
+};
+export const optics = {
+  ...ghostOptics,
   Cylinder: spectral(
     "Cylindrical lens",
     "Rotating rectangular holder",
@@ -264,32 +288,6 @@ export const spectralOptics = {
     "Window holder",
     "2 mm crown glass · Match the ND substrate",
   ),
-};
-export const ghostOptics = {
-  SPDC: microscopy(
-    "Photon-pair source",
-    "Crystal oven",
-    "Type-0 ppKTP · 401 nm pump · Pump rejection filter",
-  ),
-  GhostLeaf: microscopy(
-    "Fern leaf",
-    "Leaf clip",
-    "Near-infrared transmission · XY adjustment",
-  ),
-  Bucket: microscopy(
-    "Bucket detector",
-    "SPAD bracket",
-    "InGaAs SPAD · 850 nm longpass · Single pixel",
-  ),
-  TimeCamera: microscopy(
-    "Time-tagging camera",
-    "Camera relay",
-    "40× relay · 543/6 nm bandpass · Photon positions and times",
-  ),
-};
-export const optics = {
-  ...ghostOptics,
-  ...spectralOptics,
   Source: {
     name: "Light source",
     type: "Source",
@@ -386,46 +384,25 @@ export const micrometer = {
   driveHeightMm: 9.7,
   holePitchMm: 12.7,
 };
-export type Assembly = Partial<typeof kitDefaults> & {
+type Setting = keyof typeof settingLimits | Knob;
+export type Assembly = Partial<Record<Setting, number>> & {
   kit?: KitPart;
   cream?: boolean;
   laserOff?: boolean;
-  trapXUm?: number;
-  trapYUm?: number;
-  trapZUm?: number;
   xMm: number;
   yMm: number;
   heightMm: number;
   rotationRad: number;
   baseRotationRad?: number;
-  stageMm?: number;
   base: Base;
   post: number;
   postHolder: number;
   optic?: Optic;
   centered?: boolean;
-  opticalDensity?: number;
   leaf?: boolean;
   glassCube?: boolean;
   focalLengthMm?: number;
-  grooves?: number;
-  scanDeg?: number;
-  slitUm?: number;
-  scatterDeg?: number;
-  pixelUm?: number;
-  gatePs?: number;
-  delayPs?: number;
-  exposureS?: number;
-  leafXUm?: number;
-  leafYUm?: number;
   horizontal?: boolean;
-  pinholeUm?: number;
-  offsetUm?: number;
-  verticalUm?: number;
-  axialUm?: number;
-  focusUm?: number;
-  stageYUm?: number;
-  stageZUm?: number;
   specimen?: Specimen;
   labelNm?: Label;
   chlorophyll?: boolean;
@@ -441,10 +418,7 @@ export type Assembly = Partial<typeof kitDefaults> & {
     | DetectorPort;
   depthMm?: number;
   reflectivity?: number;
-  pitchRad?: number;
-  yawRad?: number;
   light?: Light;
-  analyzerDeg?: number;
 };
 export const opticType = (id?: Optic) => id && optics[id].type;
 export const isLens = (a: Assembly) => opticType(a.optic) === "Lens";
@@ -500,7 +474,7 @@ export const mirrorMount = {
 } as const;
 export const diodeRadiusMm = 2;
 // The active disk is at the origin. The housing extends behind it.
-export const detectorHead = {
+const detectorHead = {
   widthMm: 38,
   heightMm: 36,
   depthMm: 23,

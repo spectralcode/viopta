@@ -741,9 +741,9 @@ export function makeAssembly(
       inner = 0,
     ) => mesh(g, ring(r, inner, length), m, x, y, h);
     const sides = [-1, 1];
-    function cage(g: T.Group, h: number, t: number, r = 12) {
+    function cage(g: T.Group, h: number, t: number) {
       const s = rounded(-20, -20, 40, 40, 3);
-      s.holes.push(bore(r));
+      s.holes.push(bore(12));
       for (const i of sides)
         for (const j of sides) s.holes.push(bore(3.1, 20, i * 15, j * 15));
       mesh(g, plate(s, t, edge), black, 0, 0, h);
