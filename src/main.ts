@@ -2384,7 +2384,7 @@ const guides: Record<Example, [string, string]> = {
   ],
   "Line-field OCT": [
     "A cylindrical lens illuminates a line on a leaf. A grating spreads the returning interference signal by wavelength across one camera axis. The other axis records position along the line. Each spectrum gives a depth profile.",
-    "Turn the galvo to scan across the leaf. Under Leaf depth, select Water-infiltrated leaf to reveal the midrib.",
+    "Turn the galvo to scan across the leaf. Try a water-infiltrated leaf with an 8 mm beam. Select Sample lens and change Y from 162.36 to 162.2 mm to focus deeper.",
   ],
   "Confocal microscope": [
     "A focused laser excites fluorescent labels in the sample. The dichroic separates the emitted light from the excitation beam. A pinhole rejects out-of-focus light as the spot scans the image.",
@@ -2477,6 +2477,8 @@ for (const enlarge of [
       String(enlarge.getAttribute("aria-pressed") !== "true"),
     );
 byId("rawFrame").onclick = () => button("lineZoom").click();
+button("sampleLens").onclick = () =>
+  inspectPart(Number(button("sampleLens").value));
 button("examples").onclick = () => {
   cancelPlacement();
   menu("Examples");

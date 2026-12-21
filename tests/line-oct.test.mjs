@@ -18,15 +18,24 @@ import { standardAssembly } from "../src/catalog.ts";
 const near = (a, b, tolerance = 1e-7) =>
   assert.ok(Math.abs(a - b) < tolerance, `${a} vs ${b}`);
 const optic = (items, id) => items.find((a) => a.optic === id);
-const capture = (items) => {
+const capture = (items, section) => {
   const beams = traceBranches(optic(items, "Source"), items);
   const camera = optic(items, "Camera");
   return {
     beams,
     power: cameraPower(camera, beams),
-    ...lineImage(camera, beams),
+    ...lineImage(camera, beams, section),
   };
 };
+
+function sectionPower(image, from, to, start = 0, width = sensor.rows) {
+  const step = image.rangeMm / (sensor.columns / 2);
+  let power = 0;
+  for (let z = Math.ceil(from / step); z * step < to; z++)
+    for (let i = start; i < start + width; i++)
+      power += image.depth[z * sensor.rows + i] ** 2;
+  return power;
+}
 
 test("a centered beam splits at the knife edge and retraces from a hollow roof", () => {
   const source = {
@@ -159,16 +168,76 @@ test("water infiltration reveals a localized deep midrib in the reconstructed B-
   assert.notDeepEqual(wet.raw, untreated.raw);
   assert.deepEqual(wet.depth, capture(items).depth);
   // Integrate 400–600 µm of optical depth over equal widths on and off the rib.
-  function deep(image, start) {
-    let power = 0;
-    const step = image.rangeMm / (sensor.columns / 2);
-    for (let z = Math.ceil(0.4 / step); z * step < 0.6; z++)
-      for (let i = start; i < start + 12; i++)
-        power += image.depth[z * sensor.rows + i] ** 2;
-    return power;
-  }
+  const deep = (image, start) => sectionPower(image, 0.4, 0.6, start, 12);
   assert.ok(deep(wet, 44) > 5 * deep(untreated, 44));
   assert.ok(deep(wet, 44) > 5 * deep(wet, 70));
+});
+
+test("moving the sample lens trades surface signal for deeper leaf echoes", () => {
+  const items = lineOct();
+  items.find((a) => a.role === "Sample").infiltrated = true;
+  optic(items, "Source").light.diameterMm = 8;
+  const lens = capture(items).sampleLens;
+  assert.equal(lens.focalLengthMm, 75);
+  lens.yMm = 162.36;
+  const surface = capture(items);
+  lens.yMm -= 0.16;
+  const deeper = capture(items);
+  near(surface.focusMm, 0, 0.001);
+  near(deeper.focusMm - surface.focusMm, 0.16, 0.001);
+  near(deeper.spanMm, surface.spanMm);
+  assert.notDeepEqual(deeper.raw, surface.raw);
+  const shallow = (image) => sectionPower(image, 0, 0.2);
+  const deep = (image) => sectionPower(image, 0.38, 0.6);
+  assert.ok(shallow(deeper) < 0.75 * shallow(surface));
+  assert.ok(deep(deeper) > 1.5 * deep(surface));
+});
+
+test("a point reflector broadens in the B-scan on either side of focus", () => {
+  const items = lineOct();
+  optic(items, "Camera").pixelUm = 2;
+  const { sampleLens: lens, spanMm } = capture(items);
+  const pitch = spanMm / sensor.rows;
+  const point = (_, y) => [[0, Number(y > 0 && y < pitch)]];
+  function measuredWidth(image) {
+    const bin = Math.round(
+      (image.peakMm * sensor.columns) / (2 * image.rangeMm),
+    );
+    const line = image.depth.subarray(
+      bin * sensor.rows,
+      (bin + 1) * sensor.rows,
+    );
+    return pitch * line.filter((a) => a ** 2 >= image.peak ** 2 / 2).length;
+  }
+  lens.yMm = 162.36;
+  const surface = capture(items, point);
+  const { wavelengthNm, diameterMm } = optic(items, "Source").light;
+  const waist =
+    (2 * wavelengthNm * 1e-6 * lens.focalLengthMm) / (Math.PI * diameterMm);
+  near(
+    surface.lateralMm,
+    Math.sqrt(2 * Math.LN2 * (waist ** 2 + pitch ** 2 / 6)),
+    0.0001,
+  );
+  near(measuredWidth(surface), surface.lateralMm, pitch);
+  for (const shift of [-1, 1]) {
+    lens.yMm = 162.36 + shift;
+    const blurred = capture(items, point);
+    near(measuredWidth(blurred), blurred.lateralMm, pitch);
+    assert.ok(blurred.lateralMm > 2 * surface.lateralMm);
+    assert.ok(blurred.peak < surface.peak);
+    near(blurred.spanMm, surface.spanMm);
+  }
+  lens.yMm = 162.36;
+  assert.deepEqual(capture(items, point).depth, surface.depth);
+});
+
+test("a far defocused leaf gives light on the camera without a false noise peak", () => {
+  const items = lineOct();
+  capture(items).sampleLens.yMm += 10;
+  const faint = capture(items);
+  assert.ok(faint.raw.some(Boolean));
+  assert.equal(faint.peak, 0);
 });
 
 test("the camera samples a stationary broadband source and a mirror moves the recovered depth one for one", () => {
@@ -179,6 +248,8 @@ test("the camera samples a stationary broadband source and a mirror moves the re
   items.find((a) => a.stageMm !== undefined).stageMm = 0.05;
   const moved = capture(items);
   near(moved.peakMm, 0.09, 0.003);
+  near(moved.focusMm, before.focusMm);
+  near(moved.lateralMm, before.lateralMm);
   optic(items, "ND").opticalDensity = 2;
   const attenuated = capture(items);
   // The arms have slightly different spot sizes and slit transmissions.

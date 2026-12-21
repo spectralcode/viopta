@@ -53,6 +53,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Water-infiltrated leaf | `infiltrated` | OCT sample in which water fills the leaf’s air spaces, reducing scattering at internal boundaries. |
 | Field of view (FOV) | `spanMm` | Sample width imaged by the camera rows through the return optics. |
 | Illumination | `illuminationMm` | Full 1/e² width of the line at the sample. |
+| Focus | `focusMm` | Line-field OCT beam waist position in air relative to the nominal surface, positive into the sample. |
+| Lateral | `lateralMm` | Estimated intensity FWHM of a point reflector along the line at the nominal surface. |
 | Galvo angle | `scanDeg` | Mechanical angle in degrees. The in-plane reflected beam turns twice as far. |
 | Groove density | `grooves` | Grating lines per millimeter. |
 | Pixel pitch | `pixelUm` | Distance between neighboring camera pixel centers in µm. |

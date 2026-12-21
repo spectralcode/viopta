@@ -192,6 +192,9 @@ export function beamPath(start: V, source: Assembly) {
     scanMm: 0,
     lineCenterMm: 0,
     lineRadius: 0,
+    lineFocus: undefined as
+      | { distance: number; waist: number; slope: number }
+      | undefined,
     slit: undefined as ReturnType<typeof slitField> | undefined,
     transverse,
     receiver: undefined as Assembly | undefined,
@@ -912,6 +915,12 @@ function flight(
           beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
           beam.lineCenterMm = p.z - point.z;
           beam.lineRadius = beam.vertical.radius;
+          const { focus, radiusAt, slopeSquared } = beam.wave;
+          beam.lineFocus = {
+            distance: focus,
+            waist: radiusAt(focus),
+            slope: Math.sqrt(slopeSquared),
+          };
           beam.wave.startImage();
           beam.vertical.startImage();
         }

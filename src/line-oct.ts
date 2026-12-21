@@ -6,8 +6,6 @@ import { shotNoise } from "./shot-noise.ts";
 import {
   sensor,
   spectralDefaults,
-  cosine,
-  period,
   slitFraction,
   slitHeight,
 } from "./spectral.ts";
@@ -15,6 +13,22 @@ import { output } from "./source.ts";
 
 const { columns: n, rows } = sensor;
 const fft = new FFT(n);
+// Oversample the complex envelope in both delay (4×) and wavenumber (2×).
+// This keeps the cost of a broad point spread independent of the number of
+// wavelengths. Interpolate the envelope, retaining the exact carrier phase.
+const size = n * 8;
+const synth = new FFT(size);
+let fields: Float64Array;
+const harmonics = new Float64Array(2 * size);
+
+// Six-point Lagrange weights about a fractional grid position.
+function weights(t: number, out: Float64Array, offset = 0) {
+  for (let j = -2; j <= 3; j++) {
+    let v = 1;
+    for (let k = -2; k <= 3; k++) if (k !== j) v *= (t - k) / (j - k);
+    out[offset + j + 2] = v;
+  }
+}
 let noise: Float32Array;
 const tau = 2 * Math.PI;
 const gaussian = (x: number) => Math.exp(-2 * x * x);
@@ -47,11 +61,54 @@ function slitResponse(b: Beam) {
   if (!slit) return () => 1;
   const shear =
     (slit.radius * wave.radius * Math.abs(Math.sin(wave.gouy - slit.gouy))) / 4;
-  return (omega: number) =>
-    slitFraction(slit.half - omega * shear, slit.x, slit.radius) / slit.across;
+  return (omega: number, radius = slit.radius) =>
+    slitFraction(slit.half - omega * shear, slit.x, radius) / slit.across;
 }
 
-export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
+// Gaussian pupil matched to the incident beam. Across the line, illumination
+// and collection overlap in one confocal dimension. Along the line, propagate
+// the field to neighboring pixels through the actual return relay.
+function lineFocus(sample: Beam, pixelMm: number) {
+  if (!sample.lineFocus || !sample.line) return;
+  const { distance, waist, slope } = sample.lineFocus;
+  const { vertical, slit } = sample;
+  const conjugate = -vertical.angleTransfer / vertical.magnification;
+  const rayleigh = waist / slope;
+  // Approximate the rectangular pixel by a Gaussian of equal variance.
+  const width2 = waist ** 2 + pixelMm ** 2 / 6;
+  function response(depth: number) {
+    const illumination = (depth - distance) / rayleigh;
+    const collection = (depth - conjugate) / rayleigh;
+    const gain = (1 + (illumination ** 2 + collection ** 2) / 2) ** -0.25;
+    const defocus = (collection * waist ** 2) / width2;
+    const radius = Math.sqrt(width2 * (1 + defocus ** 2));
+    // A layer displaced by d adds 2d of propagation before the return optics.
+    // Recompute slit loss and spectral blur at each layer.
+    function spot({
+      magnification,
+      angleTransfer,
+    }: typeof vertical | NonNullable<typeof slit>) {
+      return Math.hypot(
+        magnification * waist,
+        slope * (angleTransfer + magnification * (2 * depth - distance)),
+      );
+    }
+    return {
+      gain,
+      defocus,
+      radius,
+      slitRadius: slit && spot(slit),
+      cameraRadius: spot(sample.wave),
+    };
+  }
+  return { distance, response };
+}
+
+export function lineImage(
+  camera: Assembly | undefined,
+  beams: Beam[],
+  section = leafSection,
+) {
   const raw = new Float32Array(rows * n),
     depth = new Float32Array((rows * n) / 2);
   const image = {
@@ -62,6 +119,9 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     scanMm: 0,
     spanMm: 0,
     illuminationMm: 0,
+    sampleLens: undefined as Assembly | undefined,
+    focusMm: undefined as number | undefined,
+    lateralMm: 0,
     lowNm: 0,
     highNm: 0,
     peakMm: 0,
@@ -126,7 +186,6 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   if (image.lowNm <= 0 || image.highNm <= image.lowNm)
     return warn("Check grating and camera alignment.");
   const k = Float64Array.from({ length: n }, (_, i) => (tau * 1e6) / lambda(i));
-  const phase = k.map((w) => (w * period) / tau);
   const dk = (k[0] - k[n - 1]) / (n - 1);
   const bin = Math.PI / (n * dk);
   image.rangeMm = (n / 2) * bin;
@@ -150,6 +209,17 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     grid[i] = j + Math.min(1, (k[j] - target) / (k[j] - k[j + 1]));
   }
   const opd = sample && ref ? sample.opticalLength - ref.opticalLength : 0;
+  const carrier = (k[0] + k[n - 1]) / 2;
+  const step = dk / 2;
+  const frequency = k.map((w) => (carrier - w) / step);
+  const window = new Float64Array(n * 6);
+  for (let i = 0; i < n; i++)
+    weights(frequency[i] - Math.floor(frequency[i]), window, 6 * i);
+  const cos = k.map((w) => Math.cos(w * opd));
+  const sin = k.map((w) => Math.sin(w * opd));
+  const kernel = new Float64Array(6);
+  fields ??= new Float64Array(2 * size * rows);
+  fields.fill(0);
   // Approximate the lateral radius of diffuse leaf returns by their optical
   // depth. The slit selects a smaller fraction of this halo than of the core.
   const slit = sample?.slit;
@@ -160,11 +230,7 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   }
   const sampleResponse = slitResponse(sample ?? beam);
   const refResponse = slitResponse(ref ?? beam);
-  const sigma = Math.hypot(
-    pitch / Math.sqrt(12),
-    (sample ?? beam).wave.radius / Math.sqrt(8),
-    (ref ?? beam).wave.radius / Math.sqrt(8),
-  );
+  const variance = pitch ** 2 / 12 + (ref ?? beam).wave.radius ** 2 / 8;
   const overlap =
     sample && ref
       ? gaussian(
@@ -172,63 +238,123 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
             Math.hypot(sample.wave.radius, ref.wave.radius),
         )
       : 0;
+  const pixelMm = pitch * Math.abs(scale);
+  const focus = sample && lineFocus(sample, pixelMm);
+  if (focus && sample) {
+    image.sampleLens = sample.route
+      .slice(0, sample.route.indexOf(sample.octSample!))
+      .reverse()
+      .find(isLens);
+    image.focusMm = focus.distance;
+    image.lateralMm = focus.response(0).radius * Math.sqrt(2 * Math.LN2);
+  }
   const ac = new Float64Array(n),
-    quadrature = new Float64Array(n),
+    unresolved = new Float64Array(rows),
     line = new Float64Array(n),
     spectrum = new Float64Array(2 * n);
   // Reuse a standard normal frame and scale the variance with photon flux.
   noise ??= Float32Array.from({ length: raw.length }, shotNoise().normal);
   const gain = 50000; // Illustrative photoelectrons per unit of spectral intensity.
-  function addEcho(delay: number, strength: number) {
-    const rounding = delay < 0 ? -0.5 : 0.5;
-    for (let i = 0; i < n; i++) {
-      const angle = (phase[i] * delay + rounding) & (period - 1);
-      ac[i] += strength * cosine[angle];
-      quadrature[i] += strength * cosine[(angle - period / 4) & (period - 1)];
+  // Sum complex fields before mixing with the reference or sampling shot noise.
+  // Normalize over the full line, so light outside the camera stays lost.
+  function addEcho(
+    row: number,
+    delay: number,
+    amplitude: number,
+    depth: number,
+  ) {
+    const psf = focus?.response(depth);
+    const leaf = sample?.octSample?.leaf;
+    const radius = leaf && psf ? psf.radius / pixelMm : 0;
+    const defocus = leaf && psf ? psf.defocus : 0;
+    const limit = Math.min(rows - 1, Math.floor(2.5 * radius));
+    let norm = 1;
+    for (let j = 1; j <= limit; j++) norm += 2 * gaussian(j / radius);
+    if (radius > rows / 2.5) norm = radius * Math.sqrt(Math.PI / 2);
+    const omega = Math.abs(dk * delay) / pitch;
+    const field = amplitude / Math.sqrt(norm);
+    const power = field ** 2 * sampleResponse(0, psf?.slitRadius);
+    const sigma2 =
+      variance + (psf?.cameraRadius ?? (sample ?? beam).wave.radius) ** 2 / 8;
+    const strength =
+      field *
+      (psf?.gain ?? 1) *
+      Math.exp(-0.5 * sigma2 * omega ** 2) *
+      Math.sqrt(sampleResponse(omega, psf?.slitRadius) * refResponse(omega));
+    const z = delay - opd;
+    const bin = (z * size * step) / tau;
+    const start = Math.floor(bin);
+    const resolved = Math.abs(strength) > 1e-12;
+    if (resolved) weights(bin - start, kernel);
+    const phase = carrier * z - 0.5 * Math.atan(defocus);
+    for (
+      let j = Math.max(0, row - limit);
+      j <= Math.min(rows - 1, row + limit);
+      j++
+    ) {
+      const u2 = radius ? ((row - j) / radius) ** 2 : 0;
+      const weight = Math.exp(-u2);
+      // Unresolved fringes still contribute mean power.
+      unresolved[j] += weight ** 2 * (power - strength ** 2);
+      if (!resolved) continue;
+      const angle = defocus * u2 + phase;
+      const c = weight * strength * Math.cos(angle),
+        s = weight * strength * Math.sin(angle);
+      for (let i = 0; i < 6; i++) {
+        const index = 2 * (j * size + ((start + i - 2) & (size - 1)));
+        fields[index] += c * kernel[i];
+        fields[index + 1] += s * kernel[i];
+      }
     }
   }
+  if (sample)
+    for (let row = 0; row < rows; row++) {
+      if (!sample.octSample?.leaf) {
+        addEcho(row, opd, 1, 0);
+        continue;
+      }
+      const layers = section(
+        image.scanMm,
+        sample.lineCenterMm +
+          (yAt(row) + camera.heightMm - sample.spot.z) * scale,
+        sample.octSample.infiltrated,
+        diffuseField,
+      );
+      // The phantom stores optical depth n·z. Paraxial propagation uses z/n.
+      const surface = layers[0][0];
+      for (const [z, amplitude] of layers) {
+        const delay = opd + 2 * z;
+        image.leafExtentMm = Math.max(image.leafExtentMm, Math.abs(delay) / 2);
+        addEcho(row, delay, amplitude, surface + (z - surface) / 1.345 ** 2);
+      }
+    }
   for (let row = 0; row < rows; row++) {
     const y = yAt(row);
     const s = sample ? rowPower(sample, y, pitch) : 0;
     const r = ref ? rowPower(ref, y, pitch) : 0;
     const contrast = 2 * Math.sqrt(s * r) * overlap;
-    ac.fill(0);
-    quadrature.fill(0);
-    let incoherent = 0,
-      resolved = false;
-    if (s > 0) {
-      const layers = sample?.octSample?.leaf
-        ? leafSection(
-            image.scanMm,
-            sample.lineCenterMm + (y + camera.heightMm - sample.spot.z) * scale,
-            sample.octSample.infiltrated,
-            diffuseField,
-          )
-        : [[0, 1]];
-      for (const [z, amplitude] of layers) {
-        const delay = opd + 2 * z;
-        if (sample?.octSample?.leaf)
-          image.leafExtentMm = Math.max(
-            image.leafExtentMm,
-            Math.abs(delay) / 2,
-          );
-        const omega = Math.abs(dk * delay) / pitch;
-        const strength =
-          amplitude *
-          gaussian((sigma * omega) / 2) *
-          Math.sqrt(sampleResponse(omega) * refResponse(omega));
-        // Unresolved fringes lose contrast but still contribute mean power.
-        incoherent += amplitude ** 2 - strength ** 2;
-        if (strength) {
-          resolved = true;
-          addEcho(delay, strength);
-        }
-      }
-    }
+    synth.transform(
+      harmonics,
+      fields.subarray(row * size * 2, (row + 1) * size * 2),
+    );
+    let resolved = false,
+      shotVariance = 0;
     for (let i = 0; i < n; i++) {
-      const base = r + s * (ac[i] ** 2 + quadrature[i] ** 2 + incoherent);
       const pixel = row * n + i;
+      const start = Math.floor(frequency[i]);
+      let re = 0,
+        im = 0;
+      for (let j = 0; j < 6; j++) {
+        const index = 2 * ((start + j - 2) & (size - 1));
+        const coeff = window[6 * i + j];
+        re += harmonics[index] * coeff;
+        im += harmonics[index + 1] * coeff;
+      }
+      ac[i] = re * cos[i] - im * sin[i];
+      if (ac[i]) resolved = true;
+      const base = r + s * (re * re + im * im + unresolved[row]);
       const expected = Math.max(0, envelope[i] * (base + ac[i] * contrast));
+      shotVariance += expected / gain;
       raw[pixel] = Math.max(
         0,
         expected + noise[pixel] * Math.sqrt(expected / gain),
@@ -243,11 +369,14 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
         (0.5 - 0.5 * Math.cos((tau * i) / (n - 1)));
     }
     fft.realTransform(spectrum, line);
+    // Keep shot noise in the image. Report peaks above five times the
+    // estimated RMS noise after the Hann window (mean square 3/8).
+    const threshold = (5 * Math.sqrt((shotVariance * 3) / 8) * 2) / n;
     for (let i = 0; i < n / 2; i++) {
       const amplitude =
         (Math.hypot(spectrum[i * 2], spectrum[i * 2 + 1]) * 2) / n;
       depth[i * rows + row] = amplitude;
-      if (amplitude > image.peak) {
+      if (amplitude > threshold && amplitude > image.peak) {
         image.peak = amplitude;
         image.peakMm = i * bin;
       }

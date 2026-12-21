@@ -126,25 +126,32 @@ export function envelope(light: Light) {
     y = 0,
     u = light.divergenceMrad / 1000;
   let v = (light.wavelengthNm * 1e-6) / (Math.PI * x);
-  // A parallel ray one unit above the sample axis measures the signed
-  // transverse magnification of the return optics independently of beam size.
+  // Trace unit height and unit angle from the sample. The first row
+  // (A, B) of the ray matrix maps object position and slope to the sensor.
   let height = 0,
-    slope = 0;
+    slope = 0,
+    b = 0,
+    d = 0;
   function travel(distance: number) {
     x += distance * u;
     y += distance * v;
     height += distance * slope;
+    b += distance * d;
   }
   function refract(power: number) {
     u -= power * x;
     v -= power * y;
     slope -= power * height;
+    d -= power * b;
   }
   return {
     travel,
     startImage() {
-      height = 1;
-      slope = 0;
+      height = d = 1;
+      slope = b = 0;
+    },
+    get angleTransfer() {
+      return b;
     },
     get magnification() {
       return height;

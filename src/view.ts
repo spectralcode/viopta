@@ -870,6 +870,13 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
   byId("lineFov").textContent = image.spanMm
     ? `FOV ${image.spanMm.toFixed(2)} mm ↔`
     : "";
+  const lens = button("sampleLens");
+  lens.hidden = !image.sampleLens;
+  if (image.sampleLens) lens.value = String(items.indexOf(image.sampleLens));
+  byId("lineFocus").textContent =
+    image.focusMm === undefined
+      ? ""
+      : `Focus ${Math.round(image.focusMm * 1000)} µm · Lateral ${(image.lateralMm * 1000).toFixed(1)} µm`;
   const position = Math.abs(image.scanMm) < 0.005 ? 0 : image.scanMm;
   byId("lineStats").textContent = image.spanMm
     ? `Illumination ${image.illuminationMm.toFixed(2)} mm · Scan ${position.toFixed(2)} mm` +

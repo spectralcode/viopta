@@ -41,6 +41,7 @@ export function slitField(
     radius,
     gouy,
     magnification: wave.magnification,
+    angleTransfer: wave.angleTransfer,
     height: vertical.radius,
     verticalGouy: vertical.gouy,
     across,
