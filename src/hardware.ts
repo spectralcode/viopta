@@ -63,7 +63,8 @@ import { lightFor, output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
 import { knobAngle, type Knob } from "./knobs.ts";
 import {
-  cagePitch,
+  cagePlate,
+  sampleStage,
   kit,
   ledLevel,
   plateMm,
@@ -576,6 +577,52 @@ function sharedGeometry<Args extends unknown[]>(
   };
 }
 
+// The removable expander plates have two open rod seats with a split clamp.
+const cageBody = sharedGeometry(
+  (height: number, open: boolean, edge: number) => {
+    const r = cagePlate.width / 2 - edge,
+      pitch = cagePlate.pitch / 2;
+    const side = new T.Path();
+    side.moveTo(r - 2.4, r);
+    side.lineTo(r, r - 2.4);
+    if (open) {
+      side.lineTo(r, -r + 0.5);
+      side.absarc(pitch, -pitch, 3.1 + edge, -0.3, 1.3, false);
+      side.lineTo(pitch + 0.94, -5.7);
+      side.lineTo(17.7, -5.7);
+      side.absarc(17.7, -4.2, 1.5, -Math.PI / 2, Math.PI / 2, false);
+      side.lineTo(pitch + 0.4, -2.7);
+      side.quadraticCurveTo(pitch - 0.94, -2.7, pitch - 0.94, -4.1);
+      side.absarc(
+        pitch,
+        -pitch,
+        3.1 + edge,
+        Math.PI - 1.3,
+        Math.PI + 0.25,
+        false,
+      );
+      side.lineTo(9.4, -r);
+    } else {
+      side.lineTo(r, -r + 2.4);
+      side.lineTo(r - 2.4, -r);
+    }
+    const points = side.getPoints(12);
+    const shape = new T.Shape([
+      ...points,
+      ...points
+        .slice()
+        .reverse()
+        .map((p) => new T.Vector2(-p.x, p.y)),
+    ]);
+    shape.holes.push(bore(13.15 + edge, 64));
+    for (const x of [-pitch, pitch]) {
+      shape.holes.push(bore(3.05 + edge, 32, x, pitch));
+      if (!open) shape.holes.push(bore(3.05 + edge, 32, x, -pitch));
+    }
+    return plate(shape, height, edge);
+  },
+);
+
 const boltHead = sharedGeometry(
   (r: number, h: number, socket: boolean, real: boolean) => {
     const bevel = real ? Math.min(0.32, h * 0.16) : 0;
@@ -966,15 +1013,44 @@ export function makeAssembly(
     ) => mesh(g, ring(r, inner, length), m, x, y, h);
     const sides = [-1, 1];
     const blockHalf = turningBlock.size / 2;
-    const offsets = sides.map((i) => (i * cagePitch) / 2);
+    const offsets = sides.map((i) => (i * cagePlate.pitch) / 2);
     const rodCenters = offsets.flatMap((x) => offsets.map((y) => [x, y]));
-    function cage(g: T.Group, h: number, t: number) {
-      const s = rounded(-20, -20, 40, 40, 3);
-      s.holes.push(bore(12));
-      for (const [x, y] of rodCenters) s.holes.push(bore(3.1, 20, x, y));
-      mesh(g, plate(s, t, edge), black, 0, 0, h);
-      for (const [x, y] of rodCenters)
-        tube(g, x, y, h - 0.1, 3.8, t + 0.2, steel, 3.1);
+    function cage(g: T.Group, h: number, t: number, angle = 0, retain = false) {
+      const body = part(g.name, g);
+      body.position.z = h;
+      body.rotation.z = angle;
+      mesh(body, cageBody(t, !!angle, edge), black);
+      for (const i of sides) {
+        const side = part(g.name, body);
+        side.position.set((i * cagePlate.width) / 2, 0, t / 2);
+        side.rotation.y = i * half;
+        for (const y of [10.7, -10.7]) {
+          const lock = angle !== 0 && y < 0;
+          tube(side, 0, y, -0.55, lock ? 2.7 : 2.35, 0.72, dark);
+          bolt(side, 0, y, 0.1, lock ? 2.32 : 1.9, lock ? 1.05 : 0.55, steel);
+        }
+        if (angle) tube(side, 0, -10.7, -7.2, 1.13, 7.4, steel);
+        if (retain) {
+          const seat = t / 2 + (i > 0 ? 2 : -3.7);
+          tube(body, 0, 0, seat, 13.3, 1.7, anodized, cagePlate.clearRadius);
+          if (real)
+            for (const j of sides)
+              mesh(
+                body,
+                new T.BoxGeometry(1.7, 0.95, 0.2),
+                dark,
+                12.32 * j,
+                0,
+                seat + (i > 0 ? 1.7 : 0),
+              );
+        }
+      }
+      if (angle) {
+        const tap = part(g.name, body);
+        tap.position.set(0, cagePlate.width / 2, t / 2);
+        tap.rotation.x = -half;
+        tube(tap, 0, 0, -0.52, 2.4, 0.7, dark);
+      }
     }
     function rods(g: T.Group, h: number, length: number) {
       for (const [x, y] of rodCenters) tube(g, x, y, h, 3, length, steel);
@@ -1003,72 +1079,187 @@ export function makeAssembly(
         tube(mount, 23, 0, h + 8, 5, 9, steel).rotation.y = half;
       }
     } else if (id === "stage") {
-      pad(base, 0, 0, 0, 106, 82, 6);
-      for (const i of sides)
-        for (const j of sides) bolt(base, i * 50, j * 25, 6, 4, 4, steel);
-      const xy = part("mount", mount),
+      const { width: w, height, base: foot, dialRadius } = sampleStage;
+      const top = foot + 2 * height;
+      const ySlide = part("mount", mount),
+        xy = part("mount", ySlide),
         deck = part("optic", xy);
-      for (const [g, h] of [
-        [base, 6],
-        [xy, 28],
-      ] as const) {
-        pad(g, 0, 0, h, 70, 69, 11);
-        pad(g, 0, 0, h + 11, 63, 64, 2, steel);
-        pad(g, 0, 0, h + 13, 70, 69, 9);
-        for (const i of sides) pad(g, i * 31, 0, h + 20, 6, 65, 2, anodized);
+      function fasten(
+        g: T.Group,
+        x: number,
+        y: number,
+        h: number,
+        small = false,
+      ) {
+        const t = small ? 0.8 : washer.thicknessMm;
+        const radius = small ? 4.5 : washer.outerMm / 2;
+        tube(g, x, y, h, radius, t, steel, small ? 2.1 : washer.innerMm / 2);
+        bolt(g, x, y, h + t, small ? 3.5 : 5, small ? 4 : 6, steel);
       }
-      for (const vertical of [false, true]) {
-        const motor = part("mount", mount);
-        motor.position.set(
-          vertical ? 42 : -16,
-          vertical ? -20 : -42,
-          vertical ? 38 : 17,
-        );
-        motor.rotation.y = vertical ? 0 : half;
-        if (vertical) motor.rotation.x = -half;
-        pad(motor, 0, 0, 0, 16, 16, 15);
-        tube(motor, 0, 0, 0, 6, 95);
-        tube(motor, 0, 0, 9, 6.2, 3, brass);
-        tube(motor, 0, 0, 95, 3, 11, dark);
-      }
-      pad(xy, 0, 5, 50, 66, 54, 10);
-      pad(xy, 0, 10, 60, 60, 42, 35);
-      pad(xy, 0, 29, 60, 54, 5, 36, steel);
+      // A raised center leaves the outer slots accessible under the carriages.
+      const footplate = new T.Shape();
       for (const i of sides) {
-        const brace = new T.Shape();
-        brace.moveTo(-26, 58);
-        brace.lineTo(22, 58);
-        brace.lineTo(22, 95);
-        brace.lineTo(-8, 95);
-        brace.closePath();
-        mesh(xy, plate(brace, 4, edge), black, i * 31, 0, 0).rotation.set(
+        footplate[i < 0 ? "moveTo" : "lineTo"](i * 54, -i * 34);
+        footplate.lineTo(i * 58, -i * 30);
+        for (const j of sides) {
+          const y = i * j * 25;
+          footplate.lineTo(i * 58, y - i * 3.8);
+          footplate.absarc(i * 41, y, 3.8, -i * half, i * half, true);
+          footplate.lineTo(i * 58, y + i * 3.8);
+          tube(base, i * 50, y, 0, 3, 6 + washer.thicknessMm, steel);
+          fasten(base, i * 50, y, 6);
+        }
+        footplate.lineTo(i * 58, i * 30);
+        footplate.lineTo(i * 54, i * 34);
+      }
+      mesh(base, plate(footplate, 6, edge), black);
+      pad(base, 0, 0, 6, w, 65, foot - 6);
+
+      // A slotted lock plate bridges the fixed bed and moving carriage.
+      function lockPlate(
+        g: T.Group,
+        x: number,
+        y: number,
+        h: number,
+        side = 0,
+      ) {
+        const panel = part("mount", g);
+        panel.position.set(x, y, h);
+        if (side) panel.rotation.y = side * half;
+        else panel.rotation.x = -half;
+        const slot = side ? 3 : -3;
+        const s = rounded(-17.5, -8.5, 35, 17, 2);
+        s.holes.push(rounded(-9.5, slot - 2.4, 19, 4.8, 2.4));
+        mesh(panel, plate(s, 1.3, edge), steel);
+        for (const u of [-13, 0, 13])
+          bolt(panel, u, -1.5 * slot, 1.3, 1.65, 0.9, anodized);
+      }
+      // Each motor stays on its own lower plate. Only the anvil travels with the carriage.
+      function motorStage(
+        fixed: T.Group,
+        moving: T.Group,
+        h: number,
+        angle: number,
+      ) {
+        const bed = part("mount", fixed),
+          car = part("mount", moving);
+        for (const g of [bed, car]) {
+          g.position.z = h;
+          g.rotation.z = angle;
+        }
+        pad(bed, 0, 0, 0, w, w, 5.4);
+        for (const i of sides) pad(bed, 0, i * 20, 5.4, 49, 6, 1.4, steel);
+        pad(car, 0, 0, 6.8, w, w, height - 6.8, anodized);
+        lockPlate(bed, 0, w / 2 + edge, 10);
+        tube(car, 0, w / 2, 13, 1.7, 2.1, steel).rotation.x = -half;
+        for (const i of sides) {
+          const end = part("mount", car);
+          end.position.x = (i * w) / 2;
+          end.rotation.y = i * half;
+          for (const j of sides)
+            for (const z of [10, 17])
+              bolt(end, -i * z, j * 27, 0, 1.75, 0.85, black);
+        }
+        const motor = part("mount", bed);
+        motor.position.set(0, -40, 11.5);
+        motor.rotation.y = half;
+        pad(motor, 0, 0, -12, 20, 19, 12);
+        for (const i of sides) bolt(motor, i * 6.8, 5.4, 0, 1.8, 1, black);
+        tube(motor, 0, 0, 0, 5.3, 4, brass);
+        tube(motor, 0, 0, 3, 7.5, 78, anodized);
+        tube(motor, 0, 0, 78, 7.65, 5, black);
+        tube(motor, 0, 0, 83, 3.4, 7, dark);
+        pad(car, -25, -39, 7, 9, 17, 13);
+        tube(car, -20.5, -40, 11.5, 3.8, 2, steel).rotation.y = half;
+        tube(car, -19, -40, 11.5, 2.2, 14, steel).rotation.y = half;
+      }
+      motorStage(mount, ySlide, foot, half);
+      motorStage(ySlide, xy, foot + height, 0);
+
+      // Right-angle bracket. The two washer pairs sit on perpendicular faces.
+      pad(xy, 0, -4, top, w, 52, 8);
+      const upright = part("mount", xy);
+      upright.position.set(0, 3, top + w / 2);
+      upright.rotation.x = half;
+      const wall = rounded(-w / 2, -w / 2 + 8, w, w - 8, 1);
+      for (const i of sides) {
+        wall.holes.push(bore(3.2, 32, 0, i * 12.5));
+        fasten(xy, i * 12.5, -12.5, top + 8);
+        fasten(upright, i * 12.5, 0, 0);
+      }
+      mesh(upright, plate(wall, 7, edge), black, 0, 0, -7);
+      const brace = new T.Shape();
+      brace.moveTo(-30, top + 8);
+      brace.quadraticCurveTo(2, top + 14, 3, top + w);
+      brace.lineTo(9, top + w);
+      brace.lineTo(9, top + 8);
+      brace.closePath();
+      const rib = toCreasedNormals(plate(brace, 4, edge, 30), Math.PI / 8);
+      for (const i of sides)
+        mesh(xy, rib, black, i * 28 - 2, 0, 0).rotation.set(
           half,
           0,
           half,
           "ZXY",
         );
-        bolt(xy, i * 19, -15, 60, 4, 5, steel);
+
+      // Vertical slide, micrometer clamp and spindle.
+      pad(xy, 0, 17, top, w, 14, w, anodized);
+      pad(xy, 0, 20, top + w, 20, 20, 11);
+      tube(xy, 0, 20, top + w + 11, 5.7, 2, steel);
+      bolt(xy, 6.7, 14, top + w + 11, 1.8, 1, anodized);
+      const dial = addKnob(deck, "trapZUm", 15, dialRadius);
+      dial.position.set(0, 20, top + w + 21);
+      tube(dial, 0, 0, -18, 3.2, 19, steel);
+      mesh(dial, ring(dialRadius, 0, 15, true), black);
+      bolt(dial, 0, 0, 14.9, 3, 0.9, anodized);
+      mesh(dial, new T.BoxGeometry(0.7, 4, 0.2), steel, 0, -6, 15);
+
+      for (const i of sides) {
+        pad(xy, i * 21, 25, top + 10, 5, 2, 39, steel);
+        lockPlate(xy, i * (w / 2 + edge), 23, top + w / 2, i);
+        tube(
+          deck,
+          i * (w / 2 - 2),
+          26,
+          top + w / 2,
+          1.7,
+          4.1,
+          steel,
+        ).rotation.y = i * half;
       }
-      for (const i of sides)
-        for (const h of [65, 90])
-          tube(xy, i * 22, -11, h, 4, 3, steel).rotation.x = half;
-      tube(xy, 0, 0, 95, 5, 21, steel);
-      const dial = addKnob(xy, "trapZUm", 18, 10);
-      dial.position.z = 114;
-      mesh(dial, ring(10, 0, 18, true), black);
-      pad(dial, 0, -6, 18, 1, 7, 0.45, steel);
-      const slot = rounded(-43, 30, 86, 60, 3);
-      slot.holes.push(rounded(-33, 62, 66, 23, 1));
-      mesh(deck, plate(slot, 4, edge), anodized, 0, 0, 95);
-      for (const i of sides) bolt(deck, i * 25, 40, 99, 4, 4, steel);
-      pad(deck, 0, slideOffset, 99, 76, 26, 1, glass);
-      pad(deck, 0, slideOffset, 100, 18, 18, 0.16, glass);
+      pad(deck, 0, 29, 60, w, 6, 52);
+      const adapter = part("optic", deck);
+      adapter.position.set(0, 40, 75);
+      adapter.rotation.x = -half;
+      pad(adapter, 0, 0, -8, w, 40, 8);
+      for (const i of sides) fasten(adapter, i * 12.5, 0, 0);
+      const slot = rounded(-43, 32.4, 86, 58.6, 2);
+      slot.holes.push(rounded(-33, slideOffset - 11, 66, 22, 1));
+      mesh(deck, plate(slot, 4, edge), anodized, 0, 0, z - 5);
+      for (const i of sides) {
+        fasten(deck, i * 12.5, 37.5, z - 1, true);
+        pad(deck, i * 39, slideOffset, z - 1, 1.8, 27, 1.2);
+      }
+      mesh(
+        deck,
+        new T.BoxGeometry(76, 26, 0.98),
+        glass,
+        0,
+        slideOffset,
+        z - 0.49,
+      );
+      mesh(
+        deck,
+        new T.BoxGeometry(18, 18, 0.16),
+        glass,
+        0,
+        slideOffset,
+        z + 0.09,
+      );
       updateKit = (data) => {
-        xy.position.set(
-          (data.trapXUm ?? 0) / 1000,
-          (data.trapYUm ?? 0) / 1000,
-          0,
-        );
+        ySlide.position.y = (data.trapYUm ?? 0) / 1000;
+        xy.position.x = (data.trapXUm ?? 0) / 1000;
         deck.position.z = (data.trapZUm ?? 0) / 1000;
       };
     } else if (id === "led") {
@@ -1076,12 +1267,14 @@ export function makeAssembly(
       for (let h = 3; h < 48; h += 4)
         tube(mount, 0, 0, h, 18, 1.8, anodized, 15);
       cage(mount, 53, 13);
+      tube(mount, 0, 0, 52, 13.3, 12, black, 11.8);
       tube(optic, 0, 0, 64, 14, 18, anodized, 11.8);
       const diffuser = new T.MeshBasicMaterial();
       tube(optic, 0, 0, 80, 11.7, 1.5, diffuser);
       updateKit = (data) => diffuser.color.setScalar(ledLevel(data));
     } else if (id === "objective") {
       cage(mount, 143, 16);
+      tube(mount, 0, 0, 143, 13.3, 16, anodized, 8);
       rods(base, 135, 35);
       tube(optic, 0, 0, 117, 13, 26, steel, 8);
       tube(optic, 0, 0, 107, 11, 10, steel, 5);
@@ -1093,10 +1286,14 @@ export function makeAssembly(
     } else if (id === "splitter") {
       for (const i of sides) {
         pad(mount, 0, i * 20, z - 21, 42, 3, 42);
+        const cover = part("mount", mount);
+        cover.position.set(0, i * (21.5 + edge), z);
+        cover.rotation.x = -i * half;
         for (const j of sides) {
           const x = j * 18;
           pad(mount, x, i * 15, z - 21, 6, 8, 42);
-          tube(mount, x, 0, z + j * 18, 1.8, 37, black).rotation.x = half;
+          for (const k of sides)
+            bolt(cover, j * 17, k * 17, 0, 2, 0.9, anodized);
         }
         tube(mount, 0, 0, z + i * 18 - 3, 18, 6, anodized, 11);
       }
@@ -1115,14 +1312,15 @@ export function makeAssembly(
       tube(optic, 0, 0, z, 14, 1.6, glass).rotation.y = -Math.PI / 4;
       if (real) marking(mount, "DICHROIC", 32, 0, -21.6, z);
     } else if (id === "tube" || id === "stop") {
-      cage(mount, z - plateMm / 2, plateMm);
+      const thickness = id === "tube" ? cagePlate.thickness : plateMm;
+      cage(mount, z - thickness / 2, thickness, 0, true);
       tube(
         optic,
         0,
         0,
-        z - 1,
-        12,
-        2,
+        z - 2,
+        12.7,
+        4,
         id === "stop"
           ? new T.MeshPhongMaterial({
               color: 0x5bc7bb,
@@ -1135,6 +1333,7 @@ export function makeAssembly(
       rods(mount, 210, 72);
       cage(mount, 260, 11);
       cage(mount, 272, 13);
+      tube(mount, 0, 0, 260, 13.3, 24, anodized, 12);
       tube(mount, 0, 0, 284, 16, 24, black, 12);
       tube(optic, 0, 0, 295, 15, 39, anodized, 12);
       tube(optic, 0, 0, 325, 17, 5, black, 12);
@@ -1290,12 +1489,20 @@ export function makeAssembly(
     } else if (id === "short" || id === "long" || id === "laser") {
       optic.position.z = z;
       optic.rotation.y = half;
-      cage(optic, -plateMm / 2, plateMm);
+      const thickness = id === "laser" ? plateMm : cagePlate.thickness;
+      cage(
+        optic,
+        -thickness / 2,
+        thickness,
+        id === "laser" ? 0 : half,
+        id === "long",
+      );
       if (id === "laser") {
         tube(base, 0, 0, 0, 13, 90, steel);
         tube(base, 0, 0, 90, 9, 5, black);
         tube(base, 0, 0, 0, 16, 6, steel);
         const diode = part("optic", optic);
+        tube(optic, 0, 0, -4.9, 13.3, 9.8, anodized, 9);
         tube(diode, 0, 0, -26, 9, 39, black, 3);
         tube(diode, 0, 0, -22, 11, 8, anodized, 9);
         for (const i of sides) {
@@ -1306,12 +1513,14 @@ export function makeAssembly(
         }
         updateKit = (data) =>
           diode.rotation.set(-(data.yawRad ?? 0), data.pitchRad ?? 0, 0);
-        if (real) marking(mount, "658 nm", 20, 0, -20.2, z);
+        if (real)
+          marking(mount, "658 nm", 20, 0, -cagePlate.width / 2 - 0.05, z);
       } else {
-        const r = id === "short" ? 6 : 12;
+        const r = id === "short" ? 6 : 12.7;
         tube(optic, 0, 0, -2, r, 4, glass);
         if (id === "short") {
-          tube(optic, 0, 0, -7, 12, 18, black, 6);
+          tube(optic, 0, 0, -4, 13.3, 8, anodized, 7.8);
+          tube(optic, 0, 0, -7, 8.2, 18, black, 6);
           updateKit = (data) => (optic.position.x = data.lensShiftMm ?? 0);
         } else {
           tube(base, 0, 0, 0, 15, 7, steel);
@@ -1320,8 +1529,8 @@ export function makeAssembly(
           const start =
             kit.lower.x - spec.x + blockHalf - turningBlock.rodDepth;
           rods(optic, start, kit.laser.x - spec.x - start);
-          cage(optic, 14, 8);
-          cage(optic, 136, 9);
+          cage(optic, 14, 8, -half);
+          cage(optic, 136, 9, -half);
           pad(base, 18, 0, 5, 32, 14, 6, steel);
           bolt(base, 25, 0, 11, 4.5, 5, black);
           if (real) marking(mount, "75 mm", 14, 0, -12.1, 68);

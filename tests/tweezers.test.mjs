@@ -21,6 +21,7 @@ import {
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import {
   cagePlane,
+  cagePlate,
   cageSlide,
   kitIds,
   kitPart,
@@ -150,6 +151,31 @@ test("vertical cage plates stop at their neighbors and shift the optics with the
   held.angle = Math.PI;
   player.position.z += 1;
   assert.deepEqual(held.candidate(false), slide.at(246));
+});
+
+test("a 6 mm rod clears the beveled seats in both fixed and removable cage plates", () => {
+  for (const id of ["tube", "short"]) {
+    const a = kitPart(id);
+    const { root } = makeAssembly(a, true);
+    root.updateMatrixWorld(true);
+    const half = cagePlate.pitch / 2;
+    const d = id === "tube" ? new V(0, 0, 1) : new V(1, 0, 0);
+    for (const x of [-half, half])
+      for (const y of [-half, half]) {
+        for (let k = 0; k < 24; k++) {
+          const angle = (k * Math.PI) / 12;
+          const u = x + 3 * Math.cos(angle),
+            v = y + 3 * Math.sin(angle);
+          const p = new V(a.xMm, a.yMm, a.heightMm);
+          p.add(id === "tube" ? new V(u, v, -10) : new V(-10, u, v));
+          assert.equal(
+            new Raycaster(p, d, 0, 20).intersectObject(root).length,
+            0,
+          );
+        }
+      }
+    dispose(root);
+  }
 });
 
 test("the expanded beam folds twice, enters the objective and focuses at the sample", () => {
@@ -282,11 +308,20 @@ test("the Z micrometer moves the slide and each adjustable optic has two attache
       const next = adjustKnob(a, "trapZUm")(2 * Math.PI, "rad", false);
       assert.equal(next.trapZUm, 150);
       update(next);
-      assert.equal(root.getObjectByName("trapZUm").position.z, 114);
-      assert.equal(
-        root.getObjectByName("mount").getObjectByName("optic").position.z,
-        0.15,
+      const deck = root.getObjectByName("mount").getObjectByName("optic");
+      assert.equal(deck.position.z, 0.15);
+      const dial = root.getObjectByName("trapZUm");
+      const start = dial.getWorldPosition(new V());
+      update({ ...next, trapXUm: 6000, trapYUm: -6000 });
+      assert.deepEqual(
+        dial.getWorldPosition(new V()).sub(start).toArray(),
+        [6, -6, 0],
       );
+      assert.deepEqual(deck.getWorldPosition(new V()).toArray(), [
+        a.xMm + 6,
+        a.yMm - 6,
+        0.15,
+      ]);
     }
     if (["upper", "lower", "laser"].includes(a.kit)) {
       assert.deepEqual(knobs.map((k) => k.key).sort(), ["pitchRad", "yawRad"]);

@@ -31,6 +31,7 @@ The MIT license in the project root covers original viopta work. Other authors r
 
 ## Optical tweezers
 
+- Cage plates use the 30 mm rod pattern, chamfers, locks and flexures from drawings TTN189114-E0W and TTN189020-E0W. The sample stage follows the assembly in the EDU-OT3 guide (revision C, pp. 40–42) and the carriage dimensions in TTN330845-E0W and TTN050823-E0W. Brackets, actuators and adapters are simplified.
 - The turning mirrors use nominal housing, port and rod dimensions from drawing TTN051748-E0W, revision B (Ref. KCB1EC/M). The carrier, adjusters and retaining clip are illustrative.
 - The portable kit specification (Ref. EDU-OT3/M) informed the component choices, layout and stage motion. Camera scale uses a 100 mm tube lens with an objective rated at 63× for 165 mm (EDU-OT3 guide, revision C, pp. 71–72).
 - The [Leiden optical tweezers manual](https://home.physics.leidenuniv.nl/~eliel/Optical%20Tweezers%20Manual.pdf#page=6) covers drag and escape. Coupling efficiency, spring strength, capture radius and droplet buoyancy are illustrative.

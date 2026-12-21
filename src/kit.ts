@@ -20,7 +20,18 @@ export const turningBlock = {
   mirrorRadius: 12.7,
   rodDepth: 6.4,
 };
-export const cagePitch = 30;
+export const cagePlate = {
+  pitch: 30,
+  width: 40.6,
+  thickness: 8.9,
+  clearRadius: 11.45,
+};
+export const sampleStage = {
+  width: 61,
+  height: 20.6,
+  base: 11.8,
+  dialRadius: 8.9,
+};
 const mirror = (name: string, z: number, span: Pair) =>
   part(
     name,
@@ -54,10 +65,10 @@ export const kit = {
   led: tower("White LED", "MCWHL7 · DG10-600 diffuser", 60, [0, 85]),
   stage: part(
     "Sample stage",
-    "2 × MT1/M-Z9 · MT1B/M · slide holder",
+    "2 × MT1/M-Z9 · MT402 · MT1B/M · slide holder",
     [162.5, 87.5, 100],
     [125, 90],
-    [0, 142],
+    [0, 158],
   ),
   objective: tower(
     "63× objective",
@@ -73,7 +84,7 @@ export const kit = {
   ),
   stop: tower(
     "Laser rejection filter",
-    "FES0650 · 650 nm shortpass",
+    "FES0650 · 650 nm shortpass · CP33T/M",
     222,
     [212, 230],
   ),
@@ -141,7 +152,7 @@ export const kitTable = {
 export const turningMirror = (a: Assembly) =>
   a.kit === "upper" || a.kit === "lower";
 
-// The filter and tube lens sit between the dichroic housing and camera flange.
+// Minimum center spacing for the two sliding plates, including retaining hardware.
 export const plateMm = 10;
 export function cageHeights(id: KitPart): Pair {
   if (id === "tube" || id === "stop")
@@ -261,7 +272,8 @@ export function cagePlane(a: Assembly) {
   const point = new V(a.xMm, a.yMm, a.heightMm);
   if (id === "objective")
     return { point, normal: axis, f: 0, clear: trapPupilMm };
-  if (id === "stop") return { point, normal: axis, f: 0, clear: 11.5 };
+  if (id === "stop")
+    return { point, normal: axis, f: 0, clear: cagePlate.clearRadius };
   if (turningMirror(a)) {
     const rotation = turningRotation(a);
     rotation.z += a.rotationRad;
@@ -281,7 +293,13 @@ export function cagePlane(a: Assembly) {
     .normalize()
     .applyAxisAngle(new V(0, 1, 0), a.pitchRad ?? 0)
     .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
-  return { point, normal, f, clear: id === "short" ? 5.5 : 11.5 };
+  return {
+    point,
+    normal,
+    f,
+    clear:
+      id === "short" ? 5.5 : id === "splitter" ? 11.5 : cagePlate.clearRadius,
+  };
 }
 export const slideOffset = kit.objective.y - kit.stage.y;
 export function kitPart(id: KitPart): Assembly {
