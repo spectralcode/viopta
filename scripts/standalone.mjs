@@ -4,7 +4,6 @@ import { licenses } from "./notices.mjs";
 const read = (path) => readFileSync("dist/" + path, "utf8");
 const notices = licenses.map(read).join("\n\n");
 const html = read("index.html")
-  .replace(/<link rel="icon"[^>]+>/, "")
   .replace(
     /<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/,
     (_, path) => "<style>" + read(path) + "</style>",
