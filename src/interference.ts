@@ -25,6 +25,8 @@ import {
 import { cagePlane, kit, objectiveF } from "./kit.ts";
 import {
   diffract,
+  fractionIn,
+  intersectBand,
   prismHit,
   scanAngle,
   slitField,
@@ -33,9 +35,10 @@ import {
   pixelPitch,
   gratingAngle,
 } from "./spectral.ts";
-import { band, chlorophyllNm, inBand } from "./channels.ts";
+import { band, chlorophyllNm } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
 import {
+  type Band,
   type Table,
   defaultTable,
   clamp,
@@ -249,6 +252,7 @@ export function beamPath(start: V, source: Emitter) {
     port: undefined as DetectorPort | undefined,
     splitterLength: 0,
     octSample: undefined as Assembly | undefined,
+    passband: undefined as Band | undefined,
     onAxis: 1,
     pinhole: undefined as
       | (Aperture & { part: Assembly; axialUm?: number; magnification: number })
@@ -890,6 +894,7 @@ type Flight = {
   route: Assembly[];
   source: Emitter;
   scatter?: V;
+  passband?: Band;
   split: () => boolean | undefined;
 };
 function reflectRay({ d, beam }: Flight, normal: V): undefined {
@@ -1173,15 +1178,30 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       break;
     case "Excitation":
     case "Emission":
-      if (!inBand(nm, band(hit)!)) return hit.optic + " filter";
-      break;
     case "Dichroic":
     case "Channel": {
-      const [low, high] = band(hit)!;
-      if (nm > low && nm < high) return "Dichroic mirror";
-      if (hit.optic === "Dichroic" ? nm <= low : nm >= high) {
-        reflectRay(ray, normal);
+      const field = beam ?? ray;
+      const edges = band(hit)!;
+      const splitter = hit.optic === "Dichroic" || hit.optic === "Channel";
+      const clip = (range: Band) => intersectBand(range, field.passband);
+      let pass = clip(edges);
+      if (splitter) {
+        const low = clip([0, edges[0]]),
+          high = clip([edges[1], Infinity]);
+        const [reflected, transmitted] =
+          hit.optic === "Dichroic" ? [low, high] : [high, low];
+        const reflect =
+          fractionIn(light, reflected) > 0 &&
+          (fractionIn(light, transmitted) > 0 ? ray.split() : true);
+        if (reflect === undefined) return "Split limit";
+        if (reflect) reflectRay(ray, normal);
+        pass = reflect ? reflected : transmitted;
       }
+      const fraction = fractionIn(light, pass);
+      if (!fraction)
+        return splitter ? "Dichroic mirror" : hit.optic + " filter";
+      if (beam) beam.weight *= fraction / fractionIn(light, field.passband);
+      field.passband = pass;
       break;
     }
     case "Slide":
@@ -1885,13 +1905,18 @@ export function incident(
         field: detectorField(profile, plane.horizontal),
       };
     });
-  return {
-    a,
-    b,
-    count: hits.length,
-    overlap: polarizationOverlap(a, b),
-    ...plane,
-  };
+  const overlap = polarizationOverlap(a, b);
+  // Only spectral power shared by both arms can interfere. Swept receivers
+  // resolve this per sample in diode() instead.
+  if (!light.sweepNm && a && b && (a.passband || b.passband)) {
+    const shared = a.passband
+      ? intersectBand(a.passband, b.passband)
+      : b.passband;
+    overlap.magnitude *=
+      fractionIn(light, shared) /
+      Math.sqrt(fractionIn(light, a.passband) * fractionIn(light, b.passband));
+  }
+  return { a, b, count: hits.length, overlap, ...plane };
 }
 
 // A single readout uses the same physical paths as the interactive table.

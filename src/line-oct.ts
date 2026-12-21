@@ -13,7 +13,9 @@ import { shotNoise } from "./shot-noise.ts";
 import {
   octSpectrum,
   pixelPitch,
-  spectralIntegral,
+  fractionIn,
+  intersectBand,
+  spectralGain,
   slitFraction,
   weights,
 } from "./spectral.ts";
@@ -66,8 +68,10 @@ export function cameraPower(camera: Assembly, beams: Beam[]) {
     if (b.receiver !== camera) continue;
     if (b.dispersion && b.light.bandwidthNm && !b.light.sweepNm) {
       const nm = wavelengthAt(b);
-      const integral = spectralIntegral(b.light);
-      total += beamPower(b) * (integral(nm(n - 0.5)) - integral(nm(-0.5)));
+      const range = intersectBand([nm(-0.5), nm(n - 0.5)], b.passband);
+      total +=
+        (beamPower(b) * fractionIn(b.light, range)) /
+        fractionIn(b.light, b.passband);
     } else total += beamPower(b);
   }
   return total;
@@ -230,6 +234,9 @@ export function lineImage(
   for (let i = 0; i < n; i++)
     weights(frequency[i] - Math.floor(frequency[i]), window, 6 * i);
   const polarization = polarizationOverlap(sample, ref);
+  const sampleGain = k.map(spectralGain(sample)),
+    refGain = k.map(spectralGain(ref)),
+    shared = sampleGain.map((s, i) => Math.sqrt(s * refGain[i]));
   const cos = k.map((w) => Math.cos(w * opd + polarization.phase));
   const sin = k.map((w) => Math.sin(w * opd + polarization.phase));
   const kernel = new Float64Array(6);
@@ -366,9 +373,14 @@ export function lineImage(
         im += harmonics[index + 1] * coeff;
       }
       ac[i] = re * cos[i] - im * sin[i];
-      if (ac[i]) resolved = true;
-      const base = r + s * (re * re + im * im + unresolved[row]);
-      const expected = Math.max(0, envelope[i] * (base + ac[i] * contrast));
+      if (ac[i] && shared[i]) resolved = true;
+      const base =
+        r * refGain[i] +
+        s * sampleGain[i] * (re * re + im * im + unresolved[row]);
+      const expected = Math.max(
+        0,
+        envelope[i] * (base + ac[i] * contrast * shared[i]),
+      );
       shotVariance += (expected / gain) * noiseWeight[i] ** 2;
       raw[pixel] = Math.max(
         0,

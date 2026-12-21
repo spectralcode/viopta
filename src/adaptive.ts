@@ -2,7 +2,7 @@ import FFT from "fft.js";
 import { modelEye, type Assembly } from "./catalog.ts";
 import { throughput } from "./source.ts";
 import { type Beam, laserSelected } from "./interference.ts";
-import { cosine, octSpectrum, period } from "./spectral.ts";
+import { cosine, octSpectrum, period, spectralGain } from "./spectral.ts";
 import { texture } from "./leaf.ts";
 
 export const aoDefaults = {
@@ -68,10 +68,13 @@ const pitch = Math.PI / (pixels * dk);
 // Width of an isolated reflector's amplitude at half maximum in air.
 // Zero padding samples the main lobe between depth bins.
 const padded = new FFT(8 * pixels);
-function axialWidth(spectrum: ReturnType<typeof octSpectrum>) {
+function axialWidth(
+  spectrum: ReturnType<typeof octSpectrum>,
+  power: Float64Array,
+) {
   const line = new Float64Array(padded.size);
   const out = new Float64Array(2 * padded.size);
-  spectrum.resample(spectrum.power, line);
+  spectrum.resample(power, line);
   padded.realTransform(out, line);
   const half = out[0] / 2;
   let prev = out[0];
@@ -154,8 +157,16 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
   // Taper the outer 10% at each end to suppress ringing from the band edges.
   const spectrum = octSpectrum(k, probe.light, 0.2);
   if (!spectrum.captured) return warn(spectrum.status);
-  if (!spectrum.status && compensated)
-    result.resolutionUm = axialWidth(spectrum);
+  const refGain = k.map(spectralGain(ref)),
+    returnGain = spectralGain(back);
+  const sampleGain = k
+    .map(spectralGain(probe))
+    .map((g, i) => g * returnGain(k[i]));
+  const shared = spectrum.power.map(
+    (p, i) => p * Math.sqrt(refGain[i] * sampleGain[i]),
+  );
+  if (!spectrum.status && compensated && shared.some(Boolean))
+    result.resolutionUm = axialWidth(spectrum, shared);
   const refPower = throughput(ref);
   const samplePower = throughput(probe) * throughput(back) * wave.strehl ** 2;
   const ac = new Float64Array(pixels),
@@ -203,13 +214,16 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
       );
     }
     for (let i = 0; i < pixels; i++) {
+      const cross = ac[i] * shared[i];
       if (col === center)
         result.raw[i] =
-          (scale *
+          scale *
+          (cross +
             spectrum.power[i] *
-            ((2 * refPower + ac[i]) ** 2 + quad[i] ** 2)) /
-          (4 * refPower);
-      ac[i] *= spectrum.power[i];
+              (refGain[i] * refPower +
+                (sampleGain[i] * (ac[i] ** 2 + quad[i] ** 2)) /
+                  (4 * refPower)));
+      ac[i] = cross;
     }
     if (spectrum.status) return warn(spectrum.status);
     spectrum.resample(ac, line);

@@ -1,4 +1,5 @@
 import FFT from "fft.js";
+import { spectralGain } from "./spectral.ts";
 import { leafSection } from "./leaf.ts";
 import {
   balancedReceiver,
@@ -105,6 +106,8 @@ function diode(
     Math.sqrt(wa * wb) *
     visibility(light, delay) *
     overlap.magnitude;
+  const sampleGain = spectralGain(light.sweepNm ? a : undefined);
+  const referenceGain = spectralGain(light.sweepNm ? b : undefined);
   const arm = a ?? b;
   const background = (sample + reference) * scale;
   const leaf = a?.octSample?.leaf
@@ -121,11 +124,15 @@ function diode(
     power(k: number, field?: ReturnType<typeof leafField>) {
       const c = Math.cos(k * delay),
         s = Math.sin(k * delay);
-      if (!leaf) return background + gain * (re * c - im * s);
-      const { re: x, im: y } = field ?? leafField(leaf, k);
+      const sa = sampleGain(k),
+        rb = referenceGain(k);
+      const { re: x, im: y } =
+        field ?? (leaf ? leafField(leaf, k) : { re: 1, im: 0 });
       return (
-        scale * (sample * (x * x + y * y) + reference) +
-        gain * (re * (x * c - y * s) - im * (x * s + y * c))
+        scale * (sa * sample * (x * x + y * y) + rb * reference) +
+        gain *
+          Math.sqrt(sa * rb) *
+          (re * (x * c - y * s) - im * (x * s + y * c))
       );
     },
   };

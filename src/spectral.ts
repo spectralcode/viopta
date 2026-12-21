@@ -1,6 +1,7 @@
 import { Vector3 as V } from "three";
 import { axis, cdf, type envelope, type Light } from "./source.ts";
-import { prism, slitHeightMm, type Assembly } from "./catalog.ts";
+import { inBand } from "./channels.ts";
+import { prism, slitHeightMm, type Assembly, type Band } from "./catalog.ts";
 
 export const spectralDefaults = {
   grooves: 1200,
@@ -24,9 +25,46 @@ export function weights(t: number, out: Float64Array, offset = 0) {
 }
 
 // Fraction of a Gaussian source's total power below a wavelength in nm.
-export function spectralIntegral(light: Light) {
+function spectralIntegral(light: Light) {
   const sigma = light.bandwidthNm / Math.sqrt(8 * Math.LN2);
   return (nm: number) => cdf((nm - light.wavelengthNm) / sigma);
+}
+
+export function intersectBand([lo, hi]: Band, previous?: Band): Band {
+  return previous
+    ? [Math.max(lo, previous[0]), Math.min(hi, previous[1])]
+    : [lo, hi];
+}
+
+// A swept source spends equal time per k or per wavelength interval.
+// A stationary broadband source has a Gaussian power spectrum.
+export function fractionIn(light: Light, band?: Band) {
+  if (!band) return 1;
+  const [lo, hi] = band;
+  if (hi < lo) return 0;
+  const { wavelengthNm: nm, sweepNm, linearK } = light;
+  if (sweepNm) {
+    const start = nm - sweepNm / 2,
+      end = nm + sweepNm / 2;
+    const a = Math.max(start, lo),
+      b = Math.min(end, hi);
+    if (b <= a) return 0;
+    return linearK
+      ? (1 / a - 1 / b) / (1 / start - 1 / end)
+      : (b - a) / sweepNm;
+  }
+  if (!light.bandwidthNm) return Number(inBand(nm, band));
+  const below = spectralIntegral(light);
+  return below(hi) - below(lo);
+}
+
+// Path weights already include the integrated transmission. Restore the
+// in-band spectral density when resolving individual wavelengths.
+export function spectralGain(beam?: { light: Light; passband?: Band }) {
+  if (!beam?.passband) return () => 1;
+  const band = beam.passband,
+    gain = 1 / fractionIn(beam.light, band);
+  return (k: number) => (inBand((2 * Math.PI * 1e6) / k, band) ? gain : 0);
 }
 
 // Integrate over each pixel, keeping only the power inside the camera band.

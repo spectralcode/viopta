@@ -14,6 +14,14 @@ Open **Measure → Beam paths** and choose a branch. Drag the slider or enter a 
 
 For swept and broadband sources these values describe the center wavelength. Display colors, guide rays, beam brightness and the fade beyond the table edge never enter the exported values.
 
+## Filters
+
+**Excitation filter** and **Emission filter** are editable bandpass filters. Both pass wavelengths from the lower through the upper edge in either direction. A dichroic reflects the short wavelengths and transmits the long ones. A channel splitter does the opposite. Both reject the transition interval. Each pass through an ideal neutral density filter multiplies power by 10⁻ᴼᴰ.
+
+In **Confocal microscope**, try a filter between the dichroic and objective. The default excitation filter passes 488 nm toward the sample and blocks 520 nm on return. Widen it to include both wavelengths to restore the scan. A part inside the objective barrel invalidates the path.
+
+The tracer intersects the passbands along each branch. It integrates Gaussian broadband power or the fraction of time inside a sweep. OCT uses the surviving band at each sampled wavelength. Geometry and fluorescence excitation efficiency still use the nominal wavelength. The screen uses the source coherence envelope and the fraction common to both arms. The model omits spectral phase, coating leakage and angle-dependent edge shifts.
+
 ## Polarization
 
 In **Michelson**, choose **Add → Polarization → Quarter-wave plate**. Place it between the splitter and the fixed mirror. Set **Fast axis** to 45°. The light crosses the plate twice, so the two returns are orthogonally polarized. The rings disappear while both beams still reach the screen. Enable the screen’s **Linear analyzer** at 45° to recover the rings. At −45°, bright and dark rings exchange places. A half-wave plate in the same arm restores the initial polarization after two passes.
