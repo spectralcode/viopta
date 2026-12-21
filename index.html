@@ -123,7 +123,7 @@
       <div id="moreMenu" popover>
         <button id="firstPerson" data-icon="aim">First-person view</button>
         <button id="moreTable" data-icon="grid">Table and background</button>
-        <button id="moreInfo" data-icon="info">Model details</button>
+        <button id="moreInfo" data-icon="info">Model compatibility</button>
       </div>
       <button
         class="primary"
@@ -624,9 +624,7 @@
         </details>
         <div id="controls">
           <div id="inspector"></div>
-          <button id="info" data-icon="info">
-            Model details and compatibility
-          </button>
+          <button id="info" data-icon="info">Model compatibility</button>
         </div>
       </aside>
       <footer>
@@ -645,11 +643,11 @@
         </div>
       </footer>
     </main>
-    <dialog>
+    <dialog aria-labelledby="modelTitle">
       <form method="dialog">
         <button data-icon="close" aria-label="Close"></button>
       </form>
-      <h2>Model details</h2>
+      <h2 id="modelTitle">Model compatibility</h2>
       <p id="modelNote">
         Independent viopta models. “Ref.” codes compare nominal dimensions or
         functions. Verify fit before building.
@@ -658,60 +656,6 @@
         No manufacturer supplies, certifies or endorses these models. Check
         drawings, threads, tolerances, clearances and optical specifications
         against the intended hardware.
-      </p>
-      <p>
-        The table uses a 25 mm grid. Positions refer to the base center. On the
-        micrometer stage this is the inner table screw, midway between the two
-        OCT posts at mid-travel. Click a component to show the red rotation
-        arrows. Click the post to rotate only the post and mount. Select a knob
-        or micrometer to turn it with circular arrows. Hold Shift for fine
-        adjustment. R and Shift+R turn the whole assembly 90° in either
-        direction.
-      </p>
-      <p>
-        Height estimates allow 15 mm of post engagement and reserve 10 mm at the
-        bottom of the post holder. They also allow 2 mm between the mount and
-        holder.
-      </p>
-      <p>
-        Placement checks base footprints and reserves the full stage travel.
-        Realistic mode shows one mirror reflection in perspective view. Beam
-        glow is illustrative. Outside 380–780 nm, colors are symbolic. viopta
-        calculates its own lens profiles from nominal focal lengths.
-      </p>
-      <p>
-        Choose File → New project, then Measure for step-by-step placement. Drag
-        a measurement title to move its panel. Use Add to extend any example.
-        The info button beside its name explains the setup.
-      </p>
-      <p>
-        Ideal 50/50 cubes split both ways for up to six passes. A sensor
-        combines up to two paths from one source. Gaussian diameter is measured
-        at 1/e² intensity. Negative half-angles converge. The screen supports an
-        ideal linear analyzer.
-      </p>
-      <p>
-        Clipping checks sample 317 rays within the beam diameter. The detector
-        accounts for aperture diffraction and adjusts exposure near a focus. The
-        scalar paraxial model omits coating phase and strong aberrations. Scroll
-        or pinch to zoom, drag to pan and double-click to reset.
-      </p>
-      <p>
-        OCT depth is optical distance in air relative to equal paths.
-        Swept-source OCT evaluates beam geometry and overlap at the center
-        wavelength. Weak returns are brightened only in the 3D view. Match the
-        paths from the second cube to the balanced detector. In line-field OCT,
-        blue and red rays mark the bandwidth limits in false color.
-      </p>
-      <p>
-        The tweezers camera covers 130 × 98 µm. Stokes drag and a finite spring
-        approximate trapping. Force and stiffness are uncalibrated. CSV exports
-        the blue-ringed particle and stage positions.
-      </p>
-      <p>
-        Confocal signal is relative. The paraxial model uses ideal filter bands
-        and a circular detection aperture. Refocus adjusts the stage and pinhole
-        within their travel. Display gain changes only the preview.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>
