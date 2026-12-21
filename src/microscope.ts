@@ -248,9 +248,11 @@ export function detectorScans(beam: Beam, items: Assembly[]) {
         pixels[i] = pixels[i] * result.power + prior.image[i] * prior.power;
       result.power = 1;
       result.signal += prior.signal;
-      result.status = `${prior.wavelengthNm} + ${result.wavelengthNm} nm combined`;
-      result.detail = prior.detail + " + chlorophyll";
-      result.wavelengthNm = 0;
+      if (prior.wavelengthNm !== result.wavelengthNm) {
+        result.status = `${prior.wavelengthNm} + ${result.wavelengthNm} nm combined`;
+        result.detail = prior.detail + " + chlorophyll";
+        result.wavelengthNm = 0;
+      }
     }
     readings.set(detector, result);
   }

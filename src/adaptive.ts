@@ -1,12 +1,12 @@
 import FFT from "fft.js";
-import { modelEye, type Assembly } from "./catalog.ts";
+import { modelEye, type Assembly, type Optic } from "./catalog.ts";
 import {
   fringeAmplitude,
   orthogonalReturns,
   polarizationOverlap,
 } from "./polarization.ts";
 import { throughput } from "./source.ts";
-import { type Beam, laserSelected } from "./interference.ts";
+import { type Beam, laserSelected, retinalBeam } from "./interference.ts";
 import { cosine, octSpectrum, period, spectralGain } from "./spectral.ts";
 import { texture } from "./leaf.ts";
 
@@ -97,13 +97,18 @@ function axialWidth(
 
 export function adaptiveImage(items: Assembly[], paths: Beam[]) {
   const laser = laserSelected(items);
-  const probe = paths.find((b) => b.stop === "Retinal phantom");
-  const back = paths.find((b) => b.source.optic === "Eye");
-  const ref = paths.find(
-    (b) => b.source.optic === "Reference" && b.receiver?.optic === "Reference",
-  );
+  const probe = retinalBeam(paths);
+  const returned = (from: Optic, to: Optic) =>
+    paths.find(
+      (b) =>
+        b.source.optic === from &&
+        b.receiver?.optic === to &&
+        throughput(b) > 0,
+    );
+  const back = returned("Eye", laser ? "Shack" : "Probe");
+  const ref = returned("Reference", "Reference");
   const dm = probe?.route.find((a) => a.optic === "DM");
-  const sensor = back?.receiver?.optic === "Shack" && throughput(back) > 0;
+  const sensor = laser && !!back;
   const wave = pupil(
     dm ? (dm.correctionPct ?? aoDefaults.correctionPct) : 0,
     probe?.light.wavelengthNm ?? 800,
@@ -112,7 +117,7 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
     ...wave,
     laser,
     sensor,
-    illuminated: throughput(probe) > 1e-9,
+    illuminated: !!probe,
     status: "",
     peakMm: 0,
     peak: 0,
@@ -134,8 +139,7 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
         ? "Enable the femtosecond laser or insert the flip mirror."
         : "Check the SLD and fiber collimators.",
     );
-  if (!probe || throughput(probe) < 1e-9)
-    return warn("No light at the target. Check the sample arm.");
+  if (!probe) return warn("No light at the target. Check the sample arm.");
   if (laser)
     return warn(
       sensor
@@ -144,10 +148,8 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
     );
   if (!items.some((a) => a.optic === "Spectrometer"))
     return warn("Connect a fiber spectrometer.");
-  if (!ref || !throughput(ref))
-    return warn("No reference return. Check the folds and end mirror.");
-  if (back?.receiver?.optic !== "Probe" || !throughput(back))
-    return warn("No return at the sample fiber.");
+  if (!ref) return warn("No reference return. Check the folds and end mirror.");
+  if (!back) return warn("No return at the sample fiber.");
   const { wavelengthNm, bandwidthNm, powerMw } = probe.light;
   if (!bandwidthNm) return warn("Set a nonzero SLD bandwidth.");
   const delay =

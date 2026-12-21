@@ -5,6 +5,7 @@ import {
   adaptiveOct,
   aoTable,
   assemblyFor,
+  confocal,
   leafOct,
   lineOct,
   michelson,
@@ -196,6 +197,49 @@ for (const [build, xMm, yMm, rotationRad] of [
     assert.ok(Math.abs(capture(22.5) / aligned - Math.SQRT1_2) < tolerance);
     near(capture(45) / aligned, 0);
   });
+
+test("AO OCT follows a polarized return reflected into the sample fiber", () => {
+  const assemblies = adaptiveOct();
+  const turn = assemblies.find((a) => a.yMm === 537.5 && a.xMm === 462.5);
+  turn.optic = "PBS";
+  delete turn.centered;
+  const capture = () => simulate({ assemblies, table: aoTable }).adaptive;
+  assert.ok(capture().peak > 0);
+  assemblies.find((a) => a.optic === "SLD").light = {
+    ...sld,
+    polarizationDeg: 90,
+  };
+  assert.equal(capture().peak, 0);
+});
+
+test("a polarizing splitter sends half the unpolarized fluorescence to each detector", () => {
+  const assemblies = confocal();
+  const capture = () =>
+    simulate({ assemblies, table: defaultTable }).results.map((s) => s.signal);
+  const [total] = capture();
+  const split = {
+    ...assemblyFor("PBS", "direct"),
+    xMm: 162.5,
+    yMm: 212.5,
+    rotationRad: Math.PI / 4,
+  };
+  const reflected = (part, yMm) => ({
+    ...part,
+    xMm: split.xMm,
+    yMm,
+    rotationRad: 0,
+    baseRotationRad: 0,
+  });
+  assemblies.push(
+    split,
+    reflected(assemblies[7], 162.5),
+    reflected(assemblies[8], 112.5),
+  );
+  const [a, b] = capture();
+  assert.ok(total > 0);
+  near(a / total, 0.5);
+  near(b / total, 0.5);
+});
 
 test("AO OCT preserves phase, background and the sample field on both passes", () => {
   const assemblies = adaptiveOct();

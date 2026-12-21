@@ -1523,6 +1523,14 @@ export function traceBranches(
 export const laserSelected = (items: Assembly[]) =>
   !items.some((a) => a.optic === "Flip" && !a.flipOut);
 
+export const retinalBeam = (paths: Beam[]) =>
+  paths.find(
+    (b) =>
+      (b.source.optic === "Probe" || b.source.optic === "FsLaser") &&
+      b.stop === "Retinal phantom" &&
+      throughput(b) > 1e-9,
+  );
+
 // One single-mode circuit. The flip mirror interlocks the two sources.
 // Launch from the two fiber ends and trace the collected field back from the pupil.
 export function adaptivePaths(items: Assembly[], size: Table) {
@@ -1552,32 +1560,26 @@ export function adaptivePaths(items: Assembly[], size: Table) {
   if (!sample) return paths;
   const outgoing = launch(sample);
   paths.push(...outgoing);
-  const beam = outgoing.find((b) => b.stop === "Retinal phantom");
-  if (beam && beam.weight > 1e-10) {
+  const beam = retinalBeam(outgoing);
+  if (beam) {
     const { point: p, radius } = beam.spots.at(-1)!;
     const d = beam.exit;
-    const back = traceFree(
-      {
-        ...beam.route.at(-1)!,
-        relativePower: true,
-        // OCT collects the coherent echo. The wavefront sensor collects diffuse light.
-        polarization: laser ? undefined : reflected(beam.polarization),
-        xMm: p.x,
-        yMm: p.y,
-        heightMm: p.z,
-        rotationRad: Math.atan2(-d.y, -d.x),
-        light: {
-          ...beam.light,
-          diameterMm: 2 * radius,
-          elevationDeg: (-Math.asin(d.z) * 180) / Math.PI,
-        },
+    const eye: Emitter = {
+      ...beam.route.at(-1)!,
+      relativePower: true,
+      // OCT collects the coherent echo. The wavefront sensor collects diffuse light.
+      polarization: laser ? undefined : reflected(beam.polarization),
+      xMm: p.x,
+      yMm: p.y,
+      heightMm: p.z,
+      rotationRad: Math.atan2(-d.y, -d.x),
+      light: {
+        ...beam.light,
+        diameterMm: 2 * radius,
+        elevationDeg: (-Math.asin(d.z) * 180) / Math.PI,
       },
-      items,
-      size,
-      true,
-      "T",
-    );
-    paths.push({ ...back, skip: 0 });
+    };
+    paths.push(...traceBranches(eye, items, size, true));
   }
   return paths;
 }
@@ -1628,11 +1630,7 @@ function collectionNa(lens: Assembly, start: V, nm: number) {
   return Math.sin(low);
 }
 
-export function fluorescence(
-  beam: Beam,
-  items: Assembly[],
-  chlorophyll = false,
-) {
+function fluorescencePaths(beam: Beam, items: Assembly[], chlorophyll = false) {
   const lens = focusingOptic(beam.route);
   const slide = beam.route.at(-1);
   if (
@@ -1643,18 +1641,18 @@ export function fluorescence(
     (chlorophyll && (!slide.chlorophyll || slide.specimen !== "mature")) ||
     !beam.transverse.power
   )
-    return;
+    return [];
   const labelNm = slide.labelNm ?? defaultLabel;
   const wavelengthNm = chlorophyll ? chlorophyllNm : labels[labelNm].emissionNm;
   const nm = beam.light.wavelengthNm;
-  if (nm >= wavelengthNm) return;
+  if (nm >= wavelengthNm) return [];
   // Illustrative excitation envelopes, independent of the installed filters.
   const peak = (center: number, width: number) =>
     Math.exp(-0.5 * ((nm - center) / width) ** 2);
   const efficiency = chlorophyll
     ? peak(450, 45) + 0.8 * peak(660, 25)
     : peak(labelNm, 14);
-  if (efficiency < 0.001) return;
+  if (efficiency < 0.001) return [];
   // Keep the integration window and return beam inside the sample, even
   // when the waist is in air. The calibration slide emits in one plane.
   const end = beam.path.at(-1)!;
@@ -1664,7 +1662,7 @@ export function fluorescence(
   const focusMm = clamp(beam.wave.focus, -extent, extent);
   const start = end.clone().addScaledVector(incoming, focusMm);
   const na = collectionNa(lens, start, wavelengthNm);
-  if (!na) return;
+  if (!na) return [];
   const { point, normal } = opticPlane(slide, incoming);
   const offset = point.sub(start).multiplyScalar(1000);
   // The field already accounts for power lost at the pupil. Limit the
@@ -1685,7 +1683,7 @@ export function fluorescence(
     beam.transverse.power *
     (cone(na) / cone(objectives[defaultObjective].na)) *
     (slide.specimen === "points" ? (0.0005 / excitationRadius(0)) ** 2 : 1);
-  if (!powerMw) return;
+  if (!powerMw) return [];
   const emitter: Emitter = {
     ...slide,
     relativePower: true,
@@ -1702,13 +1700,12 @@ export function fluorescence(
       diameterMm: (2 * wavelengthNm * 1e-6) / (Math.PI * na),
     },
   };
-  const emission = traceFree(
+  return traceBranches(
     emitter,
     items.filter((a) => a !== slide),
     beam.size,
     beam.total === 0,
-  );
-  return {
+  ).map((emission) => ({
     ...emission,
     na,
     magnification: emission.pinhole?.magnification ?? imageScale(na, emission),
@@ -1723,13 +1720,22 @@ export function fluorescence(
       stageYUm: offset.dot(axis.clone().cross(normal)),
       stageZUm: offset.z,
     },
-  };
+  }));
+}
+
+export function fluorescence(
+  beam: Beam,
+  items: Assembly[],
+  chlorophyll = false,
+) {
+  return fluorescencePaths(beam, items, chlorophyll).at(0);
 }
 
 export function emissions(beam: Beam, items: Assembly[]) {
-  return [fluorescence(beam, items), fluorescence(beam, items, true)].filter(
-    (emission) => emission !== undefined,
-  );
+  return [
+    ...fluorescencePaths(beam, items),
+    ...fluorescencePaths(beam, items, true),
+  ];
 }
 
 function focusShift(beam: Beam, slide: Assembly) {
