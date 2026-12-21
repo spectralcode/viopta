@@ -6,7 +6,7 @@ Open **Measure → Beam paths**. Each row follows one branch from its source to 
 
 - **Path length** sums the distances traveled by the central ray. **Optical path** includes refractive index and modeled element delays. A glass plate of thickness `t` and index `n` at normal incidence adds `(n − 1)t` relative to air. Interference also depends on phase changes at splitters and through focus.
 - **End envelope** gives the nominal diameters perpendicular to propagation. For a Gaussian beam these are the 1/e² intensity diameters of the underlying envelope. A clipped or diffracted intensity profile can have a different width.
-- **Incident power** estimates the power in the last traced segment before the last interaction. It includes upstream transmission and aperture losses. A detector can intercept only part of that beam or combine several coherent paths.
+- **Incident power** estimates the power in the last traced segment before the last interaction. It includes upstream transmission and aperture losses. Fluorescence and the retinal return use relative intensities. Their incident power is omitted from the readout and left blank in CSV. A detector can intercept only part of that beam or combine several coherent paths.
 - **Rays off path** counts sampled rays that follow a different sequence of components or reach a different stop. The bundle samples a disk on a regular grid. It does not weight samples by optical power. A total of zero in the CSV means only the central ray was traced.
 
 For swept and broadband sources these values describe the center wavelength. Display colors, guide rays, beam brightness and the fade beyond the table edge never enter the exported values.

@@ -82,6 +82,26 @@ test("a free beam ends at its own table edge, independently of other projects", 
   assert.deepEqual(simulate(input).readings, []);
 });
 
+test("relative emission and retinal returns have no incident power in mW", () => {
+  for (const [name, source] of [
+    ["Confocal microscope", "Fluorescence"],
+    ["Adaptive optics OCT", "Model eye"],
+  ]) {
+    const { readings } = simulate({
+      assemblies: exampleLayout(name),
+      table: exampleTable(name),
+    });
+    const [header, ...rows] = beamCsv(readings).trim().split("\r\n");
+    const column = header.split(",").indexOf("incidentMw");
+    assert.ok(readings.some((r) => r.source === source));
+    for (const [i, r] of readings.entries()) {
+      if (r.source === source) assert.equal(r.incidentMw, null);
+      else assert.ok(r.incidentMw > 0);
+      assert.equal(rows[i].split(",")[column], String(r.incidentMw ?? ""));
+    }
+  }
+});
+
 test("beam readings use the modeled envelope and optical length before display rounding", () => {
   const assemblies = michelson();
   const input = { assemblies, table: defaultTable };

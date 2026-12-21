@@ -825,7 +825,11 @@ function nextHit(
   return { kind, hit, normal, distance, port };
 }
 
-type Emitter = Assembly & { collectionNa?: number; pair?: Pair };
+type Emitter = Assembly & {
+  relativePower?: true;
+  collectionNa?: number;
+  pair?: Pair;
+};
 type Flight = {
   p: V;
   d: V;
@@ -1448,6 +1452,7 @@ export function adaptivePaths(items: Assembly[], size = table) {
     const back = traceFree(
       {
         ...beam.route.at(-1)!,
+        relativePower: true,
         xMm: p.x,
         yMm: p.y,
         heightMm: p.z,
@@ -1575,6 +1580,7 @@ export function fluorescence(
   if (!powerMw) return;
   const emitter: Emitter = {
     ...slide,
+    relativePower: true,
     collectionNa: na,
     xMm: start.x,
     yMm: start.y,

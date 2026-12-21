@@ -236,7 +236,8 @@ export function simulate(
       best = score;
     }
   }
-  const maxPower = direct.reduce((p, b) => Math.max(p, output(b.light)), 0);
+  const calibrated = direct.filter((beam) => !beam.source.relativePower);
+  const maxPower = calibrated.reduce((p, b) => Math.max(p, output(b.light)), 0);
   const line =
     measurement === "Line-field OCT"
       ? lineImage(
@@ -269,19 +270,19 @@ export function simulate(
     maxPower,
     sensors: sensors.map((sensor) => ({
       index: items.indexOf(sensor),
-      ...collectedPower(sensor, direct),
+      ...collectedPower(sensor, calibrated),
     })),
     cameras: cameras.map((camera) => ({
       index: items.indexOf(camera),
-      power: cameraPower(camera, direct),
+      power: cameraPower(camera, calibrated),
     })),
     screens: items
       .filter((a) => a.role === "Screen")
       .map((screen) => ({
         index: items.indexOf(screen),
-        ...screenData(incident(screen, direct)),
+        ...screenData(incident(screen, calibrated)),
       })),
-    receivers: receivers(items, direct, measurement === "OCT signal"),
+    receivers: receivers(items, calibrated, measurement === "OCT signal"),
     ghost:
       measurement === "Ghost image" ? ghostImage(items, direct) : undefined,
     adaptive:
@@ -308,7 +309,10 @@ function beamReading(beam: TracedPath, start: string) {
     opticalPathLengthMm: beam.opticalLength,
     endWidthMm: 2 * beam.radii.at(-1)!,
     endHeightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
-    incidentMw: last ? output(light) * last.weight * last.fraction : null,
+    incidentMw:
+      last && !beam.source?.relativePower
+        ? output(light) * last.weight * last.fraction
+        : null,
     clipped,
     total,
   };

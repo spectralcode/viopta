@@ -147,7 +147,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |
 | Beam paths | `readings` | One row per traced branch. T means transmission and R means reflection at a split. |
-| Incident power | `incidentMw` | Estimated power on the last segment of one path before the final interaction, in mW. |
+| Incident power | `incidentMw` | Estimated power on the last segment of one path before the final interaction, in mW. Use `null` for paths with only relative intensity. |
 | End envelope | `endWidthMm`, `endHeightMm` | Nominal beam diameters at the path endpoint in mm. Clipping can change the intensity profile. |
 | Beam half-angle | `divergenceMrad` | Signed paraxial angle of the edge ray at the source. Positive diverges, negative converges. |
 | Center height | `heightMm` | Actual height of the optical center above the table. For a bare post, show **Post height** to its top. |
