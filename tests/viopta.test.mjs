@@ -612,6 +612,55 @@ test("the PT1 moves mirror A along the beam and changes only its round trip", ()
   assert.equal(overlaps(a, [turnAssembly(lens, 1)]), true);
   assert.equal(overlaps(a, [{ ...lens, base: "direct" }]), false);
 });
+test("moving the PT1 clear leaves the same open arm as removing it", () => {
+  const rig = michelson();
+  const [stage, fixed, source] = rig;
+  const open = traceFree(source, rig.slice(1));
+  assert.equal(open.stop, "");
+  assert.equal(open.spot.x, table.width);
+  for (const shift of [20, table.pitch, -table.pitch]) {
+    stage.yMm = source.yMm + shift;
+    const beam = traceFree(source, rig);
+    assert.deepEqual(beam.path, open.path);
+    assert.deepEqual(beam.spots, open.spots);
+    assert.equal(trace(rig).count, 1);
+  }
+  stage.yMm = source.yMm + 20;
+  stage.xMm -= 50;
+  const mirror = {
+    ...fixed,
+    xMm: 562.5,
+    yMm: source.yMm,
+    rotationRad: stage.rotationRad,
+    baseRotationRad: Math.PI / 2,
+  };
+  rig.push(mirror);
+  const beam = traceFree(source, rig);
+  assert.ok(!beam.route.includes(stage));
+  assert.ok(beam.route.includes(mirror));
+  assert.equal(trace(rig).count, 2);
+});
+test("the PT1 mount stops the beam at the visible front or back plate", () => {
+  const rig = michelson();
+  const [stage, , source, splitter] = rig;
+  const ray = new Raycaster(
+    new Vector3(splitter.xMm, source.yMm, source.heightMm),
+    new Vector3(1, 0, 0),
+  );
+  const model = makeAssembly(stage, false);
+  for (const shift of [-20, 17]) {
+    stage.yMm = source.yMm + shift;
+    model.update(stage);
+    model.root.updateMatrixWorld();
+    const [surface] = ray.intersectObject(model.root);
+    const beam = traceFree(source, rig);
+    assert.equal(beam.stop, "Mirror mount");
+    assert.ok(beam.spot.distanceTo(surface.point) < 1e-5);
+    assert.ok(beam.spots.every((s) => s.point.x <= splitter.xMm));
+    assert.equal(trace(rig).count, 1);
+  }
+  dispose(model.root);
+});
 test("the PT1 drum stays beyond mirror A toward the right edge at both stops", () => {
   const [a, , , splitter] = michelson();
   const model = makeAssembly(a, false);

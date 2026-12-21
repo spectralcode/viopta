@@ -32,6 +32,7 @@ import {
   foldMirror,
   galvo,
   adapter,
+  mirrorMount,
   mirrorOffsetMm,
   micrometer,
   baseHeight,
@@ -1553,36 +1554,24 @@ export function makeAssembly(
     optic.add(glass);
     tilting.push(front, glass);
     const outline = new T.Shape();
-    const corners = [
-      [-24.6, -21],
-      [-24.6, 15],
-      [-22, 18],
-      [-18, 18],
-      [-16, 15],
-      [-16, 11],
-      [-14, 10],
-      [-8, 16],
-      [7, 16],
-      [16, 7],
-      [16, -8],
-      [11, -14],
-      [11, -16],
-      [16, -16],
-      [18, -19],
-      [18, -22],
-      [15, -24.6],
-      [-21, -24.6],
-    ];
-    for (const [i, [x, z]] of corners.entries())
+    for (const [i, [x, z]] of mirrorMount.front.entries())
       outline[i ? "lineTo" : "moveTo"](x, z);
     outline.closePath();
     outline.holes.push(bore(13.1 + edge, sides));
     const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
     const rear = mirrorOffsetMm - 7.3;
-    face(plate(outline, rear - 0.5, edge), body ?? black, 0, rear, 0, front);
-    const back = rounded(-24.6, -25, 43.6, 44, 4);
+    face(
+      plate(outline, rear - mirrorMount.insetMm, edge),
+      body ?? black,
+      0,
+      rear,
+      0,
+      front,
+    );
+    const { x, z, width, height, depth } = mirrorMount.back;
+    const back = rounded(x, z, width, height, 4);
     back.holes.push(bore(13.2, sides));
-    face(plate(back, 10.2, edge), body ?? anodized, 0, 5.1, 0);
+    face(plate(back, depth, edge), body ?? anodized, 0, depth / 2, 0);
     for (const [x, z] of [
       [-20, 13],
       [13, -20],
@@ -1603,7 +1592,14 @@ export function makeAssembly(
       face(ring(3.35, 1.6, 1), anodized, x, 0.6, z, front);
       face(new T.CircleGeometry(1.7, 6), dark, x, 0.34, z, front);
     }
-    face(ring(14.55, 12.76, 1.15, false, sides), anodized, 0, 1.15, 0, front);
+    face(
+      ring(mirrorMount.rimRadiusMm, 12.76, 1.15, false, sides),
+      anodized,
+      0,
+      1.15,
+      0,
+      front,
+    );
     face(ring(13.1, 11.9, 1.2, false, sides), black, 0, 7.2, 0, front);
     if (real) mesh(front, ring(2.2, 1.25, 1.1), dark, 0, 4, 15.7);
     const gold = a.optic === "PF10-03-M01";

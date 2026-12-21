@@ -439,6 +439,32 @@ export const foldMirror = (a: Assembly) =>
 export const centeredMirror = (a: Assembly) => foldMirror(a) || a.centered;
 export const adapter = { width: 75, depth: 140, height: 10, spacing: 100 };
 export const mirrorOffsetMm = 15.04;
+export const mirrorMount = {
+  clearRadiusMm: 12,
+  rimRadiusMm: 14.55,
+  insetMm: 0.5,
+  back: { x: -24.6, z: -25, width: 43.6, height: 44, depth: 10.2 },
+  front: [
+    [-24.6, -21],
+    [-24.6, 15],
+    [-22, 18],
+    [-18, 18],
+    [-16, 15],
+    [-16, 11],
+    [-14, 10],
+    [-8, 16],
+    [7, 16],
+    [16, 7],
+    [16, -8],
+    [11, -14],
+    [11, -16],
+    [16, -16],
+    [18, -19],
+    [18, -22],
+    [15, -24.6],
+    [-21, -24.6],
+  ],
+} as const;
 export const diodeRadiusMm = 2;
 // The active disk is at the origin. The housing extends behind it.
 export const detectorHead = {

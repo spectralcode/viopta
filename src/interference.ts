@@ -1,4 +1,4 @@
-import { Box3, Line3, Quaternion, Ray, Vector3 as V } from "three";
+import { Box3, Euler, Line3, Quaternion, Ray, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
 import {
   diffract,
@@ -43,6 +43,7 @@ import {
   xyzStage,
   sampleRadiusUm,
   settingLimits,
+  mirrorMount,
   mirrorOffsetMm,
   type Assembly,
 } from "./catalog.ts";
@@ -134,18 +135,8 @@ export function throughLens(
   return true;
 }
 
-function mirrorPlane(a: Assembly) {
-  const normal = new V(0, -1, 0)
-    .applyAxisAngle(new V(1, 0, 0), a.pitchRad ?? 0)
-    .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
-  return {
-    point: center(a).addScaledVector(
-      facing(a),
-      centeredMirror(a) ? 0 : mirrorOffsetMm,
-    ),
-    normal,
-  };
-}
+const mirrorPoint = (a: Assembly) =>
+  center(a).addScaledVector(facing(a), centeredMirror(a) ? 0 : mirrorOffsetMm);
 
 type Medium = "air" | "glass" | "objective";
 export function beamPath(start: V, source: Assembly) {
@@ -339,9 +330,64 @@ export function beamPath(start: V, source: Assembly) {
   return beam;
 }
 
-type Path = ReturnType<typeof beamPath>;
+export type Path = ReturnType<typeof beamPath>;
 const intersection = (p: V, d: V, point: V, normal: V) =>
   (point.dot(normal) - p.dot(normal)) / d.dot(normal);
+
+// The adjustment screws are on the wide side of the mount. A circular
+// cutoff would reflect light in air on one side and miss metal on the other.
+function onFrontPlate(x: number, z: number) {
+  const { front } = mirrorMount;
+  let inside = false;
+  let [u, v] = front.at(-1)!;
+  for (const [a, b] of front) {
+    if (b > z !== v > z && x < a + ((u - a) * (z - b)) / (v - b))
+      inside = !inside;
+    u = a;
+    v = b;
+  }
+  return inside;
+}
+
+const back = mirrorMount.back;
+const mirrorBack = new Box3(
+  new V(back.x, mirrorOffsetMm - back.depth / 2, back.z),
+  new V(
+    back.x + back.width,
+    mirrorOffsetMm + back.depth / 2,
+    back.z + back.height,
+  ),
+);
+function mirrorHit(a: Assembly, p: V, d: V, beam?: Path) {
+  const point = mirrorPoint(a);
+  const rotation = new Quaternion().setFromEuler(
+    new Euler(a.pitchRad ?? 0, 0, a.rotationRad + (a.yawRad ?? 0), "ZXY"),
+  );
+  const normal = new V(0, -1, 0).applyQuaternion(rotation);
+  const t = intersection(p, d, point, normal);
+  const incidence = -d.dot(normal);
+  if (t > 0.001 && incidence > 0) {
+    const offset = p.clone().addScaledVector(d, t).sub(point);
+    const radius = offset.length();
+    const { clearRadiusMm, rimRadiusMm, insetMm } = mirrorMount;
+    if (radius <= clearRadiusMm) return { distance: t, normal };
+    const inset = insetMm / incidence;
+    offset.addScaledVector(d, inset).applyQuaternion(rotation.invert());
+    if (radius <= rimRadiusMm || onFrontPlate(offset.x, offset.z)) {
+      // The beam center can strike metal while part of the footprint reflects.
+      if (beam && (radius - clearRadiusMm) * incidence <= beam.wave.radiusAt(t))
+        return { distance: t, normal };
+      return {
+        distance: radius <= rimRadiusMm ? t : t + inset,
+        normal: undefined,
+      };
+    }
+  }
+  const q = p.clone().sub(point).applyAxisAngle(axis, -a.rotationRad);
+  const v = d.clone().applyAxisAngle(axis, -a.rotationRad);
+  const hit = new Ray(q, v).intersectBox(mirrorBack, new V());
+  if (hit) return { distance: q.distanceTo(hit), normal: undefined };
+}
 
 function opticPlane(a: Assembly, incident: V) {
   const point = center(a),
@@ -507,10 +553,12 @@ export function nearest(
   }
   for (const a of items) {
     if ((a === skip && a.optic !== "Roof") || a.kit) continue;
-    const u =
-      ((a.xMm - p.x) * d.x + (a.yMm - p.y) * d.y) / (d.x * d.x + d.y * d.y);
+    const shift = a.stageMm === undefined ? undefined : carriage(a);
+    const x = a.xMm + (shift?.x ?? 0) - p.x;
+    const y = a.yMm + (shift?.y ?? 0) - p.y;
+    const u = (x * d.x + y * d.y) / (d.x * d.x + d.y * d.y);
     const h = p.z + u * d.z,
-      r = Math.hypot(p.x + u * d.x - a.xMm, p.y + u * d.y - a.yMm);
+      r = Math.hypot(u * d.x - x, u * d.y - y);
     // Most elements on a folded bench are far from this ray. Allow for the
     // largest mount and an offset mirror before solving its plane intersection.
     if (
@@ -549,6 +597,7 @@ export function nearest(
         }
       }
     }
+    const type = opticType(a.optic);
     if (isDetectorHead(a)) {
       const { widthMm, heightMm, frontMm, depthMm } = receiverFor(a);
       if (r > Math.hypot(widthMm / 2, frontMm + depthMm)) continue;
@@ -574,10 +623,18 @@ export function nearest(
           : "Prism";
       }
       continue;
-    } else if (a.optic && a.optic !== "Source") {
-      const lens = isLens(a);
-      const type = opticType(a.optic);
-      const plane = type === "Mirror" ? mirrorPlane(a) : opticPlane(a, d);
+    } else if (type === "Mirror") {
+      const face = mirrorHit(a, p, d, reference);
+      if (face && face.distance < distance) {
+        distance = face.distance;
+        normal = face.normal;
+        hit = a;
+        kind = normal ? "mirror" : "Mirror mount";
+      }
+      if (h >= a.heightMm - 12) continue;
+    } else if (type && type !== "Source") {
+      const lens = type === "Lens";
+      const plane = opticPlane(a, d);
       if (a.optic === "Galvo") plane.normal.applyAxisAngle(axis, scanAngle(a));
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
@@ -585,16 +642,11 @@ export function nearest(
         if (
           radial < (lens ? lensMount.radiusMm : a.optic === "Pinhole" ? 18 : 22)
         ) {
-          kind =
-            type === "Microscopy" || type === "Filter" || type === "Spectral"
-              ? type
-              : lens
-                ? radial <= lensMount.clearRadiusMm
-                  ? "lens"
-                  : "Lens mount"
-                : (radial <= 12 || reference) && d.dot(plane.normal) < 0
-                  ? "mirror"
-                  : "Mirror mount";
+          kind = lens
+            ? radial <= lensMount.clearRadiusMm
+              ? "lens"
+              : "Lens mount"
+            : type;
           distance = t;
           hit = a;
           normal = plane.normal;
@@ -670,6 +722,18 @@ function flight(
       continue;
     }
     p.addScaledVector(d, distance);
+    if (kind === "mirror" && normal) {
+      if (beam) {
+        const point = mirrorPoint(hit!);
+        const clear = mirrorMount.clearRadiusMm;
+        beam.advance(p, p.distanceTo(point) <= clear ? normal : undefined);
+        beam.aperture(p, d, point, normal, clear);
+        if (beam.transverse.power < 1e-10) return "Mirror mount";
+        beam.reflect(normal);
+      }
+      d.reflect(normal);
+      continue;
+    }
     beam?.advance(p, normal);
     if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
       const cube = kind === "Beam splitter";
@@ -897,13 +961,6 @@ function flight(
     if (kind === "shadow") {
       beam!.shadow(p, d, hit!);
       if (beam!.transverse.power < 1e-10) return "Post in path";
-      continue;
-    }
-    if (kind === "mirror") {
-      beam?.aperture(p, d, mirrorPlane(hit!).point, normal!, 12);
-      if (beam && beam.transverse.power < 1e-10) return "Mirror mount";
-      beam?.reflect(normal!);
-      d.reflect(normal!);
       continue;
     }
     return kind === "clear" ? "" : kind;

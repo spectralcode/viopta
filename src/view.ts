@@ -42,6 +42,7 @@ import {
   incident,
   type Fields,
   type Beam,
+  type Path,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
 import { focusingChoices, partOwner, previewId } from "./parts";
@@ -90,30 +91,32 @@ const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
-function showPath(
-  beam: Pick<Beam, "path" | "radii" | "spots" | "sections"> &
-    Partial<Pick<Beam, "line" | "heights" | "dispersion">>,
-  light: Light,
-  skip = 0,
-) {
+function showPath(beam: Path & { stop?: string }, light: Light, skip = 0) {
   const power = output(light);
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (paths.getAttribute("aria-pressed") === "true") {
     const oct = light.sweepNm > 0 || beam.line;
-    const heights = beam.line ? beam.heights! : radii;
+    const heights = beam.line ? beam.heights : radii;
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i],
-        length = a.distanceTo(b);
+        distance = a.distanceTo(b);
       const section = sections[i - 1];
       if (
-        length < 0.001 ||
+        distance < 0.001 ||
         section.fraction < 1e-8 ||
         section.medium === "objective"
       )
         continue;
+      // The table edge ends the measured path, but it doesn't absorb light.
+      const fade =
+        beam.stop === "" && i === path.length - 1
+          ? Math.hypot(table.width, table.depth) / 2
+          : 0;
+      const length = distance + fade;
+      const scale = (length / distance) ** 2;
       const direction = b.clone().sub(a).normalize();
       const rotation = new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -121,9 +124,11 @@ function showPath(
       );
       const inverse = rotation.clone().invert();
       const r = Math.hypot(0.26, radii[i - 1]),
-        s = Math.hypot(0.26, radii[i]);
+        s = Math.hypot(0.26, fade ? beam.wave.radiusAt(fade) : radii[i]);
       const h = Math.hypot(0.26, heights[i - 1]),
-        k = Math.hypot(0.26, heights[i]);
+        k = beam.line
+          ? Math.hypot(0.26, fade ? beam.vertical.radiusAt(fade) : heights[i])
+          : s;
       const geometry = new T.CylinderGeometry(
         2.6 * Math.max(s, k),
         2.6 * Math.max(r, h),
@@ -165,14 +170,15 @@ function showPath(
               (map ? 1 : section.fraction) *
               (section.medium === "glass" ? 0.12 : 1),
           },
+          fade: { value: fade },
           segment: {
-            value: new T.Vector4(length, r * r, s * s, section.spread),
+            value: new T.Vector4(length, r * r, s * s, section.spread * scale),
           },
           vertical: {
             value: new T.Vector3(
               h * h,
               k * k,
-              beam.line ? section.verticalSpread : section.spread,
+              (beam.line ? section.verticalSpread : section.spread) * scale,
             ),
           },
           densityMap: { value: map },
@@ -194,7 +200,7 @@ function showPath(
           varying vec3 start,ray;
           uniform vec4 segment;
           uniform vec3 tint,right,up,vertical;
-          uniform float power,fieldWidth;
+          uniform float power,fieldWidth,fade;
           uniform bool gaussian;
           uniform sampler2D densityMap;
           vec2 width2(float y){
@@ -222,6 +228,10 @@ function showPath(
                 float field=texture2D(densityMap,uv).r*1.328125;
                 value=field*field;
               }
+              if(fade>0.){
+                float f=smoothstep(0.,fade,segment.x*0.5-p.y);
+                value*=f*f;
+              }
               density+=value/radius2;
             }
             float brightness=1.-exp(-0.25*sqrt(max(0.,power*density*stride)));
@@ -231,7 +241,7 @@ function showPath(
       });
       const volume = new T.Mesh(geometry, material);
       volume.quaternion.copy(rotation);
-      volume.position.lerpVectors(a, b, 0.5);
+      volume.position.copy(a).addScaledVector(direction, length / 2);
       beams.add(volume);
     }
   }
@@ -274,7 +284,7 @@ function showPath(
       );
       glow.scale.set(
         Math.max(0.6, spot.radius * 5),
-        Math.max(0.6, beam.heights![spot.index] * 5),
+        Math.max(0.6, beam.heights[spot.index] * 5),
         1,
       );
     }
