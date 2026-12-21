@@ -56,7 +56,13 @@ import type { microscope } from "./microscope";
 import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
-import { createDetector, expose, formatPower, formatSignal } from "./detector";
+import {
+  createDetector,
+  beamCsv,
+  expose,
+  formatPower,
+  formatSignal,
+} from "./detector";
 import type { balanced } from "./oct";
 
 import { cageSlide } from "./kit";
@@ -65,7 +71,7 @@ import { bins, type ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
-import { byId, button, select as selectField } from "./controls";
+import { byId, button, downloadText, select as selectField } from "./controls";
 const canvas = document.querySelector("canvas")!;
 const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
 if (!context) byId("unavailable").hidden = false;
@@ -622,12 +628,72 @@ function drawSlide(
   ctx.stroke();
 }
 
+function showReadings(rows: Simulation["readings"]) {
+  const path = selectField("beamPath");
+  const values = byId("beamValues");
+  const save = button("exportPaths");
+  const hint = byId("beamHint");
+  const previous = path.value;
+  const options = rows.map((r, i) => {
+    const label =
+      r.source + " → " + r.stop + (r.branch ? " · " + r.branch : "");
+    return new Option(
+      i + 1 + ". " + label,
+      i + "-" + r.source + "-" + r.branch,
+    );
+  });
+  path.replaceChildren(...options);
+  path.value = previous;
+  if (path.selectedIndex < 0)
+    path.selectedIndex = Math.max(
+      0,
+      rows.findIndex((r) => r.stop === "Screen"),
+    );
+  path.hidden = save.hidden = !rows.length;
+  const update = () => {
+    const r = rows[path.selectedIndex];
+    values.replaceChildren();
+    if (!r) {
+      hint.textContent = "Turn on a light source to measure its paths.";
+      return;
+    }
+    const row = (name: string, value: string) => {
+      const o = document.createElement("output");
+      o.textContent = value;
+      values.append(name, o);
+    };
+    const mm = (v: number) => Number(v.toFixed(6)) + " mm";
+    row("Wavelength", r.wavelengthNm + " nm");
+    row("Path length", mm(r.lengthMm));
+    row("Optical path", mm(r.opticalPathLengthMm));
+    const w = Number(r.widthMm.toPrecision(5)),
+      h = Number(r.heightMm.toPrecision(5));
+    row("End envelope", w === h ? "Ø " + w + " mm" : w + " × " + h + " mm");
+    if (r.incidentMw !== null) row("Incident power", formatPower(r.incidentMw));
+    if (r.total) row("Rays off path", r.clipped + " / " + r.total);
+    hint.textContent =
+      (r.branch ? "T = transmission, R = reflection. " : "") +
+      "Nominal beam size at the end of the path. " +
+      (r.total ? "Ray counts do not measure power loss." : "Chief ray only.");
+  };
+  path.onchange = update;
+  save.onclick = () =>
+    downloadText(
+      "viopta-beam-paths.csv",
+      beamCsv(rows),
+      "text/csv;charset=utf-8",
+    );
+  update();
+}
+
 function display(result: Simulation) {
   retired.push(...beams.children);
   beams.clear();
   beamSegments.length = 0;
   const { focus, results } = result;
   paths.hidden = !result.hasSource && !result.hasKit;
+  byId("beamReadout").hidden = paths.hidden;
+  showReadings(result.readings);
   detector.show(undefined);
   if (result.trap) showTrap(result.trap);
   if (result.ao) showFibers();

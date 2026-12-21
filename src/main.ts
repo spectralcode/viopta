@@ -568,6 +568,18 @@ function measureMenu() {
       action: () => chooseMeasurement("Off"),
     });
   addRow({
+    name: "Beam paths",
+    detail: "Inspect beam size, power and path length or export CSV",
+    action: () => {
+      const panel = details("beamReadout");
+      if (panel.hidden) return catalogSearch("source");
+      close();
+      panel.open = true;
+      panel.scrollIntoView({ block: "nearest" });
+      select("beamPath").focus();
+    },
+  });
+  addRow({
     name: "Live plot",
     detail: "Track detector readings over time",
     action: showPlot,

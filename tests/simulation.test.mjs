@@ -1,3 +1,4 @@
+import { beamCsv } from "../src/detector.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -68,4 +69,27 @@ test("a free beam ends at its own table edge, independently of other projects", 
   }
   source.light = { ...defaults, enabled: false };
   assert.deepEqual(simulate(input).readings, []);
+});
+
+test("beam readings use the modeled envelope and optical length before display rounding", () => {
+  const assemblies = michelson();
+  const input = { assemblies, table: defaultTable };
+  const screen = () =>
+    simulate(input).readings.filter((r) => r.stop === "Screen");
+  const before = screen();
+  assert.equal(before.length, 2);
+  const stage = assemblies.find((a) => a.stageMm !== undefined);
+  stage.stageMm = 0.000133;
+  const after = screen();
+  const changes = after.map(
+    (r, i) => r.opticalPathLengthMm - before[i].opticalPathLengthMm,
+  );
+  assert.ok(Math.abs(Math.max(...changes) - 0.000266) < 1e-9);
+  assert.equal(Math.min(...changes), 0);
+  const [header, ...rows] = beamCsv(after).trim().split("\r\n");
+  assert.equal(rows.length, 2);
+  const column = header.split(",").indexOf("opticalPathLengthMm");
+  for (const [i, row] of rows.entries())
+    assert.equal(Number(row.split(",")[column]), after[i].opticalPathLengthMm);
+  assert.equal(beamCsv([]), "");
 });

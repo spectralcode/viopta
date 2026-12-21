@@ -669,6 +669,13 @@
           <div id="meterList"></div>
         </details>
         <div id="controls">
+          <details id="beamReadout" hidden>
+            <summary>Beam paths</summary>
+            <select id="beamPath" aria-label="Beam path"></select>
+            <div id="beamValues"></div>
+            <small id="beamHint"></small>
+            <button id="exportPaths" class="link">Export all paths as CSV</button>
+          </details>
           <div id="inspector"></div>
           <button id="info" data-icon="info">Model compatibility</button>
         </div>

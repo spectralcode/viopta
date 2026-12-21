@@ -1033,6 +1033,33 @@ aside {
   flex-direction: column;
   min-height: 0;
 }
+#beamReadout {
+  flex: none;
+  font-size: 13px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+#beamPath {
+  width: 100%;
+  margin: 10px 0;
+}
+#beamValues {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#beamValues output {
+  text-align: right;
+  font-weight: 600;
+}
+#beamHint {
+  display: block;
+  line-height: 1.4;
+  color: var(--muted);
+  margin: 6px 0;
+}
 #meters {
   flex: none;
   padding: 12px 16px;

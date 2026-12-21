@@ -161,21 +161,9 @@ export function simulate(
   const paths: BeamPath[] = [];
   const readings: BeamReading[] = [];
   function record(beam: TracedPath, start: string) {
-    const { light, stop, branch = "", clipped = 0, total = 0 } = beam;
-    if (!output(light)) return;
+    if (!output(beam.light)) return;
     paths.push(pathData(beam, table));
-    readings.push({
-      source: start,
-      branch,
-      stop: stop || "Table edge",
-      wavelengthNm: light.wavelengthNm,
-      lengthMm: beam.length,
-      opticalPathLengthMm: beam.opticalLength,
-      widthMm: 2 * beam.radii.at(-1)!,
-      heightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
-      clipped,
-      total,
-    });
+    readings.push(beamReading(beam, start));
   }
   const trap =
     kit || measurement === "Trap camera" ? trapOptics(items) : undefined;
@@ -308,15 +296,21 @@ export function simulate(
   };
 }
 export type Simulation = ReturnType<typeof simulate>;
-export type BeamReading = {
-  source: string;
-  branch: string;
-  stop: string;
-  wavelengthNm: number;
-  lengthMm: number;
-  opticalPathLengthMm: number;
-  widthMm: number;
-  heightMm: number;
-  clipped: number;
-  total: number;
-};
+function beamReading(beam: TracedPath, start: string) {
+  const { light, stop, branch = "", clipped = 0, total = 0 } = beam;
+  const last = beam.sections.at(-1);
+  return {
+    source: start,
+    branch,
+    stop: stop || "Table edge",
+    wavelengthNm: light.wavelengthNm,
+    lengthMm: beam.length,
+    opticalPathLengthMm: beam.opticalLength,
+    widthMm: 2 * beam.radii.at(-1)!,
+    heightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
+    incidentMw: last ? output(light) * last.weight * last.fraction : null,
+    clipped,
+    total,
+  };
+}
+export type BeamReading = ReturnType<typeof beamReading>;
