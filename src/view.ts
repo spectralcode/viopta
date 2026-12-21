@@ -405,12 +405,12 @@ const ghostMode = selectField("ghostMode");
 const ghostCanvas = byId("ghostImage") as HTMLCanvasElement;
 ghostCanvas.width = ghostCanvas.height = bins;
 const palette = [
-  "#070e20",
-  "#233878",
-  "#007e99",
-  "#16b4a1",
-  "#9ed975",
-  "#fff493",
+  "#050410",
+  "#421264",
+  "#8b297f",
+  "#d74772",
+  "#fa9258",
+  "#fff7c0",
 ];
 byId("ghostPalette").style.background =
   "linear-gradient(to right," + palette.join(",") + ")";
@@ -455,6 +455,12 @@ function paintGhost(result: ReturnType<typeof ghostImage>) {
     mode === "singles" && cameraRate > 4001
       ? "Camera alone · No leaf contrast"
       : status;
+  byId("ghostHint").textContent =
+    mode === "singles"
+      ? "All camera detections. These photons never pass through the leaf."
+      : mode === "pairs"
+        ? "Counts per camera bin include true pairs and chance matches. Brighter illumination also raises the count."
+        : "Raw counts minus estimated chance matches, divided by expected counts without a leaf. Color shows the percentage transmitted.";
   byId("ghostStats").textContent = [
     [
       field && mode !== "singles" ? Math.round(field) + " µm field" : "",

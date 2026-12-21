@@ -51,6 +51,7 @@ export function previewId(a: Assembly, part: string) {
   const stage = a.stageMm !== undefined;
   switch (part) {
     case "optic":
+      if (a.optic === "GhostLeaf" && !a.sorghum) return "Fern leaf";
       if (a.optic === "Source") {
         const light = lightFor(a);
         const { wavelengthNm: nm, diameterMm: d } = light;

@@ -37,7 +37,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Photon-pair source | `SPDC` | A pumped crystal produces correlated signal and idler photons by spontaneous parametric down-conversion. |
 | Time-tagging camera | `TimeCamera` | Records signal photon arrival times and positions. |
 | Bucket detector | `Bucket` | Single-pixel detector that records arrival times of transmitted idler photons. |
-| Fern leaf | `GhostLeaf` | Synthetic sample with spatially varying infrared transmission. |
+| Leaf sample | `GhostLeaf` | Synthetic sorghum or fern leaf with spatially varying infrared transmission. |
+| Raw coincidences | `pairs` | Camera counts matched to bucket events within the timing window, including chance matches. |
+| Corrected transmission | `transmission` | Estimated percentage transmitted after subtracting chance matches and dividing by an open-beam reference. |
 | Coincidence window | `gatePs` | Full time interval in ps accepted around the selected detection delay. |
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |

@@ -23,6 +23,7 @@ import {
   cubeWidthMm,
   diodeRadiusMm,
   screenWidthMm,
+  sorghumTilt,
   lensData,
   lensMount,
   isDetectorHead,
@@ -1615,6 +1616,25 @@ export function makeAssembly(
   }
 
   function addLeaf() {
+    if (a.sorghum) {
+      // A section of a grass blade with nearly parallel longitudinal veins.
+      const blade = rounded(-14, -17, 28, 46, 0.8);
+      const strip = new T.Group();
+      strip.rotation.y = sorghumTilt;
+      optic.add(strip);
+      face(
+        plate(blade, 0.09, 0),
+        finish(0x548531, 0, 0.78, real),
+        0,
+        0.09,
+        0,
+        strip,
+      );
+      const vein = finish(0x94ac4c, 0, 0.78, real);
+      for (let x = -13; x <= 13; x++)
+        mesh(strip, ring(x === 0 ? 0.34 : 0.07, 0, 46), vein, x, 0.04, -17);
+      return;
+    }
     const blade = new T.Shape();
     blade.moveTo(0, -16);
     blade.bezierCurveTo(-17, -11, -16, 5, 0, 21);

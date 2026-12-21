@@ -1858,7 +1858,11 @@ function inspect() {
     }
     if (a.optic === "GhostLeaf") {
       addControls(
-        "<small>Move the simulated leaflet in the holder. Bright spots indicate higher transmission and may correspond to stomata.</small>",
+        `<label class="control">Leaf<select id="ghostLeaf"><option value="sorghum">Sorghum</option><option value="fern">Rabbit’s foot fern</option></select></label>
+        <small>Move the leaf in its holder. Bright spots may be stomata, tiny pores that let more infrared light through.</small>`,
+      );
+      bindSelect("ghostLeaf", a.sorghum ? "sorghum" : "fern", (v) =>
+        edit({ ...a, sorghum: v === "sorghum" }),
       );
       setting(a, "leafYUm", "Leaf Y", "µm");
       setting(a, "leafXUm", "Leaf X", "µm");
@@ -2392,7 +2396,7 @@ const guides: Record<Example, [string, string]> = {
   ],
   "Quantum ghost imaging": [
     "A 401 nm pump creates photon pairs in a crystal. The 1527 nm photon probes the leaf. Its detector only records when it arrives. A camera records the time and position of its 543 nm partner, which never touches the leaf.",
-    "Compare Camera alone with Coincidences. Selecting matching arrival times reveals where the leaf transmitted infrared light. The fern is simulated.",
+    "The bright spots on the simulated sorghum leaf may be stomata. Compare raw counts with corrected transmission. Under Timing, widen the window from 500 to 15,000 ps to see more chance matches.",
   ],
 };
 function example(name?: Example) {
@@ -2463,6 +2467,7 @@ trapControls((next) => {
 });
 for (const enlarge of [
   button("enlargeScan"),
+  button("ghostZoom"),
   button("lineZoom"),
   button("aoZoom"),
 ])

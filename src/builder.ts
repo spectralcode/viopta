@@ -235,7 +235,7 @@ export function ghostImaging(heightMm = defaultHeightMm): Assembly[] {
       rotationRad: Math.PI / 4,
     },
     { ...alongY("Generic", 312.5, 137.5), focalLengthMm: 75 },
-    alongY("TimeCamera", 312.5, 212.5),
+    { ...alongY("TimeCamera", 312.5, 212.5), exposureS: 2400 },
     { ...alongX("Generic", 462.5), focalLengthMm: 150 },
     {
       ...alongX(defaultMirror, 512.5),

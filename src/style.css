@@ -465,6 +465,7 @@ details.float {
   overflow: auto;
   font-size: 13px;
 }
+#ghostZoom,
 #enlargeScan {
   display: grid;
   grid-auto-flow: column;
@@ -474,8 +475,12 @@ details.float {
   width: 100%;
   cursor: zoom-in;
 }
+#ghostZoom[aria-pressed="true"],
 #enlargeScan[aria-pressed="true"] {
   cursor: zoom-out;
+}
+#ghost:has(#ghostZoom[aria-pressed="true"]) {
+  width: min(406px, calc(100% - 40px));
 }
 #microscope:has(#enlargeScan[aria-pressed="true"]) {
   width: min(430px, calc(100% - 40px));
@@ -555,15 +560,21 @@ details canvas {
   gap: 4px;
 }
 #ghostMode,
-#ghostImage,
 #ghostStats {
   display: block;
   width: 100%;
   margin: 8px 0;
 }
 #ghostImage {
+  width: 100%;
   height: auto;
-  background: #070e20;
+  cursor: inherit;
+  background: #050410;
+}
+#ghostHint {
+  margin-top: 4px;
+  line-height: 1.4;
+  font-size: 12px;
 }
 #ghostStats {
   white-space: pre-line;

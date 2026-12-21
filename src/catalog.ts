@@ -31,9 +31,9 @@ export const settingLimits = {
   slitUm: [5, 500],
   scatterDeg: [0.1, 20],
   pixelUm: [2, 20],
-  gatePs: [25, 10000],
+  gatePs: [25, 15000],
   delayPs: [-5000, 5000],
-  exposureS: [1, 1800],
+  exposureS: [1, 2400],
   leafXUm: [-500, 500],
   leafYUm: [-500, 500],
   pinholeUm: [1, 100],
@@ -314,6 +314,7 @@ export const aoOptics = {
     "17 mm asphere · Water · Retinal phantom",
   ),
 };
+export const sorghumTilt = 0.2; // radians from vertical in the leaf clip
 export const ghostOptics = {
   SPDC: microscopy(
     "Photon-pair source",
@@ -321,9 +322,9 @@ export const ghostOptics = {
     "Type-0 ppKTP · 401 nm pump · Pump rejection filter",
   ),
   GhostLeaf: microscopy(
-    "Fern leaf",
+    "Leaf sample",
     "Leaf clip",
-    "Near-infrared transmission · XY adjustment",
+    "Sorghum or fern · Near-infrared transmission · XY adjustment",
   ),
   Bucket: microscopy(
     "Bucket detector",
@@ -499,6 +500,7 @@ export type Assembly = Partial<Record<Setting, number>> & {
   centered?: boolean;
   leaf?: boolean;
   infiltrated?: boolean;
+  sorghum?: boolean;
   glassCube?: boolean;
   focalLengthMm?: number;
   horizontal?: boolean;
@@ -616,6 +618,7 @@ export function title(a: Assembly) {
   if (a.stageMm !== undefined) return "Mirror on micrometer stage";
   if (a.centered) return "Steering mirror";
   if (a.leaf) return "Plant leaf";
+  if (a.optic === "GhostLeaf") return a.sorghum ? "Sorghum leaf" : "Fern leaf";
   if (a.role) return a.role;
   if (
     isMicroscopy(a) ||
@@ -703,6 +706,7 @@ export function standardAssembly(
 ): Assembly {
   const seed = {
     ...support,
+    ...(optic === "GhostLeaf" && { sorghum: true }),
     base,
     optic,
     xMm: 287.5,

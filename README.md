@@ -218,15 +218,25 @@ The simulation traces the center wavelength through the placed parts. Blue and r
 
 ## Quantum ghost imaging
 
-A 401 nm continuous-wave pump illuminates a periodically poled KTP crystal. Spontaneous parametric down-conversion (SPDC) produces position-correlated photon pairs. A dichroic separates the 543 nm signal from the 1527 nm idler. The infrared idler probes a fern leaf and reaches a single-pixel bucket detector. The visible signal goes to a time-tagging camera. Only the camera provides positions. The 3D view exaggerates the brightness of both paths and shows infrared in false color.
+A 401 nm continuous-wave pump illuminates a periodically poled KTP crystal. Spontaneous parametric down-conversion (SPDC) produces position-correlated photon pairs. A dichroic separates the 543 nm signal from the 1527 nm idler. The infrared idler probes a leaf and reaches a single-pixel bucket detector. The visible signal goes to a time-tagging camera. Only the camera provides positions. The 3D view exaggerates the brightness of both paths and shows infrared in false color.
 
-- Switch between **Camera alone**, **Coincidences** and **Transmission**. Move **Leaf XY**. Only the paired measurements should follow the sample. The bright features represent small regions of higher infrared transmission, possibly stomata. The simulation shows a 275 µm patch of a synthetic leaflet.
-- Select **Timing**. Try a delay of 0 ps, then **Match path delay**. The folded layout gives about 1,167 ps of extra travel time in the idler arm. The default 500 ps window accepts almost all true pairs around the matched delay. Widen it to see accidental matches increase. Shorter exposures give noisier images.
+Click the image to enlarge it. All three views use the same setup and exposure.
+
+| Display | What the color means |
+| --- | --- |
+| **Camera alone** | Counts per bin on the visible camera. Moving the leaf has no effect because only the infrared photons pass through it. |
+| **Coincidences · raw** | Camera counts that fall within the timing window of a bucket detection. True pairs, chance matches and uneven illumination all affect brightness. |
+| **Transmission · corrected** | Estimated percentage of infrared light transmitted. viopta subtracts counts from a shifted timing window, then divides by the expected counts with no leaf. It smooths both maps slightly before division. Dimly illuminated areas remain noisy. |
+
+Select **Leaf XY** to move the sample or switch between sorghum and rabbit’s foot fern. In the 275 µm field, look for rows of bright regions like those in the [live sorghum image](https://www.genomicscience.energy.gov/abstract/quantum-ghost-imaging-of-water-content-and-plant-health-with-entangled-photon-pairs/). These may be stomata. The fainter elongated texture represents small changes in transmission along the leaf. The pattern is synthetic. Individual cell walls cannot be identified from these images.
+
+
+- Select **Timing**. Try a delay of 0 ps, then **Match path delay**. The folded layout gives about 1,167 ps of extra travel time in the idler arm. Compare **500 ps** with **15,000 ps** in the raw view. The wider window admits 30 times as many chance matches on average. Correction removes their average contribution but leaves noise. The example simulates a 40-minute exposure. Try a shorter exposure for a noisier image.
 - Remove the leaf to measure an open beam. Remove a detector or interrupt either path to lose the paired image. Camera singles remain available if only the idler arm is blocked.
 
 The design follows [Ryan et al., Optica (2024)](https://doi.org/10.1364/OPTICA.527982). The compact table substitutes an ideal 75 mm collimating lens for the parabolic mirror, folds the infrared arm and uses a 25 mm final collection lens in place of 30 mm for grid spacing. Filters and the camera's 40× relay are integrated into their modules. The clocks share an ideal time base.
 
-The simulation propagates correlated positions through the traced optics and bins expected detections with shot noise. It uses a 215 ps timing peak width at half maximum, 8% camera efficiency, 20% bucket efficiency and 4,000 dark counts per second per detector. The pair yield and leaf transmission map are illustrative. Corrected transmission subtracts an offset gate and normalizes to an expected open-beam exposure. The model omits detector saturation, detailed phase matching and a full quantum-state calculation. A ghost image alone cannot verify entanglement.
+The simulation propagates correlated positions through the traced optics and bins expected detections with shot noise. It uses a 215 ps timing peak width at half maximum, 8% camera efficiency, 20% bucket efficiency and 4,000 dark counts per second per detector. The idler spot is about 14 µm wide at half maximum. The assumed collection overlap gives roughly the reported 80-to-1 timing peak to background ratio for the default sample. The pair yield, overlap and transmission maps are illustrative. The leaf stays stationary during each simulated exposure. The model omits detector saturation, detailed phase matching and a full quantum-state calculation. A ghost image alone cannot verify entanglement.
 
 ## Run locally
 

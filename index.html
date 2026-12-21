@@ -97,7 +97,7 @@
         >
           Optical tweezers
         </button>
-        <button id="ghostDemo" title="Quantum ghost imaging of a fern leaf">
+        <button id="ghostDemo" title="Quantum ghost imaging of a sorghum leaf">
           Ghost imaging
         </button>
         <button
@@ -322,20 +322,31 @@
             Ghost image
           </summary>
           <div class="buildStep" hidden></div>
-          <select id="ghostMode" aria-label="Ghost image display">
+          <select
+            id="ghostMode"
+            aria-label="Ghost image display"
+            aria-describedby="ghostHint"
+          >
             <option value="transmission">Transmission · corrected</option>
             <option value="pairs">Coincidences · raw</option>
             <option value="singles">Camera alone</option>
           </select>
-          <canvas
-            id="ghostImage"
-            role="img"
-            aria-label="Simulated ghost image"
-          ></canvas>
+          <button
+            id="ghostZoom"
+            aria-pressed="false"
+            title="Enlarge ghost image"
+          >
+            <canvas
+              id="ghostImage"
+              role="img"
+              aria-label="Simulated ghost image"
+            ></canvas>
+          </button>
           <div class="ghostScale">
             0 <span id="ghostPalette"></span><output id="ghostMax"></output>
           </div>
           <strong id="ghostStatus"></strong>
+          <div id="ghostHint"></div>
           <output id="ghostStats"></output>
           <div class="detector-actions">
             <button data-optic="TimeCamera" class="link">Timing</button>

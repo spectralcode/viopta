@@ -1,5 +1,6 @@
 import type { Vector3 as V } from "three";
-import { clamp, type Assembly } from "./catalog.ts";
+import { clamp, sorghumTilt, title, type Assembly } from "./catalog.ts";
+import { texture } from "./leaf.ts";
 import type { Beam } from "./interference.ts";
 import { axis, cdf, defaults, output } from "./source.ts";
 import { blur } from "./samples.ts";
@@ -76,17 +77,63 @@ export function ghostPlane(
   };
 }
 
-// A synthetic patch of rabbit's foot fern. Sparse transmissive features
-// represent possible stomata. Coordinates and blur standard deviation are in µm.
-function fern(leaf: GhostPlane, u: number, v: number) {
-  const x = leaf.x + u * leaf.scale - (leaf.part.leafXUm ?? 0);
-  const y = leaf.y + v * leaf.scale - (leaf.part.leafYUm ?? 0);
-  const variance = (leaf.radius / 2) ** 2;
+// Convolve an elliptical Gaussian opening with the idler point spread.
+// At large defocus the measurement approaches the mean over many openings.
+function pore(
+  x: number,
+  y: number,
+  variance: number,
+  width: number,
+  strength: number,
+  background: number,
+  mean: number,
+) {
+  const w = width ** 2 + variance,
+    h = 10 ** 2 + variance;
+  const spot =
+    (strength * Math.exp(-0.5 * ((x * x) / w + (y * y) / h))) /
+    Math.sqrt(w * h);
+  return Math.max(
+    0,
+    mean + (background + spot - mean) * Math.exp(-variance / 1200),
+  );
+}
+
+// Synthetic sorghum. A 145 × 55 µm pitch gives ~125 pores/mm². The weak
+// elongated texture represents transmission variations along cell files.
+function sorghum(x: number, y: number, variance: number) {
+  const c = Math.cos(sorghumTilt),
+    s = Math.sin(sorghumTilt);
+  const across = c * x - s * y;
+  const along = s * x + c * y;
+  const u = across + 5 * texture(across / 54, along / 53, 1);
+  const i = Math.round((u - 68) / 145);
+  const row = along + 18 * texture(i, 0, 2);
+  const j = Math.round(row / 55);
+  const dx = u - (145 * i + 68) - 3 * texture(i, j, 3);
+  const dy = row - 55 * j - 5 * texture(i, j, 4);
+  const frequency = (2 * Math.PI) / 29;
+  const files =
+    Math.cos(frequency * u) * Math.exp(-0.5 * variance * frequency ** 2);
+  const background =
+    0.007 +
+    0.004 * files +
+    0.005 * texture(u / 15, along / 39, 5) * Math.exp(-variance / 200);
+  return pore(
+    dx,
+    dy,
+    variance,
+    4,
+    3.2 + 2.4 * texture(i, j, 7),
+    background,
+    0.0095,
+  );
+}
+
+function fern(x: number, y: number, variance: number) {
   const background =
     0.004 +
     0.001 * Math.sin(x / 14) * Math.cos(y / 11) * Math.exp(-variance / 300);
-  // Integrate an elliptical Gaussian opening against the idler point spread.
-  if (variance > 8000) return 0.0065;
   const i = Math.round(x / 78),
     j = Math.round(y / 86);
   const angle = 3.9 * i + 2.5 * j;
@@ -94,20 +141,20 @@ function fern(leaf: GhostPlane, u: number, v: number) {
   const b = y - 86 * j - 20 * Math.sin(angle + 1);
   const dx = a * Math.cos(angle) - b * Math.sin(angle);
   const dy = a * Math.sin(angle) + b * Math.cos(angle);
-  const w = 36 + variance,
-    h = 100 + variance;
-  const spot =
-    ((4.4 + Math.sin(angle)) *
-      Math.exp(-0.5 * ((dx * dx) / w + (dy * dy) / h))) /
-    Math.sqrt(w * h);
-  // When the blur spans many pores, approach their mean transmission.
-  return 0.0065 + (background + spot - 0.0065) * Math.exp(-variance / 1200);
+  return pore(dx, dy, variance, 6, 4.4 + Math.sin(angle), background, 0.0065);
 }
 
-export const bins = 64;
+export const bins = 160;
 const fieldUm = 137.5; // Camera field referred to the input of its 40× relay.
 const pitch = fieldUm / bins;
 const dark = 4000;
+// The camera relay has a circular field. Spread the dark rate over its active area.
+const xAt = (k: number) => (k % bins) + 0.5 - bins / 2;
+const yAt = (k: number) => bins / 2 - Math.floor(k / bins) - 0.5;
+const active = Uint8Array.from({ length: bins * bins }, (_, i) =>
+  Number(Math.hypot(xAt(i), yAt(i)) < bins / 2),
+);
+const darkPerBin = dark / active.reduce((sum, n) => sum + n, 0);
 
 export function ghostImage(items: Assembly[], beams: Beam[]) {
   const camera = items.find((a) => a.optic === "TimeCamera");
@@ -133,7 +180,7 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
   const residual = delayPs - delay;
   const accepted =
     cdf((residual + gatePs / 2) / sigma) - cdf((residual - gatePs / 2) / sigma);
-  const count = bins * bins;
+  const count = active.length;
   const illumination = new Float32Array(count),
     blank = new Float32Array(count),
     transmitted = new Float32Array(count);
@@ -156,11 +203,18 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
         (1 - Math.exp(-2 * (75 / disk.radius) ** 2))
       );
     }
+    const patch = leaf?.part.sorghum ? sorghum : fern;
     const transmission = (u: number, v: number) =>
-      leaf ? fern(leaf, u, v) : 1;
+      leaf
+        ? patch(
+            leaf.x + u * leaf.scale - (leaf.part.leafXUm ?? 0),
+            leaf.y + v * leaf.scale - (leaf.part.leafYUm ?? 0),
+            (leaf.radius / 2) ** 2,
+          )
+        : 1;
     for (let k = 0; k < count; k++) {
-      const x = (k % bins) + 0.5 - bins / 2,
-        y = bins / 2 - Math.floor(k / bins) - 0.5;
+      const x = xAt(k),
+        y = yAt(k);
       const u = x * step,
         v = y * step;
       const flux = density(u, v);
@@ -194,12 +248,21 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
   const joint = project(transmitted);
   const scale = rate * 0.08 * efficiency(signal);
   const singles = cameraFlux.map(
-    (n) => (n * scale + (camera ? dark / count : 0)) * exposureS,
+    (n, i) => active[i] * (n * scale + (camera ? darkPerBin : 0)) * exposureS,
   );
   const cameraRate = singles.reduce((a, b) => a + b, 0) / exposureS;
-  const matches = joint.map((n) => n * scale * eta * accepted * exposureS);
+  // Effective spectral and spatial overlap, chosen for ~80:1 peak to
+  // baseline at the default leaf flux (Ryan et al., Fig. 1b).
+  const pairedScale = scale * eta * 0.063 * accepted * exposureS;
+  const counts = (n: number, i: number) => active[i] * n * pairedScale;
+  const matches = joint.map(counts);
   const trueRate = matches.reduce((a, b) => a + b, 0) / exposureS;
   const chance = bucketRate * gatePs * 1e-12;
+  // Both displays use this same exposure. Measure the accidental background
+  // in an independent window of equal duration away from the timing peak.
+  const { poisson } = shotNoise();
+  const raw = matches.map((n, i) => poisson(n + singles[i] * chance));
+  const background = singles.map((s) => poisson(s * chance));
   const status =
     !camera || !bucket
       ? "Add a time-tagging camera and bucket detector."
@@ -212,8 +275,8 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
             : accepted < 0.01
               ? "Timing mismatch. Match the delay to recover pairs."
               : !leaf
-                ? "Open beam · Insert a fern leaf before the bucket."
-                : "Fern leaf · 1527 nm transmission";
+                ? "Open beam · Insert a leaf before the bucket."
+                : title(leaf.part) + " · 1527 nm probe";
   return {
     status,
     delay,
@@ -227,14 +290,13 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
     accidentalRate: cameraRate * chance,
     singles,
     matches,
-    chance,
+    raw,
+    background,
     field:
       sensor && leaf && Math.abs(sensor.scale) > 1e-6
         ? fieldUm * Math.abs(leaf.scale / sensor.scale)
         : 0,
-    reference: project(blank).map(
-      (n) => n * scale * eta * accepted * exposureS,
-    ),
+    reference: project(blank).map(counts),
   };
 }
 
@@ -242,21 +304,17 @@ export function ghostPixels(
   result: ReturnType<typeof ghostImage>,
   mode: string,
 ) {
-  const { poisson } = shotNoise();
-  const { singles, matches, chance, reference } = result;
-  const data = singles.map((s, i) => {
-    if (mode === "singles") return poisson(s);
-    const n = poisson(matches[i] + s * chance);
-    return mode === "pairs" ? n : n - poisson(s * chance);
-  });
-  // Subtract an equal-duration offset gate. Smooth both histograms before
-  // dividing by the expected blank exposure through the same collection optics.
+  const { singles, raw, background, reference } = result;
   const corrected = mode === "transmission";
-  const image = corrected ? blur(data, bins, 1.1) : data;
+  let image: Float32Array =
+    mode === "singles" ? singles.map(shotNoise().poisson) : raw;
   if (corrected) {
-    const flat = blur(reference, bins, 1.1);
+    // Smooth both histograms below the optical resolution before division.
+    const smooth = (data: Float32Array) => blur(data, bins, 0.85);
+    const flat = smooth(reference);
+    image = smooth(raw.map((n, i) => n - background[i]));
     for (let i = 0; i < image.length; i++)
-      image[i] = flat[i] >= 1 ? Math.max(0, image[i] / flat[i]) : 0;
+      image[i] = active[i] && flat[i] >= 1 ? image[i] / flat[i] : 0;
   }
   const max = corrected ? (result.leaf ? 0.06 : 1) : Math.max(1, ...image);
   return { max, image: image.map((n) => clamp(n / max, 0, 1)) };
