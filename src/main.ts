@@ -78,6 +78,7 @@ import {
 import {
   instruments,
   assemblyFor,
+  matchArms,
   alignmentDiffuser,
   isInstrument,
   instrumentName,
@@ -1581,6 +1582,35 @@ function screenControls(a: Assembly) {
   toggle.onchange = () =>
     edit({ ...a, analyzerDeg: active ? undefined : partDefaults.analyzerDeg });
   if (active) setting(a, "analyzerDeg", "Analyzer angle", "°", "0.1");
+  if (!project.assemblies.some((part) => part.role === "Beam splitter")) return;
+  addControls('<button class="link" id="matchArms">Match arm lengths</button>');
+  button("matchArms").onclick = () => {
+    const items = project.assemblies;
+    const options = matchArms(items, project.table, a);
+    if (!options.length)
+      return notice(
+        "No closer fit. Check the path difference, both returns and mirror clearance.",
+      );
+    menu("Match optical paths");
+    addMenu(
+      "<p>Choose one end mirror to move. All other parts stay in place.</p>",
+    );
+    for (const { mirror, next, residual } of options) {
+      const target =
+        next.stageMm !== mirror.stageMm
+          ? "Stage " + stageReading(next.stageMm!) + " µm"
+          : "X " + next.xMm + " · Y " + next.yMm + " mm";
+      const um = (1000 * residual).toFixed(3);
+      addRow({
+        name: title(mirror) + " · " + (items.indexOf(mirror) + 1),
+        detail: target + " · Remaining difference " + um + " µm",
+        action: () => {
+          close();
+          updatePart(mirror, next);
+        },
+      });
+    }
+  };
 }
 const partDefaults = {
   analyzerDeg: 45,

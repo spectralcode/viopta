@@ -105,7 +105,7 @@ While editing, preview visual changes in the browser or run the closest test. Ch
 
 Start with a measurable question. Extend the existing model, check a reference case and expose the result through the same controls for custom projects and examples. During review, identify what the change simplified.
 
-- Match arm lengths at the mirror faces while respecting locked parts. Preview changes to multiple assemblies before changing their beam height together.
+- Preview changes to multiple assemblies before changing their beam height together.
 - Add custom boxes and cylinders with connector clearance. Flag unknown mounting details.
 - Export a dimensioned top view and a parts list that distinguishes included hardware, unresolved fittings and virtual items.
-- Evaluate local CAD import and browser autosave. Validate polarization, partial coherence and tolerances separately.
+- Evaluate local CAD import and browser autosave. Validate partial coherence and tolerances separately.

@@ -1952,14 +1952,18 @@ export function incident(
 }
 
 // A single readout uses the same physical paths as the interactive table.
-export function trace(items: Assembly[], size: Table = defaultTable) {
-  const detector = items.find((a) => a.role === "Screen");
+export function trace(
+  items: Assembly[],
+  size: Table = defaultTable,
+  detector = items.find((a) => a.role === "Screen"),
+  chiefOnly = false,
+) {
   if (!detector) return;
   return incident(
     detector,
     items
       .filter((a) => a.optic === "Source")
-      .flatMap((a) => traceBranches(a, items, size)),
+      .flatMap((a) => traceBranches(a, items, size, chiefOnly)),
   );
 }
 

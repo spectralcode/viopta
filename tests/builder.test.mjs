@@ -6,6 +6,7 @@ import {
   standardAssembly,
 } from "../src/catalog.ts";
 import {
+  matchArms,
   michelson,
   oct,
   assemblyFor,
@@ -23,6 +24,26 @@ import { balanced, scan } from "../src/oct.ts";
 import { detectorScans } from "../src/microscope.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { alternatives, partList } from "../src/parts.ts";
+
+test("matching optical paths offers only feasible single-mirror moves and accounts for the stage", () => {
+  const items = michelson();
+  const original = structuredClone(items);
+  const match = () => matchArms(items, defaultTable, items[4]);
+  const options = match();
+  assert.deepEqual(items, original);
+  assert.equal(options.length, 1);
+  const [{ mirror, next, residual }] = options;
+  assert.equal(mirror, items[1]);
+  assert.equal(next.yMm, 337.5);
+  assert.ok(residual < 1e-9);
+  items[1] = next;
+  assert.deepEqual(match(), []);
+  items[0].stageMm = 0.000133;
+  const stage = match().find((o) => o.mirror === items[0]);
+  assert.ok(Math.abs(stage.next.stageMm) < 1e-9);
+  items[1].heightMm += 50;
+  assert.deepEqual(match(), []);
+});
 
 test("replacing a mount support preserves the optic settings and alignment", () => {
   const lens = {

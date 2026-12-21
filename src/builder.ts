@@ -7,6 +7,11 @@ import {
   defaultMirror,
   defaultTable,
   defaultObjective,
+  carriage,
+  fineStepMm,
+  fitsTable,
+  overlaps,
+  snap,
   foldMirror,
   focalLength,
   isObjective,
@@ -25,7 +30,7 @@ import {
   type Optic,
 } from "./catalog.ts";
 import { broadband, defaults, glassIndex, sweptSource } from "./source.ts";
-import { focusingOptic, traceFree } from "./interference.ts";
+import { focusingOptic, trace, traceFree } from "./interference.ts";
 import {
   gratingAngle,
   spectralDefaults,
@@ -272,6 +277,60 @@ export function michelson(heightMm = defaultHeightMm): Assembly[] {
     place("Screen", 287.5, 62.5),
     { ...row("LB1471", 187.5), rotationRad: Math.PI / 2 },
   ];
+}
+
+// A normal end mirror changes the round trip by twice its displacement.
+// Re-trace each proposed edit before offering it, keeping every other part fixed.
+export function matchArms(items: Assembly[], size: Table, screen: Assembly) {
+  const returns = (layout: Assembly[]) => trace(layout, size, screen, true);
+  const fields = returns(items);
+  if (!fields?.b || fields.count !== 2) return [];
+  const { a, b } = fields;
+  const splitter = a.route.find((p) => p.role === "Beam splitter");
+  if (
+    !splitter ||
+    ![a, b].every(
+      (p) => p.route.indexOf(splitter) !== p.route.lastIndexOf(splitter),
+    )
+  )
+    return [];
+  const options = [];
+  for (const [arm, other] of [
+    [a, b],
+    [b, a],
+  ]) {
+    const mirrors = arm.route.filter(
+      (p) => opticType(p.optic) === "Mirror" && !other.route.includes(p),
+    );
+    if (mirrors.length !== 1 || foldMirror(mirrors[0])) continue;
+    const mirror = mirrors[0];
+    const shift = (arm.opticalLength - other.opticalLength) / 2;
+    const dx = Math.sin(mirror.rotationRad) * shift,
+      dy = -Math.cos(mirror.rotationRad) * shift;
+    const axis = carriage(mirror, 1);
+    const travel = (mirror.stageMm ?? 0) + dx * axis.x + dy * axis.y;
+    const stage =
+      mirror.stageMm !== undefined &&
+      Math.abs(travel) <= micrometer.limitMm &&
+      Math.abs(dx * axis.y - dy * axis.x) < 1e-8;
+    const next = stage
+      ? { ...mirror, stageMm: Number(travel.toFixed(6)) }
+      : snap(mirror, mirror.xMm + dx, mirror.yMm + dy, "fine", size);
+    const rest = items.filter((p) => p !== mirror);
+    if (!fitsTable(next, size) || overlaps(next, rest)) continue;
+    const trial = returns(items.map((p) => (p === mirror ? next : p)));
+    if (
+      !trial?.b ||
+      trial.count !== 2 ||
+      trial.a.source !== a.source ||
+      ![trial.a, trial.b].some((path) => path.route.includes(next))
+    )
+      continue;
+    const residual = Math.abs(trial.a.opticalLength - trial.b.opticalLength);
+    if (residual <= 2 * fineStepMm && residual < 2 * Math.abs(shift) - 1e-9)
+      options.push({ mirror, next, residual });
+  }
+  return options;
 }
 
 // Equal air paths to the recombiner at zero sample depth.
