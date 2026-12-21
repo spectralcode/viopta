@@ -158,7 +158,7 @@ Use millimeters for geometry, radians for calculations and nanometers for wavele
 
 ## Commits
 
-Keep one change per commit, including its tests and documentation. Use `type: short imperative summary` in lowercase, preserving product names and part numbers. Omit the final period. Use `feat` for features, `fix` for bugs, `refactor` for internal changes, `test` for tests, `docs` for documentation and `chore` for tooling. Add a body only when the reason or a compatibility change needs explanation.
+Keep one change per commit, including its tests and documentation. Use `type: short imperative summary` in lowercase, preserving product names and part numbers. Omit the final period. Use `feat` for features, `fix` for bugs, `refactor` for internal changes, `test` for tests, `docs` for documentation and `upkeep` for maintenance and tooling. Add a body only when the reason or a compatibility change needs explanation.
 
 - `feat: match new mirrors to the beam height`
 - `fix: preserve center height when replacing a post`
