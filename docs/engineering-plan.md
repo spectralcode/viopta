@@ -79,6 +79,14 @@ Check the [beam splitter phase convention](https://www.pas.rochester.edu/~howell
 - **Speed** — Test both modes on the same integrated GPU at 1920 × 1080 with 50 mounted optics and live paths. Record the device and browser. Aim for at least 30 frames/s during a drag in Fast and a path update within 100 ms. Verify a fresh Fast load skips detailed assets and an idle view stops drawing.
 - **Add** — In each mode, open the confocal example on a fresh page. The first click on **Add** should show searchable previews without a WebGL draw. Start placing a post assembly and click **Add** again. Verify that only the pending assembly disappears and the original scan returns.
 
+## Development checks
+
+While editing, preview visual changes in the browser or run the closest test. Check affected features before finishing. Use `npm test` for changes that span the app. GitHub runs the full suite on pushes and pull requests.
+
+- `npm test -- lenses.test.mjs` runs one file from `tests/`.
+- `npm test -- --test-name-pattern="adding a detector" microscope.test.mjs` runs matching tests in one file.
+- `npm test -- --watch lenses.test.mjs` reruns the file as you edit.
+
 ## Release checks
 
 - Test the Michelson workflow, undo, redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
