@@ -195,6 +195,7 @@
             <span><kbd>H</kbd> Hide keys</span>
           </div>
         </div>
+        <div id="beamMarker" aria-hidden="true" hidden></div>
         <svg id="guide" aria-hidden="true"><path /></svg>
         <div id="translate" hidden></div>
         <svg id="rotationGuide" aria-hidden="true">
@@ -670,9 +671,17 @@
           <details id="beamReadout" hidden>
             <summary>Beam paths</summary>
             <select id="beamPath" aria-label="Beam path"></select>
+            <div id="beamSeek" hidden>
+              <div id="beamDistance"></div>
+              <div class="beamSteps">
+                <button id="beamPrev" aria-label="Previous point" title="Previous point on the path">‹</button>
+                <input id="beamRange" type="range" min="0" max="1" value="1" step="any" aria-label="Distance from source in millimeters" />
+                <button id="beamNext" aria-label="Next point" title="Next point on the path">›</button>
+              </div>
+            </div>
             <div id="beamValues"></div>
             <small id="beamHint"></small>
-            <button id="exportPaths" class="link">Export all paths as CSV</button>
+            <button id="exportPaths" class="link">Export all path endpoints as CSV</button>
           </details>
           <div id="inspector"></div>
           <button id="info" data-icon="info">Model compatibility</button>

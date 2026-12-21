@@ -8,10 +8,64 @@ import {
   michelson,
 } from "../src/builder.ts";
 import { defaultTable } from "../src/catalog.ts";
-import { defaults } from "../src/source.ts";
-import { simulate } from "../src/simulation.ts";
+import { defaults, glassIndex } from "../src/source.ts";
+import { inspectBeam, simulate } from "../src/simulation.ts";
 import { scanPixels } from "../src/samples.ts";
 import { pattern, trace } from "../src/interference.ts";
+
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+
+test("a thin lens focuses one or both axes with the expected waist and divergence", () => {
+  const rig = michelson();
+  const r = defaults.diameterMm / 2,
+    theta = (defaults.wavelengthNm * 1e-6) / (Math.PI * r);
+  const d = rig[5].xMm - rig[2].xMm,
+    f = 100;
+  // At the back focal plane the radius is f times the incident angular spread.
+  const slope = Math.hypot(r / f, theta * (1 - d / f));
+  for (const optic of ["Generic", "Cylinder"]) {
+    const lens = { ...rig[5], optic, horizontal: true, focalLengthMm: f };
+    const {
+      paths: [p],
+    } = structuredClone(
+      simulate({ assemblies: [rig[2], lens], table: defaultTable }),
+    );
+    const plane = inspectBeam(p, d + f);
+    near(plane.point.x, lens.xMm + f);
+    near(plane.horizontal.diameterMm, 2 * f * theta);
+    near(plane.horizontal.farFieldMrad, 1000 * slope);
+    near(plane.horizontal.waistDiameterMm, (2 * r * theta) / slope);
+    near(
+      plane.vertical.diameterMm,
+      optic === "Generic" ? 2 * f * theta : 2 * Math.hypot(r, (d + f) * theta),
+    );
+    const waist = inspectBeam(p, d + f + plane.horizontal.waistOffsetMm);
+    near(waist.horizontal.diameterMm, plane.horizontal.waistDiameterMm);
+    near(waist.horizontal.waistOffsetMm, 0);
+    near(inspectBeam(p, d).horizontal.farFieldMrad, 1000 * theta);
+  }
+});
+
+test("glass contributes optical distance and splitter power changes only after the coating", () => {
+  const rig = michelson();
+  const {
+    paths: [path],
+  } = simulate({ assemblies: rig, table: defaultTable });
+  const [entry, exit] = path.sections;
+  const mid = (entry.endMm + exit.endMm) / 2;
+  const glass = inspectBeam(path, mid);
+  assert.equal(glass.medium, "glass");
+  assert.equal(glass.horizontal, undefined);
+  near(
+    glass.opticalPathLengthMm,
+    entry.endMm + (mid - entry.endMm) * glassIndex(defaults.wavelengthNm),
+  );
+  const splitter =
+    rig.find((a) => a.role === "Beam splitter").xMm -
+    rig.find((a) => a.optic === "Source").xMm;
+  near(inspectBeam(path, splitter).incidentMw, defaults.powerMw);
+  near(inspectBeam(path, splitter + 1).incidentMw, defaults.powerMw / 2);
+});
 
 test("the simulation returns transferable data for every example without editing the project", () => {
   for (const [name, measurement] of Object.entries(examples)) {
@@ -34,6 +88,17 @@ test("the simulation returns transferable data for every example without editing
       ),
       name,
     );
+    const paths = result.paths.filter((p) => !p.guideNm);
+    assert.equal(paths.length, result.readings.length);
+    for (const [i, row] of result.readings.entries()) {
+      const end = inspectBeam(paths[i], row.lengthMm);
+      near(end.opticalPathLengthMm, row.opticalPathLengthMm);
+      near(end.horizontal.diameterMm, row.endWidthMm);
+      near(end.vertical.diameterMm, row.endHeightMm);
+      assert.equal(end.incidentMw, row.incidentMw);
+      if (row.incidentMw === null)
+        assert.equal(inspectBeam(paths[i], 0).incidentMw, null);
+    }
     if (result.line)
       assert.equal(result.paths.length, result.readings.length + 2);
   }

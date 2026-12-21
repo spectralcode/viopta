@@ -49,6 +49,7 @@ import {
 import {
   simulate,
   pathData,
+  inspectBeam,
   type Simulation,
   type BeamPath,
 } from "./simulation";
@@ -72,7 +73,16 @@ import { bins, type ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
-import { byId, button, downloadText, select as selectField } from "./controls";
+import {
+  byId,
+  button,
+  control,
+  details,
+  downloadText,
+  fill,
+  input,
+  select as selectField,
+} from "./controls";
 const canvas = document.querySelector("canvas")!;
 const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
 if (!context) byId("unavailable").hidden = false;
@@ -641,7 +651,26 @@ function drawSlide(
   ctx.stroke();
 }
 
-function showReadings(rows: Simulation["readings"]) {
+const beamPanel = details("beamReadout");
+const marker = byId("beamMarker");
+let inspectedPoint: T.Vector3 | undefined;
+beamPanel.ontoggle = draw;
+byId("beamDistance").innerHTML = control("probeMm", "From source", 0);
+const probe = input("probeMm"),
+  range = input("beamRange");
+probe.min = "0";
+probe.step = "any";
+
+function formatAxes(x: number, y: number, unit: string) {
+  const format = (n: number) =>
+    Math.abs(n) < 1e-9 ? 0 : Number(n.toPrecision(5));
+  const a = format(x),
+    b = format(y);
+  return (a === b ? a : a + " / " + b) + " " + unit;
+}
+function showReadings({ readings: rows, paths }: Simulation) {
+  // Spectral guides are for rendering only.
+  const measured = paths.filter((beam) => !beam.guideNm);
   const path = selectField("beamPath");
   const values = byId("beamValues");
   const save = button("exportPaths");
@@ -663,40 +692,90 @@ function showReadings(rows: Simulation["readings"]) {
       rows.findIndex((r) => r.stop === "Screen"),
     );
   path.hidden = save.hidden = !rows.length;
-  const update = () => {
-    const r = rows[path.selectedIndex];
+  const prev = button("beamPrev"),
+    next = button("beamNext");
+  const row = (name: string, value: string) => {
+    const o = document.createElement("output");
+    o.textContent = value;
+    values.append(name, o);
+  };
+  function update(distance = Infinity) {
+    const r = rows[path.selectedIndex],
+      beam = measured[path.selectedIndex];
     values.replaceChildren();
+    byId("beamSeek").hidden = !r?.lengthMm;
+    inspectedPoint = undefined;
     if (!r) {
       hint.textContent = "Turn on a light source to measure its paths.";
       return;
     }
-    const row = (name: string, value: string) => {
-      const o = document.createElement("output");
-      o.textContent = value;
-      values.append(name, o);
-    };
+    const at = Math.min(r.lengthMm, Math.max(0, distance));
+    probe.max = range.max = String(r.lengthMm);
+    range.value = String(at);
+    probe.value = String(Number(at.toFixed(6)));
+    if (r.lengthMm) fill(range);
+    prev.disabled = at === 0;
+    next.disabled = at === r.lengthMm;
+    const stops = beam.sections.map((s) => s.endMm);
+    prev.onclick = () => seek(stops.filter((d) => d < at).at(-1) ?? 0);
+    next.onclick = () => seek(stops.find((d) => d > at));
+    const sample = inspectBeam(beam, at);
     const mm = (v: number) => Number(v.toFixed(6)) + " mm";
     row("Wavelength", r.wavelengthNm + " nm");
-    row("Path length", mm(r.lengthMm));
-    row("Optical path", mm(r.opticalPathLengthMm));
-    const w = Number(r.endWidthMm.toPrecision(5)),
-      h = Number(r.endHeightMm.toPrecision(5));
-    row("End envelope", w === h ? "Ø " + w + " mm" : w + " × " + h + " mm");
-    if (r.incidentMw !== null) row("Incident power", formatPower(r.incidentMw));
+    row("Total path length", mm(r.lengthMm));
+    if (!sample) {
+      hint.textContent = "No propagation distance.";
+      return;
+    }
+    inspectedPoint = new T.Vector3().copy(sample.point);
+    row("Optical path here", mm(sample.opticalPathLengthMm));
+    const { horizontal: h, vertical: v } = sample;
+    if (!h || !v) {
+      hint.textContent =
+        "Inside " +
+        (sample.medium === "objective" ? "the objective" : "glass") +
+        ". Inspect the entrance or exit for beam size.";
+      return;
+    }
+    row("Beam diameter", formatAxes(h.diameterMm, v.diameterMm, "mm"));
+    if (h.waistDiameterMm !== undefined && v.waistDiameterMm !== undefined) {
+      row(
+        "Waist diameter",
+        formatAxes(h.waistDiameterMm, v.waistDiameterMm, "mm"),
+      );
+      row("Waist offset", formatAxes(h.waistOffsetMm, v.waistOffsetMm, "mm"));
+      row("Divergence", formatAxes(h.farFieldMrad, v.farFieldMrad, "mrad"));
+    }
+    if (sample.incidentMw != null)
+      row("Incident power", formatPower(sample.incidentMw));
     if (r.total) row("Rays off path", r.clipped + " / " + r.total);
     hint.textContent =
-      (r.branch ? "At splitters, T = transmission and R = reflection. " : "") +
-      "Nominal beam size at the end of the path. " +
-      (r.total ? "Ray counts do not measure power loss." : "Chief ray only.");
-  };
-  path.onchange = update;
+      (beam.line ? "Horizontal / vertical. " : "") +
+      (h.waistDiameterMm !== undefined
+        ? "The waist assumes free propagation. Positive offsets point ahead. Divergence is a half-angle. "
+        : "") +
+      (r.branch ? "T transmits, R reflects. " : "") +
+      (r.total ? "Ray counts apply to the whole path." : "Chief ray only.");
+  }
+  function seek(mm?: number) {
+    update(mm);
+    draw();
+  }
+  path.onchange = () => seek();
+  range.oninput = () => seek(range.valueAsNumber);
+  probe.onchange = () =>
+    seek(probe.value ? probe.valueAsNumber : range.valueAsNumber);
   save.onclick = () =>
     downloadText(
       "viopta-beam-paths.csv",
       beamCsv(rows),
       "text/csv;charset=utf-8",
     );
-  update();
+  update(
+    path.value === previous && +range.value < +range.max
+      ? range.valueAsNumber
+      : undefined,
+  );
 }
 
 function requestSimulation() {
@@ -760,6 +839,7 @@ function updateSimulation() {
 }
 
 function clearBeams() {
+  inspectedPoint = undefined;
   retired.push(...beams.children);
   beams.clear();
   beamSegments.length = 0;
@@ -774,7 +854,7 @@ function display(result: Simulation, pendingVolume?: Assembly) {
   const { focus, results } = result;
   paths.hidden = !result.hasSource && !result.hasKit;
   byId("beamReadout").hidden = paths.hidden;
-  showReadings(result.readings);
+  showReadings(result);
   detector.show(undefined);
   if (result.trap) showTrap(result.trap);
   if (result.ao) showFibers();
@@ -1899,6 +1979,12 @@ function positionOutline(a: Assembly) {
   outline.rotation.z = a.baseRotationRad ?? 0;
 }
 function overlay() {
+  marker.hidden = !beamPanel.open || beamPanel.hidden || !inspectedPoint;
+  if (!marker.hidden && inspectedPoint) {
+    const p = project(inspectedPoint);
+    marker.style.left = p.x + "px";
+    marker.style.top = p.y + "px";
+  }
   const a = items[selected];
   assemblyArrows(a);
   const visible =

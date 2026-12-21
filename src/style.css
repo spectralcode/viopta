@@ -1055,6 +1055,37 @@ aside {
   width: 100%;
   margin: 10px 0;
 }
+#beamMarker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 15px;
+  height: 15px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 1px 5px #0009;
+  pointer-events: none;
+}
+#beamDistance .control {
+  margin: 0;
+}
+#beamDistance .number {
+  width: 144px;
+}
+.beamSteps {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0 10px;
+}
+.beamSteps button {
+  width: 30px;
+  height: 28px;
+  font-size: 20px;
+  padding: 0;
+  flex: none;
+}
 #beamValues {
   display: grid;
   grid-template-columns: auto 1fr;

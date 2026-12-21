@@ -172,7 +172,16 @@ export const mirrorPoint = (a: Assembly) =>
 export const xyz = ({ x, y, z }: V) => ({ x, y, z });
 
 type Medium = "air" | "glass" | "objective";
-export function beamPath(start: V, source: Assembly) {
+// Free-space propagation measured from the current plane, before the next optic.
+function beamFocus(wave: ReturnType<typeof envelope>) {
+  const { focus, radiusAt, slopeSquared } = wave;
+  return {
+    distance: focus,
+    waist: radiusAt(focus),
+    slope: Math.sqrt(slopeSquared),
+  };
+}
+export function beamPath(start: V, source: Emitter) {
   const light = lightFor(source);
   const fiberSystem =
     source.optic === "Probe" ||
@@ -193,6 +202,12 @@ export function beamPath(start: V, source: Assembly) {
     index: number;
   }[] = [];
   const sections: {
+    endMm: number;
+    opticalEndMm: number;
+    refractiveIndex: number;
+    incidentMw: number | null;
+    focus?: ReturnType<typeof beamFocus>;
+    verticalFocus?: ReturnType<typeof beamFocus>;
     verticalSpread: number;
     weight: number;
     spread: number;
@@ -216,9 +231,7 @@ export function beamPath(start: V, source: Assembly) {
     scanMm: 0,
     lineCenterMm: 0,
     lineRadius: 0,
-    lineFocus: undefined as
-      | { distance: number; waist: number; slope: number }
-      | undefined,
+    lineFocus: undefined as ReturnType<typeof beamFocus> | undefined,
     slit: undefined as ReturnType<typeof slitField> | undefined,
     transverse,
     receiver: undefined as Assembly | undefined,
@@ -247,9 +260,18 @@ export function beamPath(start: V, source: Assembly) {
     opticalLength: 0,
     lensCount: 0,
   };
-  function add(p: V, medium: Medium = "air") {
+  function add(p: V, medium: Medium = "air", index = 1, remaining = 0) {
     const length = p.distanceTo(path.at(-1)!);
     sections.push({
+      endMm: beam.length - remaining,
+      opticalEndMm: beam.opticalLength - remaining * index,
+      refractiveIndex: index,
+      incidentMw: source.relativePower
+        ? null
+        : output(light) * beam.weight * transverse.power,
+      focus: medium === "air" ? beamFocus(wave) : undefined,
+      verticalFocus:
+        medium === "air" && beam.line ? beamFocus(vertical) : undefined,
       verticalSpread: vertical.slopeSquared * length ** 2,
       weight: beam.weight,
       spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
@@ -343,11 +365,13 @@ export function beamPath(start: V, source: Assembly) {
       return q.z <= 0 && Math.abs(q.dot(side)) < 12.5 ? 0 : 1;
     });
   }
-  function advance(p: V, normal?: V) {
+  function advance(p: V, normal?: V, delayMm = 0) {
     const last = path.at(-1)!,
       distance = last.distanceTo(p);
     beam.length += distance;
-    beam.opticalLength += distance;
+    // The model eye distributes its specified optical delay over the pupil-to-retina path.
+    beam.opticalLength += distance + delayMm;
+    const index = distance ? 1 + delayMm / distance : 1;
     const focus =
       beam.line && vertical.focus > 0.001 && vertical.focus < distance - 0.001
         ? vertical.focus
@@ -355,14 +379,19 @@ export function beamPath(start: V, source: Assembly) {
     if (focus > 0.001 && focus < distance - 0.001) {
       wave.travel(focus);
       vertical.travel(focus);
-      add(last.clone().lerp(p, focus / distance));
+      add(
+        last.clone().lerp(p, focus / distance),
+        "air",
+        index,
+        distance - focus,
+      );
       wave.travel(distance - focus);
       vertical.travel(distance - focus);
     } else {
       wave.travel(distance);
       vertical.travel(distance);
     }
-    add(p);
+    add(p, "air", index);
     if (normal)
       spots.push({
         index: path.length - 1,
@@ -375,7 +404,7 @@ export function beamPath(start: V, source: Assembly) {
     const distance = path.at(-1)!.distanceTo(p);
     beam.length += distance;
     beam.opticalLength += distance * n;
-    add(p, medium);
+    add(p, medium, n);
   }
   function lens(a: Assembly, entry: V, p: V, n: number, incident: V, exit: V) {
     const normal = facing(a);
@@ -973,8 +1002,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       beam.scanMm = target.clone().sub(center(hit)).dot(side);
       beam.lineCenterMm = target.z - hit.heightMm;
       beam.thinLens(retinaDistanceMm);
-      beam.advance(target);
-      beam.opticalLength += retinaDistanceMm * (index - 1);
+      beam.advance(target, undefined, retinaDistanceMm * (index - 1));
     }
     p.copy(target);
     if (!split?.()) return "Retinal phantom";
@@ -1223,12 +1251,7 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
           beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
           beam.lineCenterMm = p.z - point.z;
           beam.lineRadius = beam.vertical.radius;
-          const { focus, radiusAt, slopeSquared } = beam.wave;
-          beam.lineFocus = {
-            distance: focus,
-            waist: radiusAt(focus),
-            slope: Math.sqrt(slopeSquared),
-          };
+          beam.lineFocus = beamFocus(beam.wave);
           beam.wave.startImage();
           beam.vertical.startImage();
         }

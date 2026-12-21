@@ -60,6 +60,59 @@ export function pathData(beam: TracedPath, size: Table, guideNm?: number) {
 }
 export type BeamPath = ReturnType<typeof pathData>;
 
+// At an interface, report the incoming beam. Element delays belong to the next segment.
+export function inspectBeam(beam: BeamPath, distanceMm: number) {
+  const { sections, path, radii, heights, line } = beam;
+  const last = sections.at(-1);
+  if (!last) return;
+  const at = Math.max(0, Math.min(distanceMm, last.endMm));
+  const index =
+    at === last.endMm
+      ? sections.length - 1
+      : sections.findIndex((s) => s.endMm >= at);
+  const section = sections[index];
+  const start = sections[index - 1]?.endMm ?? 0;
+  const remaining = section.endMm - at;
+  const fraction =
+    section.endMm > start ? (at - start) / (section.endMm - start) : 1;
+  const a = path[index],
+    b = path[index + 1];
+  const point = {
+    x: a.x + (b.x - a.x) * fraction,
+    y: a.y + (b.y - a.y) * fraction,
+    z: a.z + (b.z - a.z) * fraction,
+  };
+  const { medium, focus, verticalFocus, incidentMw, opticalEndMm } = section;
+  const opticalPathLengthMm =
+    opticalEndMm - remaining * section.refractiveIndex;
+  if (!focus && remaining > 0) return { point, medium, opticalPathLengthMm };
+  function axis(mode: typeof focus, endRadius: number) {
+    if (!mode) return { diameterMm: 2 * endRadius };
+    const waistOffsetMm = mode.distance + remaining;
+    return {
+      diameterMm:
+        2 *
+        (remaining
+          ? Math.hypot(mode.waist, mode.slope * waistOffsetMm)
+          : endRadius),
+      waistDiameterMm: 2 * mode.waist,
+      waistOffsetMm,
+      farFieldMrad: 1000 * mode.slope,
+    };
+  }
+  const horizontal = axis(focus, radii[index + 1]);
+  return {
+    point,
+    medium,
+    incidentMw,
+    opticalPathLengthMm,
+    horizontal,
+    vertical: line
+      ? axis(verticalFocus ?? focus, heights[index + 1])
+      : horizontal,
+  };
+}
+
 function receivers(items: Assembly[], beams: Beam[], sweep: boolean) {
   const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
   const { plus, minus } = receiverChannels(items, beams, swept);
@@ -297,7 +350,6 @@ export function simulate(
 export type Simulation = ReturnType<typeof simulate>;
 function beamReading(beam: TracedPath, start: string) {
   const { light, stop, branch = "", clipped = 0, total = 0 } = beam;
-  const last = beam.sections.at(-1);
   return {
     source: start,
     branch,
@@ -307,10 +359,7 @@ function beamReading(beam: TracedPath, start: string) {
     opticalPathLengthMm: beam.opticalLength,
     endWidthMm: 2 * beam.radii.at(-1)!,
     endHeightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
-    incidentMw:
-      last && !beam.source?.relativePower
-        ? output(light) * last.weight * last.fraction
-        : null,
+    incidentMw: beam.sections.at(-1)?.incidentMw ?? null,
     clipped,
     total,
   };

@@ -119,7 +119,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Active sweep | `dutyPercent` | Percentage of the sweep period spent acquiring data. |
 | Sweep law | `linearK` | Linear in wavenumber k when true and wavelength λ otherwise. |
 | Power | `powerMw` | Optical power emitted by the source in milliwatts. |
-| Beam diameter | `diameterMm` | Diameter at the source aperture, measured at 1/e² intensity for a Gaussian. |
+| Beam diameter | `diameterMm` | Nominal diameter at the source or inspection point, measured at 1/e² intensity for a Gaussian. |
 | Bandwidth | `bandwidthNm` | Full spectral width at half maximum. For swept sources this is the instantaneous linewidth. |
 | Elevation | `elevationDeg` | Angle of the source above the table plane. |
 | Linear polarization | `polarizationDeg` | Source polarization angle relative to the horizontal. |
@@ -147,7 +147,10 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |
 | Beam paths | `readings` | One row per traced branch. T means transmission and R means reflection at a split. |
-| Incident power | `incidentMw` | Estimated power on the last segment of one path before the final interaction, in mW. Use `null` for paths with only relative intensity. |
+| Incident power | `incidentMw` | Estimated power on the selected segment in mW. The CSV uses the final segment. Use `null` for paths with only relative intensity. |
+| Waist diameter | `waistDiameterMm` | Minimum projected beam diameter under free propagation in mm. |
+| Waist offset | `waistOffsetMm` | Distance from the inspection point to the projected waist in mm, positive along propagation. |
+| Divergence | `farFieldMrad` | Magnitude of the far-field half-angle in mrad at the inspection point. |
 | End envelope | `endWidthMm`, `endHeightMm` | Nominal beam diameters at the path endpoint in mm. Clipping can change the intensity profile. |
 | Beam half-angle | `divergenceMrad` | Signed paraxial angle of the edge ray at the source. Positive diverges, negative converges. |
 | Center height | `heightMm` | Actual height of the optical center above the table. For a bare post, show **Post height** to its top. |

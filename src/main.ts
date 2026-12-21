@@ -572,7 +572,7 @@ function measureMenu() {
     });
   addRow({
     name: "Beam paths",
-    detail: "Inspect beam size, power and path length or export CSV",
+    detail: "Inspect beam size, waist and power along a path or export CSV",
     action: () => {
       const panel = details("beamReadout");
       if (panel.hidden) return catalogSearch("source");
