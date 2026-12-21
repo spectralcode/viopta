@@ -1799,13 +1799,33 @@ function postControls(a: Assembly) {
 }
 function inspect() {
   const a = current();
-  if (!a) {
+  if (!project.assemblies.length) {
     panel.innerHTML =
       '<h2>Empty table</h2><p>Choose parts from the catalog or select a measurement for step-by-step suggestions.</p><button id="empty" class="primary">Add to table</button><button id="emptyMeasure" class="link">Choose measurement</button>';
     button("emptyMeasure").onclick = measureMenu;
     button("empty").onclick = () => catalog();
     return;
   }
+  const list = `<button id="list" title="Assemblies on table">${icon("cube")}<h2>${a ? title(a) : "Select assembly"}</h2>${!a || project.assemblies.length > 1 ? icon("down") : ""}</button>`;
+  if (a) inspectAssembly(a, list);
+  else
+    panel.innerHTML = `<div class="heading">${list}</div><p>Click an assembly on the table or choose one from the list to edit its parts.</p>`;
+  button("list").onclick = () => {
+    menu("On the table");
+    for (const [i, b] of project.assemblies.entries())
+      addRow({
+        name: title(b),
+        image: view.thumbnail(b),
+        detail: `X ${b.xMm} · Y ${b.yMm} mm`,
+        active: i === selected,
+        action: () => {
+          inspectPart(i);
+          view.frame();
+        },
+      });
+  };
+}
+function inspectAssembly(a: Assembly, list: string) {
   const parts = partList(a),
     range = travel(a);
   const mirror =
@@ -1821,7 +1841,7 @@ function inspect() {
     aligned.xMm !== a.xMm ||
     aligned.yMm !== a.yMm;
   panel.innerHTML = `<div class="section"><div class="heading">
- <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
+ ${list}
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}">${icon("bin")}</button>
  </div>
  ${mirror ? `<details class="tilt" ${a.optic === "DM" ? "" : "open"}><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
@@ -1854,20 +1874,6 @@ function inspect() {
   }
   if (a.stageMm !== undefined) stageControls(a);
   if (a.post) postControls(a);
-  button("list").onclick = () => {
-    menu("On the table");
-    for (const [i, b] of project.assemblies.entries())
-      addRow({
-        name: title(b),
-        image: view.thumbnail(b),
-        detail: `X ${b.xMm} · Y ${b.yMm} mm`,
-        active: i === selected,
-        action: () => {
-          inspectPart(i);
-          view.frame();
-        },
-      });
-  };
   button("copy").onclick = () => place(a);
   button("delete").onclick = remove;
   if (a.kit) kitControls(a, a.kit, plate);
@@ -2208,10 +2214,9 @@ canvas.addEventListener(
       position(e, true);
       return;
     }
-    const { index: i, knob, screw } = view.hit(e);
+    const { index: i, knob } = view.hit(e);
     if (i === -1) {
-      if (screw && e.isPrimary) canvasPress = e;
-      else view.select(selected, "");
+      if (e.isPrimary) canvasPress = e;
       return;
     }
     e.stopImmediatePropagation();
@@ -2235,10 +2240,12 @@ canvas.addEventListener(
 canvas.addEventListener("pointerup", (e) => {
   const start = canvasPress;
   canvasPress = undefined;
-  if (e.button !== 0 || start?.pointerId !== e.pointerId || !view.hit(e).screw)
-    return;
-  view.recoverScrew(e);
-  notice("Finally got the screw out of there!");
+  if (e.button !== 0 || start?.pointerId !== e.pointerId) return;
+  const { index, screw } = view.hit(e);
+  if (screw && view.hit(start).screw) {
+    view.recoverScrew(e);
+    notice("Finally got the screw out of there!");
+  } else if (index === -1 && current()) inspectPart(-1);
 });
 canvas.addEventListener("pointermove", (e) => {
   if (
