@@ -105,9 +105,13 @@ function mesh(
   if (
     g instanceof T.LatheGeometry &&
     m instanceof T.MeshStandardMaterial &&
-    m.bumpMap
-  )
+    m.bumpMap &&
+    !g.userData.unwrapped
+  ) {
     unwrap(g);
+    g.attributes.uv.needsUpdate = true;
+    g.userData.unwrapped = true;
+  }
   const obj = new T.Mesh(g, m);
   obj.position.set(x, y, z);
   obj.castShadow = obj.receiveShadow = true;
@@ -368,7 +372,74 @@ function plate(
   });
   return g.translate(0, 0, bevel);
 }
-function ring(
+// Only fixed catalog dimensions belong here. Each copy keeps its own
+// transforms, materials and hover state, but shares the same GPU buffers.
+function sharedGeometry<Args extends unknown[]>(
+  build: (...args: Args) => T.BufferGeometry,
+) {
+  const shapes = new Map<string, T.BufferGeometry>();
+  return (...args: Args) => {
+    const key = args.join();
+    let shape = shapes.get(key);
+    if (!shape) {
+      shape = build(...args);
+      shape.userData.shared = true;
+      shapes.set(key, shape);
+    }
+    return shape;
+  };
+}
+
+const boltHead = sharedGeometry(
+  (r: number, h: number, socket: boolean, real: boolean) => {
+    const bevel = real ? Math.min(0.32, h * 0.16) : 0;
+    const shape = new T.Shape();
+    shape.absarc(0, 0, r - bevel, 0, turn, false);
+    if (socket) shape.holes.push(bore(r * 0.58 + bevel, 6));
+    // Smooth the cylinder while keeping the six socket walls flat.
+    const head = plate(shape, h, bevel, real ? 36 : 18);
+    return toCreasedNormals(head, Math.PI / 10);
+  },
+);
+
+const basePlate = sharedGeometry((w: number, post: boolean, edge: number) => {
+  const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
+  const { halfLength, halfWidth, corner } = baseSlot;
+  for (const x of [-25, 25]) {
+    shape.holes.push(
+      rounded(
+        x - halfLength,
+        -halfWidth,
+        2 * halfLength,
+        2 * halfWidth,
+        corner,
+      ),
+    );
+  }
+  if (!post) shape.holes.push(bore(3.9));
+  return plate(shape, 10, edge);
+});
+
+const mirrorFront = sharedGeometry(
+  (edge: number, sides: number, rear: number) => {
+    const outline = new T.Shape();
+    for (const [i, [x, z]] of mirrorMount.front.entries())
+      outline[i ? "lineTo" : "moveTo"](x, z);
+    outline.closePath();
+    outline.holes.push(bore(13.1 + edge, sides));
+    return plate(outline, rear - mirrorMount.insetMm, edge);
+  },
+);
+
+const mirrorBack = sharedGeometry((edge: number, sides: number) => {
+  const { x, z, width, height, depth } = mirrorMount.back;
+  const back = rounded(x, z, width, height, 4);
+  back.holes.push(bore(13.2, sides));
+  return plate(back, depth, edge);
+});
+
+const ring = sharedGeometry(turnedRing);
+function turnedRing(
   radius: number,
   inner: number,
   height: number,
@@ -400,7 +471,7 @@ function ring(
 }
 
 // A single turned profile keeps the collar and body from sharing a top face.
-function holderBody(h: number, real: boolean) {
+const holderBody = sharedGeometry((h: number, real: boolean) => {
   const profile = [
     [6.45, 0],
     [12.2, 0],
@@ -425,7 +496,7 @@ function holderBody(h: number, real: boolean) {
     profile.map(([r, z]) => new T.Vector2(r, z)),
     real ? 96 : 56,
   ).rotateX(Math.PI / 2);
-}
+});
 
 function marking(
   parent: T.Group,
@@ -598,13 +669,7 @@ export function makeAssembly(
     m: T.Material,
     socket = true,
   ) {
-    const bevel = real ? Math.min(0.32, h * 0.16) : 0;
-    const shape = new T.Shape();
-    shape.absarc(0, 0, r - bevel, 0, turn, false);
-    if (socket) shape.holes.push(bore(r * 0.58 + bevel, 6));
-    // Smooth the cylinder while keeping the six socket walls flat.
-    const head = plate(shape, h, bevel, real ? 36 : 18);
-    const cap = mesh(body, toCreasedNormals(head, Math.PI / 10), m, x, y, z);
+    const cap = mesh(body, boltHead(r, h, socket, real), m, x, y, z);
     if (socket) {
       const floor = z + h - Math.min(1.2, h * 0.45);
       return [
@@ -1012,25 +1077,13 @@ export function makeAssembly(
   function addBase() {
     const fasten = baseFasteners();
     const w = bases[a.base].width;
-    const shape = rounded(-37.1, -w / 2 + 0.4, 74.2, w - 0.8, 1.6);
-    const { halfLength, halfWidth, corner } = baseSlot;
     for (const x of [-25, 25]) {
-      shape.holes.push(
-        rounded(
-          x - halfLength,
-          -halfWidth,
-          2 * halfLength,
-          2 * halfWidth,
-          corner,
-        ),
-      );
       // The transverse slots take 1/4-20 screws in the PT1 carriage.
       const u = onStage ? Math.sign(x) * 2 * micrometer.holePitchMm : x;
       const v = onStage ? micrometer.holePitchMm - table.pitch / 2 : 0;
       fasten(u, v, 10);
     }
-    if (!a.post) shape.holes.push(bore(3.9));
-    mesh(base, plate(shape, 10, edge), black);
+    mesh(base, basePlate(w, !!a.post, edge), black);
     if (real) {
       const occlusion = document.createElement("canvas");
       occlusion.width = 256;
@@ -1553,25 +1606,16 @@ export function makeAssembly(
     mount.add(front);
     optic.add(glass);
     tilting.push(front, glass);
-    const outline = new T.Shape();
-    for (const [i, [x, z]] of mirrorMount.front.entries())
-      outline[i ? "lineTo" : "moveTo"](x, z);
-    outline.closePath();
-    outline.holes.push(bore(13.1 + edge, sides));
     const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
     const rear = mirrorOffsetMm - 7.3;
+    face(mirrorFront(edge, sides, rear), body ?? black, 0, rear, 0, front);
     face(
-      plate(outline, rear - mirrorMount.insetMm, edge),
-      body ?? black,
+      mirrorBack(edge, sides),
+      body ?? anodized,
       0,
-      rear,
+      mirrorMount.back.depth / 2,
       0,
-      front,
     );
-    const { x, z, width, height, depth } = mirrorMount.back;
-    const back = rounded(x, z, width, height, 4);
-    back.holes.push(bore(13.2, sides));
-    face(plate(back, depth, edge), body ?? anodized, 0, depth / 2, 0);
     for (const [x, z] of [
       [-20, 13],
       [13, -20],
@@ -1631,6 +1675,14 @@ export function makeAssembly(
       });
       mirror.layers.set(1);
       mirror.camera.layers.enable(2);
+      // Glass draws the opaque scene twice. Both passes see the same reflection.
+      const capture = mirror.onBeforeRender;
+      let frame = -1;
+      mirror.onBeforeRender = function (renderer, scene, ...args) {
+        if (frame === scene.userData.frame) return;
+        frame = scene.userData.frame;
+        capture.call(this, renderer, scene, ...args);
+      };
       mirror.rotation.x = Math.PI / 2;
       glass.add(mirror);
       coating.transparent = true;
@@ -1946,7 +1998,7 @@ export function makeAssembly(
     } else if (a.optic === "Pinhole") {
       face(ring(18, 10, 12), black, 0, 6, 0);
       face(ring(11, 7, 4), steel, 0, 2, 0);
-      face(ring(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
+      face(turnedRing(9, pinholeUm(a) / 2000, 0.8), anodized, 0, 0.4, 0, optic);
       for (const angle of [0, Math.PI / 2]) {
         const knob = addKnob(mount, angle ? "offsetUm" : "verticalUm", 29, 5);
         knob.rotation.y = angle;
@@ -2172,7 +2224,7 @@ export function dispose(group: T.Object3D) {
     if (o instanceof Reflector) o.dispose();
     if (o instanceof T.InstancedMesh) o.dispose();
     if (o instanceof T.Mesh) {
-      o.geometry.dispose();
+      if (!o.geometry.userData.shared) o.geometry.dispose();
       if (!o.material.map?.userData.shared) o.material.map?.dispose();
       o.material.uniforms?.densityMap?.value?.dispose();
       o.material.dispose();

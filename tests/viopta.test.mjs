@@ -157,6 +157,26 @@ test("each post holder has a single rim surface and an open bore", () => {
     dispose(root);
   }
 });
+test("repeated hardware shares geometry but moves and highlights independently", () => {
+  const part = michelson()[1];
+  const a = makeAssembly(part, false);
+  const b = makeAssembly(part, false);
+  const shared = [];
+  for (const key of ["base", "post", "postHolder", "screws"]) {
+    const first = a.root.getObjectByName(key).children[0];
+    const second = b.root.getObjectByName(key).children[0];
+    assert.equal(first.geometry, second.geometry);
+    shared.push(first.geometry);
+    a.colors.get(key).set(0x0e639c);
+    assert.equal(second.material.emissive.getHex(), 0);
+  }
+  a.update({ ...part, xMm: part.xMm + table.pitch });
+  assert.equal(b.root.position.x, part.xMm);
+  for (const shape of shared) shape.addEventListener("dispose", assert.fail);
+  dispose(a.root);
+  for (const shape of shared) shape.removeEventListener("dispose", assert.fail);
+  dispose(b.root);
+});
 test("socket heads and the PT1 end cap stay round between vertices", () => {
   const { root } = makeAssembly(michelson()[0], false);
   root.updateMatrixWorld();

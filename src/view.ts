@@ -72,6 +72,9 @@ const renderer = new T.WebGLRenderer({
   alpha: true,
 });
 const scene = new T.Scene();
+scene.userData.frame = 0;
+// Keep shader programs alive until their replacements have drawn once.
+const retired: T.Object3D[] = [];
 const beams = new T.Group();
 scene.add(beams);
 let dirty = false;
@@ -375,7 +378,7 @@ function showFocusingOptic() {
 
 function simulate() {
   dirty = false;
-  dispose(beams);
+  retired.push(...beams.children);
   beams.clear();
   const sources = items.filter((a) => a.optic === "Source");
   const trap = !byId("trap").hidden;
@@ -1260,7 +1263,7 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
       postMaps.delete(i);
     }
     scene.remove(root);
-    dispose(root);
+    retired.push(root);
   });
   models = list.map((a, i) => {
     if (keep(i)) return models[i];
@@ -1272,8 +1275,23 @@ export function sync(list: Assembly[], index: number, rebuild = false) {
     return model;
   });
   const previous = items;
-  if (rebuild || list.length !== items.length || list.some((_, i) => !keep(i)))
+  if (
+    rebuild ||
+    list.length !== items.length ||
+    list.some((_, i) => !keep(i))
+  ) {
     updateLighting();
+    // Queue shader compilation while the CPU traces the new layout. Reflections
+    // use linear output, so they need a second variant of the same materials.
+    if (list.length > 1 && list.every((_, i) => !keep(i))) {
+      if (environment) {
+        renderer.setRenderTarget(environment);
+        renderer.compile(scene, camera);
+        renderer.setRenderTarget(null);
+      }
+      renderer.compile(scene, camera);
+    }
+  }
   items = [...list];
   buildMeters(previous);
   select(index, rotationTarget);
@@ -1589,7 +1607,10 @@ function renderScene() {
     measureDepth(renderer, scene, camera);
     if (lightingChanged) refreshPosts();
   }
+  scene.userData.frame++;
   renderer.render(scene, camera);
+  for (const root of retired) dispose(root);
+  retired.length = 0;
 }
 export function draw() {
   if (!pending)
