@@ -78,6 +78,13 @@ test("a slit gives the expected single-slit minima on an ordinary screen", () =>
     assert.ok(irradiance(1.43) > 0.03 * center);
     const fraction = (Math.sqrt(2 / Math.PI) * width) / 1500;
     assert.ok(Math.abs(a.transverse.power / fraction - 1) < 0.002);
+    // Across a narrow slit the illumination follows the local Gaussian intensity.
+    const shifted = { ...slit, yMm: slit.yMm + a.slit.radius / 2 };
+    const moved = trace([source, shifted, screen]).a;
+    assert.ok(
+      Math.abs(moved.transverse.power / a.transverse.power - Math.exp(-0.5)) <
+        0.001,
+    );
   }
 });
 

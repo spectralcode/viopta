@@ -85,16 +85,20 @@ export function spatialField(gaussian: boolean) {
       }
     power = Math.min(1, (total * pitch * pitch * 2) / Math.PI);
   }
-  // Resolve a slit even when its opening is narrower than one input pixel.
-  // Change the horizontal scale, preserving the incident Gaussian inside it.
-  function slit(ratio: number, half: number, offset: number) {
+  // Use the central half of the grid. An odd number of cells puts both
+  // edges of a centered slit between samples, avoiding partial edge cells.
+  function slit(halfWidth: number, offset: number) {
+    const edge = (size / 4 - 0.5) * pitch;
+    const ratio = Math.min(1, (halfWidth + Math.abs(offset)) / edge);
     sampleMask((x) => {
-      const covered = (half - Math.abs(x + offset)) / pitch + 0.5;
+      const covered =
+        (halfWidth - Math.abs(x * ratio + offset)) / (pitch * ratio) + 0.5;
       return (
         Math.sqrt(ratio * Math.max(0, Math.min(1, covered))) *
         Math.exp((1 - ratio ** 2) * x * x)
       );
     });
+    return ratio;
   }
   if (!gaussian)
     sampleMask((x, y) =>

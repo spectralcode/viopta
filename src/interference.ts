@@ -1160,16 +1160,13 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
       // Gaussian, resolve the aperture before propagating to the next optic.
       if (!beam.line && !beam.transverse.samples) {
         const { half, radius, gouy } = slit;
-        // Use the central half of the grid, leaving room for diffraction.
-        const span = Math.min(radius, (half + Math.abs(slit.x)) / 2);
         beam.transverse.advance(gouy);
-        beam.transverse.slit(
-          span / radius,
-          half / span,
-          (slit.x * Math.sign(side.dot(beam.right))) / span,
+        const ratio = beam.transverse.slit(
+          half / radius,
+          (slit.x * Math.sign(side.dot(beam.right))) / radius,
         );
         beam.weight *= slit.along;
-        beam.rescale(p, span / radius, true);
+        beam.rescale(p, ratio, true);
       } else beam.weight *= slit.transmission;
       return;
     }
