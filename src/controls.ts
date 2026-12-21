@@ -8,6 +8,18 @@ export const input = (id: string) => byId(id) as HTMLInputElement;
 export const select = (id: string) => byId(id) as HTMLSelectElement;
 export const details = (id: string) => byId(id) as HTMLDetailsElement;
 
+export function downloadText(
+  name: string,
+  text: string,
+  type = "application/json",
+) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export function bindSelect(
   id: string,
   value: string | number,

@@ -227,6 +227,9 @@ header [popover] button {
   color: var(--muted);
   font-size: 12px;
 }
+#exampleList {
+  display: contents;
+}
 #examples,
 #fileHistory {
   display: none;
@@ -382,10 +385,7 @@ summary {
   margin-top: 8px;
 }
 .increments button,
-#editSample,
-#editND,
-#editReceiver,
-#editStage {
+.editPart {
   background: var(--tint);
   color: var(--link);
   padding: 4px;
@@ -396,20 +396,14 @@ summary {
   background: var(--field);
 }
 .increments button:enabled:hover,
-#editSample:enabled:hover,
-#editND:enabled:hover,
-#editReceiver:enabled:hover,
-#editStage:enabled:hover {
+.editPart:enabled:hover {
   background: var(--active);
 }
 .stage .detector-actions {
   align-items: center;
   color: var(--muted);
 }
-#editND,
-#editReceiver,
-#editStage,
-#editSample {
+.editPart {
   width: 100%;
   margin-bottom: 10px;
   justify-content: space-between;
@@ -589,6 +583,7 @@ details canvas {
 .reading + small {
   display: block;
 }
+.objective,
 #microscope .detector-actions {
   flex-wrap: wrap;
   gap: 4px;
@@ -597,16 +592,14 @@ details canvas {
   margin: 0;
 }
 #microStatus,
-#microSignal {
+#microSignal,
+.gain {
   margin-top: 8px;
 }
 .gain {
   justify-content: space-between;
-  margin-top: 8px;
 }
 .objective {
-  flex-wrap: wrap;
-  gap: 4px;
   margin-bottom: 4px;
 }
 .objective select {
@@ -637,9 +630,6 @@ details canvas {
 #lineDisplay .trapButtons {
   flex-wrap: wrap;
 }
-#sectionFrame {
-  cursor: inherit;
-}
 #rawFrame,
 #lineZoom {
   display: block;
@@ -653,10 +643,10 @@ details canvas {
 #lineDisplay:has([aria-pressed="true"]) #rawFrame {
   cursor: zoom-out;
 }
-#detector #sectionFrame {
+#sectionFrame {
+  cursor: inherit;
   display: block;
   width: 100%;
-  height: auto;
   aspect-ratio: 1.55;
 }
 #fringes {
@@ -1553,10 +1543,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 880px) {
-  #leafOct,
-  #confocal,
-  #demo,
-  #oct {
+  #demo {
     font-size: 12px;
     padding: 4px;
   }
@@ -1687,12 +1674,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1330px) {
-  #ghostDemo,
-  #lineOct,
-  #leafOct,
-  #confocal,
-  #oct,
-  #tweezers {
+  #exampleList button:not(#examples) {
     display: none;
   }
   #examples {
@@ -1708,14 +1690,10 @@ dialog::backdrop {
 @media (max-width: 680px) {
   #measure span,
   #file .icon,
-  #demo[aria-pressed="false"],
-  #leafOct,
-  #oct,
-  #confocal {
+  #demo[aria-pressed="false"] {
     display: none;
   }
   #examples {
-    display: flex;
     padding: 4px;
     font-size: 12px;
   }

@@ -1,6 +1,6 @@
 import { clamp, settingLimits, type Assembly } from "./catalog";
 import { knobs } from "./knobs";
-import { button, byId, details } from "./controls";
+import { button, byId, details, downloadText } from "./controls";
 import { fieldUm, moveBead, stagePosition, type Bead, type Trap } from "./trap";
 
 const panel = details("trap"),
@@ -300,19 +300,9 @@ export function trapControls(move: (a: Assembly) => void) {
     b.setAttribute("aria-pressed", String(large));
   };
   button("trapCSV").onclick = () => {
-    const a = document.createElement("a");
-    a.download = "viopta-bead.csv";
+    const header =
+      "time_s,x_um,y_um,z_um,stage_x_um,stage_y_um,stage_z_um,laser_mW\n";
     const rows = samples.map((row) => row.map((v) => v.toFixed(5)).join(","));
-    a.href = URL.createObjectURL(
-      new Blob(
-        [
-          "time_s,x_um,y_um,z_um,stage_x_um,stage_y_um,stage_z_um,laser_mW\n",
-          rows.join("\n"),
-        ],
-        { type: "text/csv" },
-      ),
-    );
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadText("viopta-bead.csv", header + rows.join("\n"), "text/csv");
   };
 }

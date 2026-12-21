@@ -61,41 +61,40 @@
           data-icon="redo"
         ></button>
       </div>
-      <button
-        id="demo"
-        title="Open the Michelson interferometer"
-        data-icon="orbit"
-      >
-        Michelson
-      </button>
-      <button id="oct" title="Open the free-space swept-source OCT example">
-        <span>Swept-source </span>OCT
-      </button>
-      <button
-        id="leafOct"
-        title="Swept-source OCT with a scattering leaf, alignment mirrors and a balanced detector"
-      >
-        Leaf OCT
-      </button>
-      <button
-        id="lineOct"
-        title="Line-field spectral-domain OCT with a 2D spectrometer"
-      >
-        Line-field OCT
-      </button>
-      <button
-        id="confocal"
-        title="Open the confocal fluorescence microscope example"
-      >
-        Confocal<span> microscope</span>
-      </button>
-      <button id="tweezers" title="Open the portable optical tweezers example">
-        Optical tweezers
-      </button>
-      <button id="ghostDemo" title="Quantum ghost imaging of a fern leaf">
-        Ghost imaging
-      </button>
-      <button id="examples">Examples</button>
+      <button id="demo"></button>
+      <div id="exampleList">
+        <button id="oct" title="Open the free-space swept-source OCT example">
+          <span>Swept-source </span>OCT
+        </button>
+        <button
+          id="leafOct"
+          title="Swept-source OCT with a scattering leaf, alignment mirrors and a balanced detector"
+        >
+          Leaf OCT
+        </button>
+        <button
+          id="lineOct"
+          title="Line-field spectral-domain OCT with a 2D spectrometer"
+        >
+          Line-field OCT
+        </button>
+        <button
+          id="confocal"
+          title="Open the confocal fluorescence microscope example"
+        >
+          Confocal<span> microscope</span>
+        </button>
+        <button
+          id="tweezers"
+          title="Open the portable optical tweezers example"
+        >
+          Optical tweezers
+        </button>
+        <button id="ghostDemo" title="Quantum ghost imaging of a fern leaf">
+          Ghost imaging
+        </button>
+        <button id="examples">Examples</button>
+      </div>
       <div class="segment" id="mode" aria-label="Rendering mode">
         <button id="realistic" data-icon="sun">Realistic</button>
         <button id="fast" data-icon="bolt">Fast</button>
@@ -349,7 +348,7 @@
               aria-label="Balanced signal over one sweep and the reconstructed A-scan"
             ></canvas>
             <div id="power"></div>
-            <button id="editReceiver" hidden></button>
+            <button id="editReceiver" class="editPart" hidden></button>
           </div>
           <div id="lineDisplay" hidden>
             <div class="detector-actions">
@@ -400,14 +399,18 @@
             </div>
           </div>
           <div id="losses"></div>
-          <button id="editSample" hidden>
+          <button id="editSample" class="editPart" hidden>
             <span id="sampleLabel">Sample depth</span>
             <span id="sampleDepth"></span>
           </button>
-          <button id="editND" hidden>
+          <button id="editND" class="editPart" hidden>
             ND filter <span id="filterOD"></span>
           </button>
-          <button id="editStage" title="Adjust the stage micrometer">
+          <button
+            id="editStage"
+            class="editPart"
+            title="Adjust the stage micrometer"
+          >
             <span id="stageLabel">Mirror · Stage</span>
             <span id="stagePosition"></span>
           </button>
@@ -574,10 +577,9 @@
         functions. Verify fit before building.
       </p>
       <p>
-        viopta creates its own simulations for planning. No manufacturer
-        supplies or certifies these models. No affiliation or endorsement is
-        implied. Check drawings, threads, tolerances, clearances and optical
-        specifications for the hardware you intend to use.
+        No manufacturer supplies, certifies or endorses these models. Check
+        drawings, threads, tolerances, clearances and optical specifications
+        against the intended hardware.
       </p>
       <p>
         The table uses a 25 mm grid. Positions refer to the base center. On the
@@ -600,61 +602,38 @@
         calculates its own lens profiles from nominal focal lengths.
       </p>
       <p>
-        Line-field OCT records wavelengths across a 2D camera and position down
-        each column. The B-scan shows optical depth down the image. Select Galvo
-        to scan across the sample. The blue and red rays after the grating show
-        the edges of the source bandwidth in false color.
-      </p>
-      <p>
         Choose File → New project, then Measure for step-by-step placement. Drag
-        the measurement title to move the panel. Each example is editable. Use
-        Add to extend it or select an assembly to change or delete it.
+        a measurement title to move its panel. Use Add to extend any example.
+        The info button beside its name explains the setup.
       </p>
       <p>
-        The free table follows both outputs of ideal 50/50 cubes for up to six
-        cube passes. Interference uses up to two paths from one source at each
-        sensor. Gaussian beam diameter is measured at 1/e² intensity. Negative
-        half-angles converge. The Michelson example focuses a beam before an
-        ideal splitter. Unequal arms produce rings at zero tilt. Select the
-        screen to add an ideal analyzer for linear polarization.
+        Ideal 50/50 cubes split both ways for up to six passes. A sensor
+        combines up to two paths from one source. Gaussian diameter is measured
+        at 1/e² intensity. Negative half-angles converge. The screen supports an
+        ideal linear analyzer.
       </p>
       <p>
         Clipping checks sample 317 rays within the beam diameter. The detector
-        combines both fields after every lens pass. It models diffraction at
-        apertures and adjusts exposure near a focus. Scroll or pinch on the
-        detector to zoom, drag to pan and double-click to return to 1.5×. The
-        scalar paraxial approximation omits coating phase and strong
-        aberrations.
+        accounts for aperture diffraction and adjusts exposure near a focus. The
+        scalar paraxial model omits coating phase and strong aberrations. Scroll
+        or pinch to zoom, drag to pan and double-click to reset.
       </p>
       <p>
-        Swept-source OCT uses two ideal 50/50 cubes. The reference mirrors fold
-        the beam through two right angles. Two matched detector heads measure
-        complementary outputs. Leaf OCT uses two steering mirrors before the
-        first cube and two on each output. Match the two distances from the
-        second cube to the balanced detector. Adjust the reference ND filter and
-        move the stage to compare the leaf echoes with a single reflector. The
-        A-scan shows optical depth in air relative to equal paths. Beam geometry
-        and spatial overlap use the center wavelength. Beam path brightens weak
-        OCT returns for visibility without changing the detector readings.
+        OCT depth is optical distance in air relative to equal paths.
+        Swept-source OCT evaluates beam geometry and overlap at the center
+        wavelength. Weak returns are brightened only in the 3D view. Match the
+        paths from the second cube to the balanced detector. In line-field OCT,
+        blue and red rays mark the bandwidth limits in false color.
       </p>
       <p>
-        Optical tweezers use a fixed 658 nm trap. Click a bead to move it to the
-        focus. Turn the laser off to observe diffusion or raise the XY speed and
-        run the stage to test escape. CSV exports the blue-ringed particle and
-        stage positions. The synthetic camera uses a 130 × 98 µm field. Stokes
-        drag and a finite spring approximate trapping in the kit. Force and
-        stiffness are illustrative and uncalibrated.
+        The tweezers camera covers 130 × 98 µm. Stokes drag and a finite spring
+        approximate trapping. Force and stiffness are uncalibrated. CSV exports
+        the blue-ringed particle and stage positions.
       </p>
       <p>
-        The confocal microscope simulates an Arabidopsis root, fluorescent beads
-        or a flat slide of point targets. Select XYZ stage to change the sample,
-        focus and scan width. Click the scan to enlarge it. Slide the pinhole
-        clear of the beam or delete it to collect more out-of-focus light.
-        Choose a standard lens or an objective under Focusing optic. Refocus
-        adjusts the stage and pinhole along the beam within their travel.
-        Display gain changes only the preview. The relative signal uses a
-        paraxial model with ideal filter bands and a circular detection
-        aperture.
+        Confocal signal is relative. The paraxial model uses ideal filter bands
+        and a circular detection aperture. Refocus adjusts the stage and pinhole
+        within their travel. Display gain changes only the preview.
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

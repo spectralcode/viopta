@@ -16,6 +16,7 @@ import {
 } from "../src/builder.ts";
 import { partList, previewId, previewPart } from "../src/parts.ts";
 import { secondChannel } from "../src/channels.ts";
+import { downloadText } from "../src/controls.ts";
 import { draw, renderThumbnail } from "../src/view.ts";
 import { tweezers } from "../src/kit.ts";
 
@@ -59,9 +60,4 @@ for (const name of Object.keys(examples)) exampleLayout(name).forEach(parts);
 secondChannel(exampleLayout("Confocal microscope")).forEach(parts);
 draw();
 
-const link = document.createElement("a");
-link.href = URL.createObjectURL(
-  new Blob([JSON.stringify(images, null, 2) + "\n"]),
-);
-link.download = "thumbnails.json";
-link.click();
+downloadText("thumbnails.json", JSON.stringify(images, null, 2) + "\n");

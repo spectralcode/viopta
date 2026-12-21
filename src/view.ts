@@ -69,7 +69,7 @@ import { bins, ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
-import { byId, button, details, select as selectField } from "./controls";
+import { byId, button, select as selectField } from "./controls";
 const canvas = document.querySelector("canvas")!;
 const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
 if (!context) byId("unavailable").hidden = false;
@@ -318,7 +318,9 @@ paths.onclick = () => {
 };
 const meterList = byId("meterList");
 const plot = createPlot(byId("livePlot"), meterList);
-const panels = ["detector", "microscope", "trap", "ghost"].map(details);
+export const panels = Array.from(
+  document.querySelectorAll<HTMLDetailsElement>("details.float"),
+);
 for (const panel of panels) draggable(panel);
 function buildMeters(previous: Assembly[]) {
   let number = 0;
@@ -640,7 +642,7 @@ function simulate() {
 function showScreen(
   result: Fields,
   active: boolean,
-  screenLevels = primaryLevels,
+  screenLevels: HTMLCanvasElement[],
 ) {
   const { light, screen, horizontal } = result;
   const { falseColor } = spectrum(light.wavelengthNm);

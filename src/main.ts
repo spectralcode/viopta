@@ -139,6 +139,7 @@ import {
   button,
   control,
   details,
+  downloadText,
   fill,
   input,
   knobButton,
@@ -167,6 +168,9 @@ let project: Project = {
   beamHeightMm: first.heightMm,
   assemblies: [first],
 };
+const resets = ["resetDemo", "resetMicroscope", "resetTrap", "resetGhost"].map(
+  button,
+);
 const isDemo = () => !!project.example;
 const measurement = () =>
   project.measurement ?? automaticMeasurement(project.assemblies);
@@ -214,22 +218,13 @@ function refresh(moved?: Assembly) {
   const swept = active === "OCT signal";
   const line = active === "Line-field OCT";
   const demo = isDemo();
-  for (const id of [
-    "examples",
-    "confocal",
-    "oct",
-    "leafOct",
-    "lineOct",
-    "tweezers",
-    "ghostDemo",
-  ])
-    button(id).hidden = demo;
+  byId("exampleList").hidden = demo;
   button("demo").title = demo
     ? "Return to your table"
     : "Open the Michelson interferometer";
   document.querySelector(".name")!.textContent =
     project.example ?? "Optical table";
-  button("exampleInfo").hidden = !project.example;
+  button("exampleInfo").hidden = !demo;
   if (project.example) {
     const [principle, tip] = guides[project.example];
     byId("exampleName").textContent = project.example;
@@ -237,12 +232,13 @@ function refresh(moved?: Assembly) {
     byId("tryExample").textContent = tip;
     byId("ghostStudy").hidden = project.example !== "Quantum ghost imaging";
   }
-  byId("ghost").hidden = active !== "Ghost image";
-  button("resetGhost").hidden = project.example !== "Quantum ghost imaging";
   button("demo").setAttribute("aria-pressed", String(demo));
   button("demo").innerHTML =
     icon(demo ? "back" : "orbit") + (demo ? "Exit demo" : "Michelson");
-  byId("detector").hidden = !(swept || line || active === "Interferogram");
+  const visible = active === "Off" ? undefined : measurementPanel(active);
+  for (const panel of view.panels) panel.hidden = panel !== visible;
+  for (const reset of resets)
+    reset.hidden = !project.example || active !== examples[project.example];
   byId("lineDisplay").hidden = !line;
   const diffuser = line && alignmentDiffuser(items);
   button("insertDiffuser").hidden =
@@ -250,10 +246,6 @@ function refresh(moved?: Assembly) {
   button("insertDiffuser").onclick = () => {
     if (diffuser) addPlacement(diffuser);
   };
-  byId("resetMicroscope").hidden = project.example !== "Confocal microscope";
-  byId("microscope").hidden = active !== "Confocal image";
-  byId("trap").hidden = active !== "Trap camera";
-  byId("resetTrap").hidden = project.example !== "Optical tweezers";
   byId("toggleLaser").hidden =
     !items.some((a) => a.kit === "laser") ||
     !items.some((a) => a.kit === "driver");
@@ -271,17 +263,16 @@ function refresh(moved?: Assembly) {
     b.hidden = index < 0;
     b.onclick = () => inspectPart(index);
   };
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-optic]"))
+  for (const b of document.querySelectorAll<HTMLButtonElement>(
+    "[data-optic], [data-kit]",
+  )) {
+    const { optic, kit } = b.dataset;
     openPart(
       b,
-      items.find((a) => a.optic === b.dataset.optic),
+      items.find((a) => (optic ? a.optic === optic : a.kit === kit)),
     );
+  }
   openPart(button("editSource"), source);
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-kit]"))
-    openPart(
-      b,
-      items.find((a) => a.kit === b.dataset.kit),
-    );
   openPart(button("editStage"), stage);
   openPart(button("editSample"), swept || line ? sample : undefined);
   openPart(
@@ -320,11 +311,10 @@ function refresh(moved?: Assembly) {
     ? "Move both reference mirrors"
     : "Adjust the stage micrometer";
   beamSize.hidden = byId("diameter").parentElement!.hidden = !source;
-  button("resetDemo").hidden =
-    !project.example || active !== examples[project.example];
   if (source && !byId("detector").hidden) {
-    beamSize.value = String(lightFor(source).diameterMm);
-    byId("diameter").textContent = lightFor(source).diameterMm + " mm";
+    const { diameterMm } = lightFor(source);
+    beamSize.value = String(diameterMm);
+    byId("diameter").textContent = diameterMm + " mm";
     fill(beamSize);
   }
   close();
@@ -468,13 +458,9 @@ function menu(label: string, back?: () => void) {
 let suggestions = true;
 function measurementPanel(active: Measurement) {
   if (active === "Ghost image") return details("ghost");
-  return details(
-    active === "Trap camera"
-      ? "trap"
-      : active === "Confocal image"
-        ? "microscope"
-        : "detector",
-  );
+  if (active === "Trap camera") return details("trap");
+  if (active === "Confocal image") return details("microscope");
+  return details("detector");
 }
 function chooseMeasurement(active: Measurement) {
   cancelPlacement();
@@ -528,18 +514,15 @@ function showPlot() {
 function showStep() {
   for (const step of document.querySelectorAll<HTMLElement>(".buildStep"))
     step.hidden = true;
-  if (!suggestions || !project.measurement || measurement() === "Off") return;
+  const { measurement, assemblies, beamHeightMm } = project;
+  if (!suggestions || !measurement || measurement === "Off") return;
   const step =
-    measurementPanel(measurement()).querySelector<HTMLElement>(".buildStep")!;
-  const next = nextPart(
-    measurement(),
-    project.assemblies,
-    project.beamHeightMm,
-  );
+    measurementPanel(measurement).querySelector<HTMLElement>(".buildStep")!;
+  const next = nextPart(measurement, assemblies, beamHeightMm);
   if (!next) return;
   step.hidden = false;
   const { fits, min, max } = travel(next);
-  const blocked = placementProblem(next, project.assemblies);
+  const blocked = placementProblem(next, assemblies);
   const prompt = next.kit
     ? `Tweezers · Step ${kitIds.indexOf(next.kit) + 1} of ${kitIds.length}`
     : "Suggested next part";
@@ -553,11 +536,11 @@ function showStep() {
     if (blocked) return place(next);
     addPlacement(next);
   };
-  if (measurement() === "OCT signal" && !project.assemblies.length) {
+  if (measurement === "OCT signal" && !assemblies.length) {
     const start = document.createElement("button");
     start.textContent = "Start Leaf OCT with receiver";
     start.onclick = () => {
-      const receiver = leafOct(project.beamHeightMm).find(
+      const receiver = leafOct(beamHeightMm).find(
         (a) => a.role === "Balanced detector",
       )!;
       if (!travel(receiver).fits) return beamHeight();
@@ -2269,26 +2252,23 @@ function showProject(next: Project) {
   const name = next.example;
   resetTrap();
   select("ghostMode").value = "transmission";
-  if (name === "Confocal microscope") select("scanGain").value = "1";
+  const initial = name && examples[name];
+  if (initial === "Confocal image") select("scanGain").value = "1";
   view.detector.reset();
-  selected = next.assemblies.findIndex((a) =>
-    name === "Quantum ghost imaging"
-      ? a.optic === "TimeCamera"
-      : name === "Line-field OCT"
-        ? a.optic === "Galvo"
-        : name === "Optical tweezers"
-          ? a.kit === "stage"
-          : name && examples[name] === "OCT signal"
-            ? foldMirror(a)
-            : name === "Confocal microscope"
-              ? a.optic === "Slide"
-              : true,
-  );
+  selected = next.assemblies.findIndex((a) => {
+    if (initial === "Ghost image") return a.optic === "TimeCamera";
+    if (initial === "Line-field OCT") return a.optic === "Galvo";
+    if (initial === "Trap camera") return a.kit === "stage";
+    if (initial === "OCT signal") return foldMirror(a);
+    if (initial === "Confocal image") return a.optic === "Slide";
+    return true;
+  });
   if (selected < 0 && next.assemblies.length) selected = 0;
   commit(name ? { ...next, workspace: project.workspace ?? project } : next);
   panel.parentElement!.scrollTop = 0;
-  if (measurement() !== "Off")
-    measurementPanel(measurement()).open = canvas.clientWidth >= 640;
+  const active = measurement();
+  if (active !== "Off")
+    measurementPanel(active).open = canvas.clientWidth >= 640;
   view.frame(
     "3D",
     isDemo() || next.assemblies.length > 1 || table !== defaultTable,
@@ -2298,10 +2278,10 @@ button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
 button("leafOct").onclick = () => example("Leaf OCT");
 button("lineOct").onclick = () => example("Line-field OCT");
-button("ghostDemo").onclick = button("resetGhost").onclick = () =>
-  example("Quantum ghost imaging");
-button("tweezers").onclick = button("resetTrap").onclick = () =>
-  example("Optical tweezers");
+button("ghostDemo").onclick = () => example("Quantum ghost imaging");
+button("tweezers").onclick = () => example("Optical tweezers");
+button("confocal").onclick = () => example("Confocal microscope");
+for (const reset of resets) reset.onclick = () => example(project.example);
 button("toggleLaser").onclick = () => {
   const a = project.assemblies.find((a) => a.kit === "laser");
   if (!a) return;
@@ -2316,7 +2296,6 @@ trapControls((next) => {
   const stage = project.assemblies.find((a) => a.kit === "stage");
   if (stage) updatePart(stage, next);
 });
-button("confocal").onclick = () => example("Confocal microscope");
 for (const enlarge of [button("enlargeScan"), button("lineZoom")])
   enlarge.onclick = () =>
     enlarge.setAttribute(
@@ -2324,8 +2303,6 @@ for (const enlarge of [button("enlargeScan"), button("lineZoom")])
       String(enlarge.getAttribute("aria-pressed") !== "true"),
     );
 byId("rawFrame").onclick = () => button("lineZoom").click();
-button("resetMicroscope").onclick = button("resetDemo").onclick = () =>
-  example(project.example);
 button("examples").onclick = () => {
   cancelPlacement();
   menu("Examples");
@@ -2395,14 +2372,7 @@ button("saveProject").onclick = () => {
   const name = (project.example ?? "Optical table")
     .toLowerCase()
     .replaceAll(" ", "-");
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(
-    new Blob([serializeProject(project)], { type: "application/json" }),
-  );
-  link.href = url;
-  link.download = name + ".viopta.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadText(name + ".viopta.json", serializeProject(project));
 };
 button("save").onclick = view.saveImage;
 button("add").onclick = () => catalog();
@@ -2429,13 +2399,9 @@ button("frame").onclick = () => view.frame();
 button("fit").onclick = () => view.frame("Top", true);
 button("in").onclick = () => view.zoom(1.2);
 button("out").onclick = () => view.zoom(1 / 1.2);
-document
-  .querySelectorAll<HTMLButtonElement>("[data-view]")
-  .forEach(
-    (b) =>
-      (b.onclick = () =>
-        view.frame(b.dataset.view, isDemo() || measurement() !== "Off")),
-  );
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
+  b.onclick = () =>
+    view.frame(b.dataset.view, isDemo() || measurement() !== "Off");
 document.addEventListener("pointerdown", (e) => {
   if (
     !popup.contains(e.target as Node) &&
