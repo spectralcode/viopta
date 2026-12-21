@@ -46,6 +46,13 @@
           rel="noopener noreferrer"
           >Ryan et al. · Optica (2024)</a
         >
+        <a
+          id="aoStudy"
+          href="https://doi.org/10.1117/1.JBO.21.12.121512"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Matthias et al. · J. Biomed. Opt. (2016)</a
+        >
       </section>
       <div class="history">
         <button
@@ -92,6 +99,12 @@
         </button>
         <button id="ghostDemo" title="Quantum ghost imaging of a fern leaf">
           Ghost imaging
+        </button>
+        <button
+          id="aoDemo"
+          title="Adaptive optics and spectral-domain OCT · Model eye"
+        >
+          AO OCT
         </button>
         <button id="examples">Examples</button>
       </div>
@@ -239,6 +252,65 @@
         <div class="compass" aria-hidden="true">
           <svg viewBox="-45 -45 90 90"></svg>
         </div>
+        <details id="adaptive" class="float" hidden open>
+          <summary title="Drag to move the measurement. Click to collapse.">
+            AO spectral OCT
+          </summary>
+          <div class="buildStep" hidden></div>
+          <div class="segment" id="aoMode">
+            <button id="insertFlip">OCT</button
+            ><button id="liftFlip">Laser / WFS</button>
+          </div>
+          <div id="aoScan">
+            <button id="aoZoom" aria-pressed="false" title="Enlarge B-scan">
+              <canvas
+                id="aoSection"
+                width="161"
+                height="1024"
+                aria-label="Model eye OCT cross section"
+              ></canvas>
+            </button>
+            <div class="detector-actions">
+              <small>2.2 mm ↔</small><small id="aoRange"></small>
+            </div>
+            <select id="aoReadout" aria-label="Spectrometer output">
+              <option>A-scan</option>
+              <option>Raw spectrum · 800–1030 nm</option>
+            </select>
+            <canvas
+              id="aoTrace"
+              width="512"
+              height="110"
+              aria-label="Central A-scan or line camera spectrum"
+            ></canvas>
+            <small id="aoPeak"></small>
+          </div>
+          <div id="aoPupil">
+            <canvas
+              id="aoWave"
+              width="160"
+              height="128"
+              aria-label="Modeled wavefront error, blue negative and red positive"
+            ></canvas>
+            <small id="aoQuality"></small>
+          </div>
+          <div id="aoStatus" role="status"></div>
+          <button id="correctDM" class="primary">
+            Apply wavefront correction
+          </button>
+          <div class="trapButtons">
+            <button data-optic="DM">Mirror</button>
+            <button data-optic="Wheel">Wheel</button>
+            <button data-optic="Eye">Eye</button>
+            <button id="aoX">X scan</button>
+            <button id="aoY">Y scan</button>
+            <button id="aoStage">Stage</button>
+            <button data-optic="ND">ND filter</button>
+            <button data-optic="SLD">SLD</button>
+            <button data-optic="FsLaser">Laser</button>
+          </div>
+          <button class="link" id="resetAO">Reset demo</button>
+        </details>
         <details id="ghost" class="float" hidden open>
           <summary title="Drag to move the measurement. Click to collapse.">
             Ghost image

@@ -24,6 +24,19 @@ export const broadband = {
   bandwidthNm: 35,
   diameterMm: 4,
 };
+export const sld = {
+  ...broadband,
+  wavelengthNm: 897.2,
+  bandwidthNm: 151.7,
+  diameterMm: 3.75,
+};
+export const fsLaser = {
+  ...defaults,
+  wavelengthNm: 800,
+  diameterMm: 12,
+  bandwidthNm: 3.8,
+  powerMw: 1,
+};
 export const sweptSource = {
   ...defaults,
   wavelengthNm: 850,
@@ -47,7 +60,9 @@ export const lightLimits = (swept: boolean) =>
     sweepRateKhz: [0.1, 2000],
     dutyPercent: [1, 100],
   }) as const;
-export const lightFor = (a: Assembly) => a.light ?? defaults;
+export const lightFor = (a: Assembly) =>
+  a.light ??
+  (a.optic === "SLD" ? sld : a.optic === "FsLaser" ? fsLaser : defaults);
 export const output = (light: Light) => (light.enabled ? light.powerMw : 0);
 export const axis = new V(0, 0, 1);
 

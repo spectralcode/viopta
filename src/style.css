@@ -483,9 +483,76 @@ details.float {
 details canvas {
   border-radius: var(--radius);
 }
+#adaptive,
 #trap,
 #ghost {
   width: min(300px, calc(100% - 32px));
+}
+#adaptive:has(#aoZoom[aria-pressed="true"]) {
+  width: min(510px, calc(100% - 32px));
+}
+#aoMode,
+#aoPupil,
+#aoStatus {
+  margin: 10px 0;
+}
+#aoMode button {
+  flex: 1;
+}
+#aoPupil {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#aoPupil canvas {
+  width: 36%;
+  height: auto;
+}
+#aoQuality {
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+#aoZoom,
+#aoSection,
+#aoTrace,
+#aoReadout,
+#correctDM {
+  width: 100%;
+  padding: 0;
+}
+#aoZoom {
+  cursor: zoom-in;
+  position: relative;
+}
+#aoZoom[aria-pressed="true"] {
+  cursor: zoom-out;
+}
+#aoZoom:after {
+  content: "";
+  position: absolute;
+  inset: 0 50%;
+  border-left: 1px dashed #7ed4ffa6;
+}
+#aoSection {
+  aspect-ratio: 1.45;
+  height: auto;
+  cursor: inherit;
+}
+#aoTrace {
+  height: auto;
+  display: block;
+  margin: 5px 0;
+}
+#aoReadout {
+  margin-top: 6px;
+}
+#aoStatus {
+  color: var(--link);
+}
+#adaptive .trapButtons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
 }
 #ghostMode,
 #ghostImage,
@@ -1511,13 +1578,13 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1760px) {
+@media (max-width: 1820px) {
   #oct span,
   #confocal span {
     display: none;
   }
 }
-@media (max-width: 1580px) {
+@media (max-width: 1640px) {
   .hints {
     display: none;
   }
@@ -1526,7 +1593,7 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1470px) {
+@media (max-width: 1530px) {
   header:has(#exampleInfo[hidden]) :is(.divider, .name) {
     display: none;
   }
@@ -1673,7 +1740,7 @@ dialog::backdrop {
     font-size: 16px;
   }
 }
-@media (max-width: 1330px) {
+@media (max-width: 1390px) {
   #exampleList button:not(#examples) {
     display: none;
   }

@@ -42,6 +42,12 @@ export const previewPart = (a: Assembly, key: string) =>
 
 // A loose part looks the same on every assembly that uses it.
 export function previewId(a: Assembly, part: string) {
+  if (
+    a.optic === "Galvo" &&
+    a.verticalScan &&
+    (part === "mount" || part === "optic")
+  )
+    return "Vertical galvo " + part;
   const stage = a.stageMm !== undefined;
   switch (part) {
     case "optic":

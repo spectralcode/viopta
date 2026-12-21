@@ -10,6 +10,11 @@ export const spectralDefaults = {
   scatterDeg: 2,
 };
 export const sensor = { columns: 512, rows: 128 };
+// Quantize phase to within 0.1 mrad when summing millions of OCT phasors.
+export const period = 32768;
+export const cosine = Float64Array.from({ length: period }, (_, i) =>
+  Math.cos((2 * Math.PI * i) / period),
+);
 export const prismHalfMm = 18;
 export const spectrometerBend = Math.atan2(2, 1);
 export const scanAngle = (a: Assembly) =>

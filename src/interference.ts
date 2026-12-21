@@ -55,6 +55,7 @@ import {
   mirrorMount,
   mirrorOffsetMm,
   type Assembly,
+  type Optic,
 } from "./catalog.ts";
 import {
   axis,
@@ -150,6 +151,11 @@ export const mirrorPoint = (a: Assembly) =>
 type Medium = "air" | "glass" | "objective";
 export function beamPath(start: V, source: Assembly) {
   const light = lightFor(source);
+  const fiberSystem =
+    source.optic === "Probe" ||
+    source.optic === "Reference" ||
+    source.optic === "FsLaser" ||
+    source.optic === "Eye";
   const transverse = spatialField(light.gaussian);
   const { right, up } = launch(source);
   const wave = envelope(light),
@@ -247,6 +253,35 @@ export function beamPath(start: V, source: Assembly) {
       );
     const span = Math.max(h.length(), v.length());
     if (offset.length() + 2.5 * span < clear) return;
+    // The AO model propagates a single Gaussian mode through the pupil
+    // relays. Integrate clipped power without retaining a second phase grid.
+    if (fiberSystem && light.gaussian && !splitter) {
+      if (offset.length() < 1e-6 && Math.abs(h.length() - v.length()) < 1e-6) {
+        beam.weight *= 1 - Math.exp(-2 * (clear / span) ** 2);
+        return;
+      }
+      const point = new V();
+      let total = 0,
+        passed = 0;
+      for (let i = -16; i <= 16; i++)
+        for (let j = -16; j <= 16; j++) {
+          const x = i / 8,
+            y = j / 8,
+            weight = Math.exp(-2 * (x * x + y * y));
+          total += weight;
+          if (
+            point
+              .copy(offset)
+              .addScaledVector(h, x)
+              .addScaledVector(v, y)
+              .lengthSq() <=
+            clear * clear
+          )
+            passed += weight;
+        }
+      beam.weight *= passed / total;
+      return;
+    }
     transverse.advance(wave.gouy);
     const q = new V();
     transverse.sampleMask((x, y) => {
@@ -412,8 +447,13 @@ function opticPlane(a: Assembly, incident?: V) {
   const point = center(a),
     normal = a.role === "Beam splitter" ? splitterNormal(a) : facing(a);
   if (a.role === "Screen") normal.negate();
+  if (a.optic === "DM") normal.copy(mirrorPlane(a).normal);
   if (a.depthMm) point.addScaledVector(normal, -a.depthMm);
-  if (a.optic === "Galvo") normal.applyAxisAngle(axis, scanAngle(a));
+  if (a.optic === "Galvo")
+    normal.applyAxisAngle(
+      a.verticalScan ? axis.clone().cross(normal) : axis,
+      scanAngle(a),
+    );
   if (a.optic === "Slide") {
     const { x, y } = carriage(
       a,
@@ -584,7 +624,11 @@ function surface(a: Assembly) {
     isObjective(a.optic) || mirror || detector || a.kit
       ? undefined
       : opticPlane(a);
-  let radius = isMicroscopy(a) ? Infinity : 22 + mirrorOffsetMm;
+  let radius = isMicroscopy(a)
+    ? Infinity
+    : a.optic === "DelayMirror"
+      ? 65
+      : 22 + mirrorOffsetMm;
   if (detector) {
     const { widthMm, frontMm, depthMm } = receiverFor(a);
     radius = Math.hypot(widthMm / 2, frontMm + depthMm);
@@ -618,6 +662,7 @@ function nextHit(
   for (const s of surfaces) {
     const { a, type } = s;
     if (a === skip && a.optic !== "Roof") continue;
+    if (a.optic === "Flip" && a.flipOut) continue;
     if (a.kit) {
       const face = s.cage;
       if (!face) continue;
@@ -715,7 +760,14 @@ function nextHit(
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
         if (
-          radial < (lens ? lensMount.radiusMm : a.optic === "Pinhole" ? 18 : 22)
+          radial <
+          (lens
+            ? lensMount.radiusMm
+            : a.optic === "Pinhole"
+              ? 18
+              : a.optic === "DelayMirror"
+                ? 63
+                : 22)
         ) {
           kind = lens
             ? radial <= lensMount.clearRadiusMm
@@ -767,7 +819,12 @@ function flight(
   { beam, route, source, split, scatter }: Flight,
 ) {
   let previous: Assembly | undefined = source;
-  for (let bounce = 0; bounce < 24; bounce++) {
+  let polarization = source && lightFor(source).polarizationDeg;
+  for (
+    let bounce = 0;
+    bounce < (source?.optic === "Reference" ? 40 : 24);
+    bounce++
+  ) {
     const edge = (x: number, v: number, max: number) =>
       v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
     const boundary = Math.min(
@@ -899,6 +956,13 @@ function flight(
       const offset = p.clone().sub(center(hit));
       const side = axis.clone().cross(normal);
       const x = offset.dot(side);
+      if (hit.optic === "DelayMirror") {
+        if (d.dot(normal) >= 0 || Math.abs(x) > 60 || Math.abs(offset.z) > 12)
+          return "Mirror bracket";
+        beam?.reflect(normal);
+        d.reflect(normal);
+        continue;
+      }
       if (hit.optic === "Camera") {
         const pitch = (hit.pixelUm ?? spectralDefaults.pixelUm) / 1000;
         if (
@@ -920,6 +984,100 @@ function flight(
         continue;
       }
       if (Math.abs(x) > 11.5 || Math.abs(offset.z) > 11.5) return "Mount";
+      if (
+        hit.optic === "Probe" ||
+        hit.optic === "Reference" ||
+        hit.optic === "Shack"
+      ) {
+        const sensor = hit.optic === "Shack";
+        if (
+          sensor
+            ? d.dot(normal) < 0.99 ||
+              Math.abs(x) > 2.4 ||
+              Math.abs(offset.z) > 1.8
+            : d.dot(normal) > -0.99999 || offset.length() > 1
+        )
+          return "Missed receiver";
+        if (beam) beam.receiver = hit;
+        return sensor ? "Shack–Hartmann sensor" : "Fiber return";
+      }
+      if (
+        hit.optic === "Coupler" ||
+        hit.optic === "Spectrometer" ||
+        hit.optic === "SLD" ||
+        hit.optic === "FsLaser"
+      )
+        return "Housing";
+      if (hit.optic === "HalfWave")
+        polarization = 2 * (hit.plateDeg ?? 0) - (polarization ?? 0);
+      if (
+        hit.optic === "Pickoff" ||
+        hit.optic === "Flip" ||
+        hit.optic === "DM" ||
+        hit.optic === "PBS"
+      ) {
+        if (hit.optic === "PBS") {
+          // The returning diffuse field is taken to be unpolarized.
+          if (d.dot(side) < 0) {
+            if (beam) beam.weight *= 0.5;
+            continue;
+          }
+          if (beam)
+            beam.weight *= Math.cos(((polarization ?? 0) * Math.PI) / 180) ** 2;
+        }
+        if (hit.optic === "Pickoff") {
+          const reflect = split?.();
+          if (reflect === undefined) return "Split limit";
+          if (beam) beam.weight *= reflect ? 0.04 : 0.96;
+          if (!reflect) continue;
+        }
+        if (hit.optic === "DM") {
+          if (d.dot(normal) >= 0 || offset.length() > 7.5)
+            return "Membrane mount";
+          beam?.aperture(p, d, center(hit), normal, 7.5);
+          if (hit.defocusUm) {
+            // The nominal 2:1 pupil relay quadruples the mirror's vergence.
+            const f = (-4000 * (1.33 * 17) ** 2) / hit.defocusUm;
+            beam?.wave.thinLens(f);
+            beam?.vertical.thinLens(f);
+            d.addScaledVector(offset, -1 / f).normalize();
+          }
+        }
+        beam?.reflect(normal);
+        d.reflect(normal);
+        continue;
+      }
+      if (hit.optic === "Wheel" && hit.wheelD) {
+        const f = 1000 / hit.wheelD;
+        d.addScaledVector(offset, -1 / f).normalize();
+        beam?.wave.thinLens(f);
+        beam?.vertical.thinLens(f);
+      }
+      if (hit.optic === "Eye") {
+        if (d.dot(normal) < 0.95 || offset.length() > 4) return "Eye pupil";
+        beam?.aperture(p, d, center(hit), normal, 4);
+        const target = center(hit)
+          .addScaledVector(normal, 17 * (1.33 - 1))
+          .addScaledVector(d, 17 / d.dot(normal));
+        if (beam) {
+          beam.scanMm = target.clone().sub(center(hit)).dot(side);
+          beam.lineCenterMm = target.z - hit.heightMm;
+          beam.wave.thinLens(17 * 1.33);
+          beam.vertical.thinLens(17 * 1.33);
+          beam.advance(target);
+          beam.opticalLength += 17 * 1.33 * 0.33;
+        }
+        p.copy(target);
+        if (!split?.()) return "Retinal phantom";
+        // The exit condenser collects transmitted light onto the monitor.
+        p.addScaledVector(normal, 25.4);
+        beam?.advance(p);
+        beam?.wave.thinLens(25.4);
+        beam?.vertical.thinLens(25.4);
+        if (beam) beam.weight *= 0.25;
+        d.copy(normal);
+        continue;
+      }
       if (hit.optic === "Cylinder") {
         const f = focalLength(hit);
         const height = hit.horizontal ? x : offset.z;
@@ -1218,6 +1376,64 @@ export function traceBranches(
   return beams;
 }
 
+export const laserSelected = (items: Assembly[]) =>
+  !items.some((a) => a.optic === "Flip" && !a.flipOut);
+
+// One single-mode circuit. The flip mirror interlocks the two sources.
+// Launch from the two fiber ends and trace the collected field back from the pupil.
+export function adaptivePaths(items: Assembly[]) {
+  const part = (id: Optic) => items.find((a) => a.optic === id);
+  const laser = laserSelected(items);
+  const source = part(laser ? "FsLaser" : "SLD");
+  const paths: (Beam & { skip: number })[] = [];
+  if (!source || (!laser && !part("Coupler"))) return paths;
+  const light = lightFor(source);
+  if (!output(light)) return paths;
+  const sample = laser ? source : part("Probe");
+  const ref = part("Reference");
+  const launch = (a: Assembly) =>
+    traceBranches(
+      laser
+        ? a
+        : {
+            ...a,
+            rotationRad: a.rotationRad - Math.PI / 2,
+            light: { ...light, powerMw: light.powerMw / 2 },
+          },
+      items,
+      true,
+    );
+  if (!laser && ref) paths.push(...launch(ref));
+  if (!sample) return paths;
+  const outgoing = launch(sample);
+  paths.push(...outgoing);
+  const beam = outgoing.find((b) => b.stop === "Retinal phantom");
+  if (beam && beam.weight > 1e-10) {
+    const { point: p, radius } = beam.spots.at(-1)!;
+    const d = beam.exit;
+    const back = traceFree(
+      {
+        ...beam.route.at(-1)!,
+        xMm: p.x,
+        yMm: p.y,
+        heightMm: p.z,
+        rotationRad: Math.atan2(-d.y, -d.x),
+        light: {
+          ...beam.light,
+          diameterMm: 2 * radius,
+          elevationDeg: (-Math.asin(d.z) * 180) / Math.PI,
+        },
+      },
+      items,
+      "T",
+      undefined,
+      true,
+    );
+    paths.push({ ...back, skip: 0 });
+  }
+  return paths;
+}
+
 // In air, the ratio of object and image cone slopes gives the transverse scale.
 const imageScale = (na: number, beam: Path) =>
   na / Math.sqrt(beam.wave.slopeSquared);
@@ -1401,6 +1617,7 @@ export function lensAlignment(items: Assembly[]) {
   const paths = items
     .filter((a) => a.optic === "Source")
     .flatMap((a) => traceBranches(a, items))
+    .concat(adaptivePaths(items))
     .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
@@ -1422,6 +1639,8 @@ export function lensAlignment(items: Assembly[]) {
         isDetector(a) ||
         opticType(a.optic) === "Mirror" ||
         a.optic === "Roof" ||
+        a.optic === "DM" ||
+        a.optic === "DelayMirror" ||
         a.optic === "Galvo"
       )
         rotationRad += Math.PI;

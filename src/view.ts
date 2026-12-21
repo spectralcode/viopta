@@ -50,8 +50,10 @@ import {
   type Fields,
   type Beam,
   type Path,
+  adaptivePaths,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
+import { adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
 import {
@@ -103,7 +105,7 @@ const beamStatus = new Map<Assembly, string>();
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
 function showPath(
-  beam: Path & { stop?: string },
+  beam: Path & { stop?: string; source?: Assembly },
   light: Light,
   skip = 0,
   group = beams,
@@ -113,7 +115,8 @@ function showPath(
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (group !== beams || paths.getAttribute("aria-pressed") === "true") {
-    const oct = light.sweepNm > 0 || beam.line;
+    const oct =
+      light.sweepNm > 0 || beam.line || beam.source?.optic === "Reference";
     const heights = beam.line ? beam.heights : radii;
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -464,6 +467,100 @@ function paintGhost(result: ReturnType<typeof ghostImage>) {
     .join("\n");
 }
 
+function showFibers() {
+  const hub = items.find((a) => a.optic === "Coupler");
+  if (!hub) return;
+  const port = (a: Assembly, x: number, y: number) =>
+    new T.Vector3(x, y, 0)
+      .applyAxisAngle(new T.Vector3(0, 0, 1), a.rotationRad)
+      .add(new T.Vector3(a.xMm, a.yMm, a.heightMm));
+  for (const [i, id] of fiberPorts.entries()) {
+    const a = items.find((b) => b.optic === id);
+    if (!a) continue;
+    const sign = i < 2 ? 1 : -1,
+      x = i % 2 ? -8 : 8;
+    const start = port(hub, x, sign * 29);
+    const end = port(a, 0, -sign * 40);
+    const mid = start.clone().lerp(end, 0.5);
+    mid.z = Math.max(3, mid.z - 35);
+    const curve = new T.CatmullRomCurve3([
+      start,
+      port(hub, x, sign * 40),
+      mid,
+      port(a, 0, -sign * 52),
+      end,
+    ]);
+    beams.add(
+      new T.Mesh(
+        new T.TubeGeometry(curve, 36, 1.35, 8),
+        new T.MeshStandardMaterial({ color: 0xe9a33b, roughness: 0.65 }),
+      ),
+    );
+  }
+}
+
+function showAdaptive(image: ReturnType<typeof adaptiveImage>) {
+  const { laser, sensor, peak, section, rangeMm, rms, strehl } = image;
+  const ctx = (id: string) => (byId(id) as HTMLCanvasElement).getContext("2d")!;
+  byId("aoScan").hidden = laser;
+  byId("aoRange").textContent = "0–" + rangeMm.toFixed(2) + " mm ↓";
+  byId("aoPeak").textContent = peak
+    ? `Peak ${Math.round(image.peakMm * 1000)} µm · X ${image.x.toFixed(2)} · Y ${image.y.toFixed(2)} mm`
+    : "";
+  byId("aoStatus").textContent = image.status;
+  byId("correctDM").hidden = !laser;
+  button("correctDM").disabled = !sensor;
+  const wave = ctx("aoWave");
+  wave.fillStyle = "#091321";
+  wave.fillRect(0, 0, 160, 128);
+  byId("aoPupil").hidden = !image.illuminated;
+  if (!laser || sensor)
+    image.map.forEach((v, i) => {
+      if (!v) return;
+      const t = Math.min(1, Math.abs(v) / 0.6);
+      wave.fillStyle = `hsl(${v < 0 ? 208 : 12} 83% ${93 - 48 * t}%)`;
+      wave.fillRect((i % 40) * 4, Math.floor(i / 40) * 4, 4, 4);
+    });
+  byId("aoQuality").textContent =
+    laser && !sensor
+      ? "No wavefront signal"
+      : `${laser ? "Wavefront sensor" : "Open-loop estimate"}\n${rms.toFixed(3)} µm RMS · ${Math.round(100 * strehl)}% Strehl\nFocus ${image.focusUm.toFixed(1)} µm`;
+  if (laser) return;
+  const screen = ctx("aoSection"),
+    frame = screen.createImageData(columns, image.depth.length);
+  const level = (v: number) =>
+    Math.max(0, Math.min(1, 1 + Math.log10(v / 0.004) / 2.8));
+  section.forEach((v, i) => {
+    const l = level(v);
+    frame.data[4 * i] = 5 + l * 250;
+    frame.data[4 * i + 1] = 12 + l * 243;
+    frame.data[4 * i + 2] = 22 + l * 233;
+    frame.data[4 * i + 3] = 255;
+  });
+  screen.putImageData(frame, 0, 0);
+  const readout = selectField("aoReadout");
+  const plot = ctx("aoTrace");
+  function paint() {
+    const raw = readout.selectedIndex === 1;
+    const values = raw ? image.raw : image.depth;
+    const max = Math.max(1e-10, ...values);
+    const { width: w, height: h } = plot.canvas;
+    plot.fillStyle = "#081320";
+    plot.fillRect(0, 0, w, h);
+    plot.strokeStyle = "#65c8ff";
+    plot.beginPath();
+    values.forEach((v, i) =>
+      plot.lineTo(
+        (i * w) / values.length,
+        h - 3 - (raw ? v / max : level(v)) * (h - 6),
+      ),
+    );
+    plot.stroke();
+  }
+  readout.onchange = paint;
+  paint();
+}
+
 function simulate() {
   dirty = false;
   retired.push(...beams.children);
@@ -471,7 +568,10 @@ function simulate() {
   const sources = items.filter((a) => a.optic === "Source");
   const trap = !byId("trap").hidden;
   const kitLaser = items.some((a) => a.kit === "laser");
-  paths.hidden = !sources.length && !kitLaser;
+  const ao = items.some(
+    (a) => a.optic === "SLD" || a.optic === "FsLaser" || a.optic === "Coupler",
+  );
+  paths.hidden = !sources.length && !kitLaser && !ao;
   if (trap || kitLaser) {
     const t = trapOptics(items);
     if (t.beam) showPath(t.beam, t.light);
@@ -503,6 +603,12 @@ function simulate() {
     );
     return branches;
   });
+  const adaptive = ao ? adaptivePaths(items) : [];
+  if (ao) {
+    showFibers();
+    direct.push(...adaptive);
+  }
+  if (!byId("adaptive").hidden) showAdaptive(adaptiveImage(items, adaptive));
   // Trace the two half-maximum wavelengths through the grating and camera lens.
   const dispersed = new Set<Assembly>();
   for (const beam of direct) {
@@ -587,7 +693,7 @@ function simulate() {
       reading(
         sensor,
         0,
-        !sources.length
+        !sources.length && !ao
           ? "Add a light source"
           : direct.some((beam) => output(beam.light))
             ? "No light · Check alignment"

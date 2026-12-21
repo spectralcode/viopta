@@ -5,6 +5,7 @@ import {
   defaultHeightMm,
   defaultLabel,
   defaultMirror,
+  defaultTable,
   defaultObjective,
   foldMirror,
   focalLength,
@@ -29,10 +30,14 @@ import {
   spectralDefaults,
   spectrometerBend,
 } from "./spectral.ts";
-import { tweezers } from "./kit.ts";
+import { kitTable, tweezers } from "./kit.ts";
 import { ghostPump } from "./ghost.ts";
 
 export const measurements = {
+  "AO spectral OCT": {
+    detail: "Deformable mirror · Spectral-domain OCT · Model eye",
+    build: adaptiveOct,
+  },
   "Trap camera": {
     detail: "Optical tweezers · Trap and move microbeads",
     build: tweezers,
@@ -60,6 +65,7 @@ export const measurements = {
 };
 export type Measurement = keyof typeof measurements | "Off";
 export const examples = {
+  "Adaptive optics OCT": "AO spectral OCT",
   "Optical tweezers": "Trap camera",
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
@@ -69,9 +75,18 @@ export const examples = {
   "Quantum ghost imaging": "Ghost image",
 } as const;
 export type Example = keyof typeof examples;
+export const aoTable = { ...defaultTable, width: 1325, depth: 1050 };
+export const exampleTable = (name: Example) =>
+  name === "Adaptive optics OCT"
+    ? aoTable
+    : name === "Optical tweezers"
+      ? kitTable
+      : defaultTable;
 export const exampleLayout = (name: Example) =>
   name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
+  if (items.some((a) => a.optic === "Spectrometer" || a.optic === "Shack"))
+    return "AO spectral OCT";
   if (items.some((a) => a.optic === "TimeCamera" || a.optic === "Bucket"))
     return "Ghost image";
   if (items.some((a) => a.kit)) return "Trap camera";
@@ -121,6 +136,8 @@ export function instrumentUsed(
   });
 }
 export const alignToBeam = (a: Assembly) =>
+  a.optic !== "FsLaser" &&
+  a.optic !== "SLD" &&
   !foldMirror(a) &&
   a.role !== "Beam splitter" &&
   a.optic !== "Source" &&
@@ -359,6 +376,73 @@ export function leafOct(heightMm = defaultHeightMm): Assembly[] {
     focus(upper),
     focus(lower),
     receiver,
+  ];
+}
+
+// Matthias, Fig. 5.20. Relay spacings are a grid-aligned reconstruction.
+export function adaptiveOct(heightMm = defaultHeightMm): Assembly[] {
+  const q = Math.PI / 2,
+    slope = Math.atan(1 / 3);
+  const at = (
+    id: Optic | Instrument,
+    xMm: number,
+    yMm: number,
+    rotationRad = 0,
+    base: Base = "BA1/M",
+  ) => ({ ...assemblyFor(id, base, heightMm), xMm, yMm, rotationRad });
+  const lens = (x: number, y: number, focalLengthMm: number, angle = q) => ({
+    ...at("Generic", x, y, angle, "direct"),
+    focalLengthMm,
+  });
+  const stop = (x: number, y: number, angle = q) => ({
+    ...at("Pinhole", x, y, angle, "direct"),
+    pinholeUm: 100,
+  });
+  // Parallel flats walk the ray down 100 mm in three round trips.
+  const tilt = Math.atan(4 / (45 + Math.sqrt(2057)));
+  const f = Math.hypot(75, 25);
+  return [
+    at("SLD", 62.5, 562.5, q),
+    at("Spectrometer", 62.5, 412.5, q),
+    at("Coupler", 137.5, 487.5, q),
+    at("Probe", 237.5, 537.5, q),
+    at("Reference", 237.5, 437.5, q),
+    { ...at("ND", 337.5, 437.5, q), opticalDensity: 1 },
+    at("DelayMirror", 812.5, 412.5, -q + tilt),
+    at("DelayMirror", 437.5, 362.5, q + tilt),
+    ...placement(at("Reference 1", 1012.5, 287.5, -q / 2)),
+    at("Compensator", 862.5, 237.5, q),
+    { ...at(defaultMirror, 612.5, 237.5, q), centered: true },
+    // Galilean expander and source selector.
+    lens(312.5, 537.5, -25),
+    lens(387.5, 537.5, 100),
+    { ...at(defaultMirror, 462.5, 537.5, -1.5 * q), centered: true },
+    at("Flip", 462.5, 737.5, (slope - q) / 2),
+    at("FsLaser", 562.5, 937.5, slope - q),
+    at("HalfWave", 587.5, 862.5, slope),
+    at("PBS", 612.5, 787.5, slope - 1.5 * q),
+    at("DM", 312.5, 687.5, q + slope / 2),
+    lens(612.5, 687.5, 300),
+    stop(912.5, 687.5),
+    lens(1062.5, 687.5, 150),
+    { ...at("Galvo", 1212.5, 687.5, -q / 2), verticalScan: true },
+    lens(1212.5, 562.5, 125, 0),
+    lens(1212.5, 312.5, 125, 0),
+    at("Galvo", 1212.5, 187.5, -1.5 * q),
+    lens(1087.5, 187.5, 125),
+    lens(837.5, 187.5, 125),
+    at("Pickoff", 762.5, 187.5, q / 2, "direct"),
+    at("Photodiode", 762.5, 112.5, 0),
+    at("Wheel", 712.5, 187.5, -q, "direct"),
+    lens(612.5, 187.5, 100),
+    lens(412.5, 187.5, 100),
+    at("Eye", 312.5, 187.5, -q),
+    at("Photodiode", 212.5, 187.5, -q),
+    // Conjugate the 15 mm pupil to a 3 mm pupil on the wavefront sensor.
+    lens(687.5, 812.5, 5 * f, q + slope),
+    stop(1062.5, 937.5, q + slope),
+    lens(1137.5, 962.5, f, q + slope),
+    at("Shack", 1212.5, 987.5, q + slope),
   ];
 }
 

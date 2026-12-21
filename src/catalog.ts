@@ -32,6 +32,12 @@ export const settingLimits = {
   pinholeUm: [1, 100],
   axialUm: [-1000, 1000],
   analyzerDeg: [-180, 180],
+  correctionPct: [0, 100],
+  defocusUm: [-50, 50],
+  wheelD: [-3, 3],
+  plateDeg: [0, 45],
+  fiberTrimMm: [-2000, 2000],
+  membraneUm: [20, 400],
 } as const;
 export const scanWidths = [200, 100, 50];
 export const sampleRadiusUm = 80;
@@ -219,6 +225,88 @@ const spectral = (name: string, mount: string, description: string) =>
     offset: 25.4,
     description,
   }) as const;
+export const aoOptics = {
+  SLD: spectral(
+    "Fiber SLD",
+    "SLD cradle",
+    "Broadband diode · 897.2 nm · 151.7 nm FWHM",
+  ),
+  Coupler: spectral(
+    "50/50 fiber coupler",
+    "Coupler clamp",
+    "2 × 2 · Single-mode fiber",
+  ),
+  Probe: spectral(
+    "Sample collimator",
+    "Fiber barrel",
+    "OCT probe · Fiber delay trim",
+  ),
+  Reference: spectral(
+    "Reference collimator",
+    "Fiber barrel",
+    "OCT reference · Double pass",
+  ),
+  Spectrometer: spectral(
+    "Fiber spectrometer",
+    "Spectrometer cradle",
+    "2048 pixels · 800–1030 nm",
+  ),
+  DelayMirror: spectral(
+    "Multipass mirror",
+    "Long mirror bracket",
+    "120 mm clear width · Folded reference",
+  ),
+  Compensator: spectral(
+    "Dispersion compensator",
+    "Glass holder",
+    "Matched glass stack · Reference arm",
+  ),
+  Flip: spectral(
+    "Flip mirror",
+    "Flip mount",
+    "Select OCT or femtosecond laser",
+  ),
+  FsLaser: spectral(
+    "Femtosecond laser",
+    "Laser cradle",
+    "800 nm · 250 fs · 5 kHz",
+  ),
+  HalfWave: spectral(
+    "Half-wave plate",
+    "Rotation mount",
+    "Rotate linear polarization",
+  ),
+  PBS: spectral(
+    "Polarizing beam splitter",
+    "Cube platform",
+    "Reflect the laser · Transmit the return",
+  ),
+  DM: spectral(
+    "Deformable mirror",
+    "Membrane mount",
+    "15 mm pupil · 52 actuators · Modal control",
+  ),
+  Shack: spectral(
+    "Shack–Hartmann sensor",
+    "Sensor cradle",
+    "40 × 32 lenslets · 4.8 × 3.6 mm",
+  ),
+  Pickoff: spectral(
+    "Monitor pickoff",
+    "Plate holder",
+    "4% reflection · Power monitor",
+  ),
+  Wheel: spectral(
+    "Lens wheel",
+    "Indexed wheel",
+    "Stepped vergence · −3 to +3 D",
+  ),
+  Eye: spectral(
+    "Model eye",
+    "Chamber cradle",
+    "17 mm asphere · Water · Retinal phantom",
+  ),
+};
 export const ghostOptics = {
   SPDC: microscopy(
     "Photon-pair source",
@@ -243,6 +331,7 @@ export const ghostOptics = {
 };
 export const optics = {
   ...ghostOptics,
+  ...aoOptics,
   Cylinder: spectral(
     "Cylindrical lens",
     "Rotating rectangular holder",
@@ -389,6 +478,8 @@ export type Assembly = Partial<Record<Setting, number>> & {
   kit?: KitPart;
   cream?: boolean;
   laserOff?: boolean;
+  flipOut?: boolean;
+  verticalScan?: boolean;
   xMm: number;
   yMm: number;
   heightMm: number;

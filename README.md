@@ -60,6 +60,7 @@ Open **… → First-person view** in the top bar. Aim at a mirror and hold the 
 | --- | --- |
 | **Interferogram** | Start with a light source and a screen. Split the beam with a 50/50 cube and return both paths to the screen with mirrors. For the Michelson rings, add a 50 mm biconvex lens before the cube and use unequal arm lengths. |
 | **OCT signal** | Use two 50/50 cubes, a swept source, a sample and the reference mirror pair. Choose **Detector +** and **Detector −** for separate heads or steer both outputs onto one **Balanced detector**. |
+| [**AO spectral OCT**](#adaptive-optics-oct) | Place the fiber interferometer, shared adaptive optics, scanners, model eye and wavefront sensor. Search **Add** for “adaptive optics”. |
 | **Line-field OCT** | Follow the 18 suggested placements to build a line illuminator, interferometer and imaging spectrometer. Search **Add** for “spectral” to find the individual optics. |
 | **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, focusing optic and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
 | **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
@@ -177,6 +178,19 @@ For the 23-part guided build, choose **File → New project → Measure → OCT 
 - Each output has two steering mirrors and a 40 mm lens. Each lens sits 39.25 mm from its 5 mm active disk in the balanced receiver (Ref. PDB210A/M). The inputs share one housing and are 50.8 mm apart. **Paths** measures from the coating inside the recombiner to each disk. Both paths are about 317.338 mm including glass. The off-grid mirrors and lenses use the base slots. Snapping them to the nearest hole changes alignment.
 - Choose **Leaf depth** to switch between the leaf and a single reflector. The synthetic leaf has a surface at 120 µm and backscatter over another 250 µm of optical depth in air. Advance the stage by 50 µm to move the surface peak to about 70 µm. **Collected return** sets the average power fraction coupled back into the beam.
 - **ND filter** adjusts the reference arm. Increasing optical density by 1 reduces reference power tenfold. At the default 2.40 OD, each reference input carries roughly the mean sample power. The individual powers can differ at the sweep center because the two interference signals are complementary. **Plot** tracks their signed difference.
+
+## Adaptive optics OCT
+
+Open **AO OCT** or **Examples → Adaptive optics OCT**. For a guided build, choose **File → New project → Measure → AO spectral OCT**. The 40 assemblies fit a 1325 × 1050 mm table. The two mirrors on the reference stage share one placement.
+
+The layout follows Ben Matthias (2019), §5.2.7, Fig. 5.20 on printed p. 103 and the [associated experiment](https://doi.org/10.1117/1.JBO.21.12.121512). The flip mirror chooses between two modes. Both use the deformable mirror, two galvos, relay lenses, lens wheel and model eye.
+
+1. In **OCT**, the 897.2 nm superluminescent diode (151.7 nm FWHM) feeds a 50/50 fiber coupler. The line camera samples 800–1030 nm on 2048 pixels. The dashed line marks the central A-scan. Click the B-scan to enlarge it or switch the plot to **Raw spectrum**.
+2. Select **Stage** and enter 100 µm. The folded delay increases the one-way reference path by 200 µm. The main peak moves from about 612 to 414 µm. Try **ND filter** to attenuate the reference twice per round trip.
+3. Switch to **Laser / WFS**. The 800 nm beam enters through a half-wave plate and polarizing cube. The return goes to the Shack–Hartmann wavefront sensor. Remove and reapply the mirror correction. Return to **OCT** to compare the image with either correction held fixed.
+4. **Mirror** adjusts correction and axial focus. **Wheel** changes vergence in diopters. **X scan** and **Y scan** shift the center of the 2.2 mm section. **Eye** changes the gap between the 11 µm film and the synthetic tissue.
+
+The model traces the central rays and assumes a telecentric fast scan around them. The spectrometer simulation subtracts the background, resamples in wavenumber, applies a Hann window and Fourier transforms each line. Depth is optical distance in air. The synthetic phantom is inspired by Fig. 5.21. Its scatterers, the modal wavefront map and the assumed relay spacings are illustrative. The simulator holds an equivalent correction and does not model individual actuator voltages, pulse propagation or tissue damage.
 
 ## Line-field spectral-domain OCT
 

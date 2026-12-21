@@ -94,7 +94,16 @@ function validSetting(key: string, value: unknown) {
   if (key === "specimen") return keyOf(specimens, value);
   if (key === "labelNm")
     return typeof value === "number" && Object.hasOwn(labels, value);
-  if (["chlorophyll", "cream", "laserOff", "horizontal"].includes(key))
+  if (
+    [
+      "chlorophyll",
+      "cream",
+      "laserOff",
+      "horizontal",
+      "flipOut",
+      "verticalScan",
+    ].includes(key)
+  )
     return typeof value === "boolean";
   if (key === "scanWidthUm")
     return typeof value === "number" && scanWidths.includes(value);
@@ -165,7 +174,11 @@ function validAssembly(v: unknown): v is Assembly {
       : depthMm !== undefined || reflectivity !== undefined
   )
     return false;
-  if (light !== undefined && (optic !== "Source" || !validLight(light)))
+  if (
+    light !== undefined &&
+    ((optic !== "Source" && optic !== "SLD" && optic !== "FsLaser") ||
+      !validLight(light))
+  )
     return false;
   if (!Object.entries(settings).every(([k, value]) => validSetting(k, value)))
     return false;

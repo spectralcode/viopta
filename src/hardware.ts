@@ -648,7 +648,7 @@ export function makeAssembly(
   const dark = finish(0x080a0c, 0.85, 0.76, real);
   const edge = real ? bevelMm : 0;
   const onStage = a.stageMm !== undefined;
-  let moveSlide: ((data: Assembly) => void) | undefined;
+  let positionOptic: ((data: Assembly) => void) | undefined;
   const stageOwner = onStage && a.role !== "Reference 2";
   const knobs: {
     key: Knob;
@@ -1081,7 +1081,7 @@ export function makeAssembly(
   if (stageOwner) addStage();
   if (a.post) addPost();
 
-  if (a.optic === "Source") addSource();
+  if (a.optic === "Source" || a.optic === "FsLaser") addSource();
   else if (a.role === "Sample" || a.optic === "GhostLeaf" || isDetectorHead(a))
     addSensor();
   else if (
@@ -1927,7 +1927,7 @@ export function makeAssembly(
   function addSpectral() {
     if (a.optic === "Diffuser" || a.optic === "Window") return addMicroscopy();
     const silver = finish(0xd0e2ee, 0.82, 0.13, real);
-    if (a.optic === "Galvo") return addGalvo(silver);
+    if (a.optic === "Galvo" && !a.verticalScan) return addGalvo(silver);
     const glass = new T.MeshPhongMaterial({
       color: 0x9bd9e8,
       transparent: true,
@@ -1945,7 +1945,127 @@ export function makeAssembly(
       m: T.Material = black,
     ) => mesh(parent, new T.BoxGeometry(w, d, h), m, x, y, z);
     block(mount, 15, 12, 10, 0, 0, -20.4);
-    if (a.optic === "Knife" || a.optic === "Roof") {
+    if (a.optic === "Galvo") {
+      block(mount, 65, 28, 5, 21, 3, -17);
+      block(mount, 21, 31, 31, 28, 2, 0);
+      for (const [x, r, l, m] of [
+        [9, 2, 10, steel],
+        [17, 11, 45, anodized],
+        [50, 15, 24, black],
+        [71, 15.2, 1, steel],
+      ] as const)
+        mesh(mount, ring(r, 0, l), m, x).rotation.y = Math.PI / 2;
+      block(optic, 18.6, 1.5, 14.4, 0, 0.75, 0, silver);
+    } else if (a.optic === "DM" || a.optic === "Shack") {
+      const dm = a.optic === "DM";
+      block(mount, 38, 36, 6, 0, 14, -18);
+      block(optic, 38, 34, 32, 0, 19, 0, anodized);
+      face(ring(15, dm ? 7.5 : 5, 3), black, 0, 2, 0, optic);
+      face(ring(dm ? 7.5 : 5, 0, 1), dm ? silver : dark, 0, 1, 0, optic);
+      if (!dm) block(optic, 4.8, 0.2, 3.6, 0, -0.1, 0, glass);
+      for (const i of [-1, 1])
+        for (const j of [-1, 1])
+          face(ring(1.7, 0.8, 1.5), steel, 15 * i, 2, 12 * j, optic);
+      for (let x = -12; x <= 12; x += 6)
+        block(optic, 2, 24, 0.5, x, 19, 16, dark);
+      face(ring(6, 4, 7), steel, 0, 43, 0, optic);
+      if (dm)
+        for (const sign of [-1, 1]) {
+          const dial = addKnob(mount, sign > 0 ? "pitchRad" : "yawRad", 0, 5);
+          dial.position.set(12 * sign, 48, -10 * sign);
+          face(ring(2.5, 0, 9), steel, 0, -6, 0, dial);
+          face(ring(5, 0, 8, real), anodized, 0, 0, 0, dial);
+          face(ring(4, 1.5, 1), steel, 0, 1, 0, dial);
+        }
+    } else if (a.optic === "DelayMirror") {
+      block(mount, 124, 10, 35, 0, 9, 0);
+      block(optic, 120, 4, 24, 0, 2, 0, silver);
+      for (const x of [-52, 52])
+        for (const z of [-14, 14]) face(ring(2, 1, 2), steel, x, 4, z);
+    } else if (a.optic === "Probe" || a.optic === "Reference") {
+      face(ring(16, 12, 10), black, 0, 13, 0);
+      face(ring(12, 9, 31, true), anodized, 0, 30, 0, optic);
+      face(ring(9, 0, 3), glass, 0, 3, 0, optic);
+      face(ring(11, 0, 4), steel, 0, 31, 0, optic);
+      face(ring(5, 1.5, 10, true), steel, 0, 40, 0, optic);
+    } else if (
+      a.optic === "Coupler" ||
+      a.optic === "Spectrometer" ||
+      a.optic === "SLD"
+    ) {
+      const hub = a.optic === "Coupler",
+        w = hub ? 34 : 52,
+        d = hub ? 42 : 66;
+      block(mount, w + 4, d, 4, 0, 0, -17);
+      block(optic, w, d, 31, 0, 0, 0, anodized);
+      block(optic, w + 0.5, d + 0.5, 2, 0, 0, 15, black);
+      for (const i of [-1, 1])
+        for (const j of [-1, 1])
+          bolt(optic, i * (w / 2 - 4), j * (d / 2 - 4), 16, 1.6, 0.8, steel);
+      if (hub)
+        for (const x of [-8, 8]) face(ring(4, 1, 58), steel, x, 29, 0, optic);
+      else {
+        face(ring(5, 1.5, 9), steel, 0, -32, 0, optic);
+        for (let i = -3; i <= 3; i++)
+          block(optic, 2, 30, 0.6, 5 * i, 3, 16, dark);
+        face(ring(2, 0, 1), finish(0x43ac8b, 0, 0.5, real), 16, -33, 0, optic);
+      }
+    } else if (a.optic === "Eye") {
+      block(mount, 36, 55, 5, 0, -22, -18);
+      face(ring(18, 14, 46), glass, 0, -1, 0, optic);
+      for (const y of [0, -44]) {
+        face(ring(18, 12, 5, true), anodized, 0, y, 0, optic);
+        face(ring(12, 0, 3), glass, 0, y, 0, optic);
+      }
+      block(optic, 22, 0.6, 21, 0, -22.61, 0, finish(0x995140, 0.1, 0.7, real));
+      block(optic, 19, 0.3, 17, 0, -21.5, 0, glass);
+    } else if (a.optic === "Wheel") {
+      const disk = new T.Shape();
+      disk.absarc(0, 0, 37, 0, 2 * Math.PI, false);
+      const wheel = part("wheel", optic);
+      wheel.position.z = 25;
+      positionOptic = (data) => {
+        wheel.rotation.y = ((data.wheelD ?? 0) * 2 * Math.PI) / 7;
+      };
+      for (let i = 0; i < 7; i++) {
+        const angle = (i * 2 * Math.PI) / 7,
+          x = 25 * Math.sin(angle),
+          z = -25 * Math.cos(angle);
+        disk.holes.push(bore(9, 32, x, z));
+        if (i) face(ring(9, 0, 2), glass, x, 1, z, wheel);
+      }
+      face(plate(disk, 6, edge), anodized, 0, 3, 0, wheel);
+      face(ring(2, 0, 1), steel, 0, -3, -12, wheel);
+      block(mount, 9, 8, 48, 23, 11, 4);
+      for (const z of [-19, 25]) block(mount, 32, 8, 8, 12, 11, z);
+      block(mount, 12, 10, 7, 0, 5, -19);
+      face(ring(6, 2, 15, true), steel, 0, 8, 25);
+    } else if (a.optic === "PBS" || a.optic === "Compensator") {
+      block(mount, 32, 32, 6, 0, 0, -15);
+      block(optic, 25, 25, 25, 0, 0, 0, glass).rotation.z =
+        a.optic === "PBS" ? Math.PI / 4 : 0;
+      if (a.optic === "PBS") block(optic, 35, 0.5, 25, 0, 0, 0, glass);
+      else for (const y of [-12, 0, 12]) face(ring(14, 11, 2), black, 0, y, 0);
+    } else if (
+      a.optic === "Flip" ||
+      a.optic === "HalfWave" ||
+      a.optic === "Pickoff"
+    ) {
+      const flip = a.optic === "Flip";
+      block(mount, 35, 15, 6, 0, 0, -17);
+      face(ring(17, 12, 8, true), anodized, 0, 6, 0, optic);
+      face(
+        ring(12, 0, flip ? 4 : 1),
+        flip ? silver : glass,
+        0,
+        flip ? 4 : 0,
+        0,
+        optic,
+      );
+      if (flip)
+        mesh(mount, ring(4, 0, 40), steel, -20, 0, -15).rotation.y =
+          Math.PI / 2;
+    } else if (a.optic === "Knife" || a.optic === "Roof") {
       const roof = a.optic === "Roof",
         w = prismHalfMm;
       const y = roof ? -6 : 0;
@@ -2199,7 +2319,7 @@ export function makeAssembly(
         }
       return drum;
     });
-    moveSlide = ({
+    positionOptic = ({
       focusUm: x = 0,
       stageYUm: y = 0,
       stageZUm: z = 0,
@@ -2273,7 +2393,7 @@ export function makeAssembly(
     }
     post.position.z = data.heightMm - offset(data);
     post.rotation.z = data.rotationRad;
-    if (data.optic === "Source")
+    if (data.optic === "Source" || data.optic === "FsLaser")
       optic.rotation.set(
         0,
         (-lightFor(data).elevationDeg * Math.PI) / 180,
@@ -2294,12 +2414,31 @@ export function makeAssembly(
         group.translateY(mirrorOffsetMm);
       }
     }
-    moveSlide?.(data);
+    positionOptic?.(data);
+    if (data.optic === "DM")
+      optic.rotation.set(pitchRad, 0, data.rotationRad + yawRad, "ZXY");
     if (data.optic === "GhostLeaf") {
       optic.position.set(0, 0, data.heightMm + (data.leafYUm ?? 0) / 1000);
       optic.translateX((data.leafXUm ?? 0) / 1000);
     }
-    if (data.optic === "Galvo") optic.rotation.z += scanAngle(data);
+    if (data.optic === "Flip") {
+      optic.position.set(0, 0, data.heightMm);
+      optic.rotation.set(
+        data.flipOut ? Math.PI / 2 : 0,
+        0,
+        data.rotationRad,
+        "ZXY",
+      );
+      if (data.flipOut) {
+        optic.translateZ(15);
+        optic.position.z -= 15;
+      }
+    }
+    if (data.optic === "Galvo") {
+      if (data.verticalScan)
+        optic.rotation.set(scanAngle(data), 0, data.rotationRad, "ZXY");
+      else optic.rotation.z += scanAngle(data);
+    }
     if (data.optic === "Cylinder")
       optic.rotation.y = data.horizontal ? Math.PI / 2 : 0;
     if (data.optic === "Pinhole") {

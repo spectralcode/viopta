@@ -20,6 +20,7 @@ import {
   defaultMirror,
   optics,
   ghostOptics,
+  aoOptics,
   objectives,
   isObjective,
   posts,
@@ -83,6 +84,8 @@ import {
   placement,
   examples,
   exampleLayout,
+  exampleTable,
+  aoTable,
   type Example,
   automaticMeasurement,
   measurements,
@@ -109,6 +112,8 @@ import {
   defaults,
   sweptSource,
   broadband,
+  sld,
+  fsLaser,
   lightLimits,
   wavelengthLimits,
   diameterLimits,
@@ -120,6 +125,7 @@ import {
 import * as view from "./view";
 import { firstPerson } from "./first-person";
 import { ghostPump, ghostDefaults } from "./ghost";
+import { aoDefaults } from "./adaptive";
 import {
   kitIds,
   kitDefaults,
@@ -168,9 +174,13 @@ let project: Project = {
   beamHeightMm: first.heightMm,
   assemblies: [first],
 };
-const resets = ["resetDemo", "resetMicroscope", "resetTrap", "resetGhost"].map(
-  button,
-);
+const resets = [
+  "resetDemo",
+  "resetMicroscope",
+  "resetTrap",
+  "resetGhost",
+  "resetAO",
+].map(button);
 const isDemo = () => !!project.example;
 const measurement = () =>
   project.measurement ?? automaticMeasurement(project.assemblies);
@@ -231,6 +241,7 @@ function refresh(moved?: Assembly) {
     byId("principle").textContent = principle;
     byId("tryExample").textContent = tip;
     byId("ghostStudy").hidden = project.example !== "Quantum ghost imaging";
+    byId("aoStudy").hidden = project.example !== "Adaptive optics OCT";
   }
   button("demo").setAttribute("aria-pressed", String(demo));
   button("demo").innerHTML =
@@ -273,6 +284,40 @@ function refresh(moved?: Assembly) {
     );
   }
   openPart(button("editSource"), source);
+  if (active === "AO spectral OCT") {
+    const flip = items.find((a) => a.optic === "Flip");
+    const dm = items.find((a) => a.optic === "DM");
+    for (const [id, flipOut] of [
+      ["insertFlip", false],
+      ["liftFlip", true],
+    ] as const) {
+      button(id).disabled = !flip;
+      button(id).setAttribute(
+        "aria-pressed",
+        String(flip ? !!flip.flipOut === flipOut : flipOut),
+      );
+      button(id).onclick = () => {
+        if (flip && !!flip.flipOut !== flipOut)
+          updatePart(flip, { ...flip, flipOut });
+      };
+    }
+    const corrected = (dm?.correctionPct ?? aoDefaults.correctionPct) === 100;
+    button("correctDM").textContent = corrected
+      ? "Remove correction"
+      : "Apply wavefront correction";
+    button("correctDM").onclick = () => {
+      if (dm) updatePart(dm, { ...dm, correctionPct: corrected ? 0 : 100 });
+    };
+    openPart(
+      button("aoX"),
+      items.find((a) => a.optic === "Galvo" && !a.verticalScan),
+    );
+    openPart(
+      button("aoY"),
+      items.find((a) => a.optic === "Galvo" && a.verticalScan),
+    );
+    openPart(button("aoStage"), stage);
+  }
   openPart(button("editStage"), stage);
   openPart(button("editSample"), swept || line ? sample : undefined);
   openPart(
@@ -457,6 +502,7 @@ function menu(label: string, back?: () => void) {
 }
 let suggestions = true;
 function measurementPanel(active: Measurement) {
+  if (active === "AO spectral OCT") return details("adaptive");
   if (active === "Ghost image") return details("ghost");
   if (active === "Trap camera") return details("trap");
   if (active === "Confocal image") return details("microscope");
@@ -465,7 +511,13 @@ function measurementPanel(active: Measurement) {
 function chooseMeasurement(active: Measurement) {
   cancelPlacement();
   suggestions = true;
-  if (active === "Trap camera" && startKit())
+  if (
+    active === "AO spectral OCT" &&
+    !project.assemblies.length &&
+    (table.width < aoTable.width || table.depth < aoTable.depth)
+  )
+    commit({ ...project, measurement: active, table: aoTable });
+  else if (active === "Trap camera" && startKit())
     commit({ ...project, measurement: active, table: kitTable });
   else if (active !== project.measurement)
     commit({ ...project, measurement: active });
@@ -585,12 +637,17 @@ function catalog(attach = false) {
     Interferometry: [],
     "Line-field OCT": [],
     "Quantum ghost imaging": [],
+    "Adaptive optics OCT": [],
     Lenses: [],
     Microscopy: [],
   };
   for (const id of opticList) {
     const { type } = optics[id];
     if (attach && id === "Slide") continue;
+    if (Object.hasOwn(aoOptics, id)) {
+      groups["Adaptive optics OCT"].push(id);
+      continue;
+    }
     if (Object.hasOwn(ghostOptics, id)) {
       groups["Quantum ghost imaging"].push(id);
       continue;
@@ -644,7 +701,11 @@ function catalog(attach = false) {
       const row = addRow({ name, detail, image, action });
       row.dataset.group = (
         (Object.hasOwn(ghostOptics, id) ? "quantum ghost imaging " : "") +
-        (type === "Spectral" ? "line-field oct spectral spectrometer " : "") +
+        (Object.hasOwn(aoOptics, id)
+          ? "adaptive optics ao oct spectral domain "
+          : type === "Spectral"
+            ? "line-field oct spectral spectrometer "
+            : "") +
         optics[id].mount +
         (type === "Mirror" && !attach ? " " + micrometer.id : "")
       ).toLowerCase();
@@ -1035,7 +1096,17 @@ function sourceControls(a: Assembly) {
     change({ enabled: input("enabled").checked });
   button("defaults").onclick = () =>
     change(
-      swept ? sweptSource : line ? broadband : ghost ? ghostPump : defaults,
+      swept
+        ? sweptSource
+        : a.optic === "SLD"
+          ? sld
+          : a.optic === "FsLaser"
+            ? fsLaser
+            : line
+              ? broadband
+              : ghost
+                ? ghostPump
+                : defaults,
     );
   button("gaussian").onclick = () => change({ gaussian: true });
   button("uniform").onclick = () => change({ gaussian: false });
@@ -1427,7 +1498,12 @@ function screenControls(a: Assembly) {
       analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
     });
 }
-const partDefaults = { ...kitDefaults, ...spectralDefaults, ...ghostDefaults };
+const partDefaults = {
+  ...kitDefaults,
+  ...spectralDefaults,
+  ...ghostDefaults,
+  ...aoDefaults,
+};
 function setting(
   a: Assembly,
   key: keyof typeof partDefaults,
@@ -1440,6 +1516,12 @@ function setting(
   bindSlider(key, (v) => ({ ...a, [key]: v }), step);
 }
 function galvoControls(a: Assembly) {
+  addControls(
+    '<label class="control">Scan axis<select id="scanAxis"><option value="x">X · Horizontal</option><option value="y">Y · Vertical</option></select></label>',
+  );
+  bindSelect("scanAxis", a.verticalScan ? "y" : "x", (axis) =>
+    edit({ ...a, verticalScan: axis === "y" }),
+  );
   addControls(`<div class="detector-actions">
     <button class="link" id="runGalvo" title="Preview a ±1° mechanical sweep">Run scan</button>
     <button class="link" id="zeroScan">Center scan</button></div>`);
@@ -1596,7 +1678,10 @@ function inspect() {
   const parts = partList(a),
     range = travel(a);
   const mirror =
-    opticType(a.optic) === "Mirror" || turningMirror(a) || a.kit === "laser";
+    opticType(a.optic) === "Mirror" ||
+    a.optic === "DM" ||
+    turningMirror(a) ||
+    a.kit === "laser";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
   const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
   const offGrid =
@@ -1607,7 +1692,7 @@ function inspect() {
  <button id="list" title="Assemblies on table">${icon("cube")}<h2>${title(a)}</h2>${project.assemblies.length > 1 ? icon("down") : ""}</button>
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}">${icon("bin")}</button>
  </div>
- ${mirror ? `<details class="tilt" open><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
+ ${mirror ? `<details class="tilt" ${a.optic === "DM" ? "" : "open"}><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
  <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${numberField("x", "X", a.xMm)}${numberField("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
@@ -1653,9 +1738,48 @@ function inspect() {
     );
     button("attach").onclick = () => catalog(true);
   }
-  if (a.optic === "Source") sourceControls(a);
-  else if (isMicroscopy(a) || isLens(a) || opticType(a.optic) === "Spectral") {
+  if (a.optic === "Source" || a.optic === "SLD" || a.optic === "FsLaser") {
+    if (a.optic === "FsLaser")
+      addControls(
+        "<p>250 fs · 5 kHz · Illustrative average power. Lift the flip mirror to select the laser.</p>",
+      );
+    sourceControls(a);
+  } else if (
+    isMicroscopy(a) ||
+    isLens(a) ||
+    opticType(a.optic) === "Spectral"
+  ) {
     opticControls(a);
+    if (a.optic === "DM") {
+      mirrorControls(a);
+      setting(a, "correctionPct", "AO correction", "%");
+      setting(a, "defocusUm", "Axial focus shift", "µm", "0.1");
+      addControls(
+        "<small>0% is the aberrated system. 100% holds the measured residual. Use laser mode to check the wavefront, then switch to OCT.</small>",
+      );
+    }
+    if (a.optic === "HalfWave") setting(a, "plateDeg", "Fast axis", "°", "0.1");
+    if (a.optic === "Wheel") setting(a, "wheelD", "Vergence", "D");
+    if (a.optic === "Probe")
+      setting(a, "fiberTrimMm", "Extra optical path", "mm", "0.001");
+    if (a.optic === "Eye") setting(a, "membraneUm", "Film to retina", "µm");
+    if (a.optic === "Flip") {
+      addControls(
+        '<label class="option"><input id="flipOut" type="checkbox"> Lift mirror for laser mode</label>',
+      );
+      const flip = input("flipOut");
+      flip.checked = !!a.flipOut;
+      flip.onchange = () => edit({ ...a, flipOut: flip.checked });
+    }
+    if (
+      (a.optic === "Spectrometer" || a.optic === "Shack") &&
+      measurement() !== "AO spectral OCT"
+    ) {
+      addControls(
+        '<button class="link" id="showAO">Show AO spectral OCT</button>',
+      );
+      button("showAO").onclick = () => chooseMeasurement("AO spectral OCT");
+    }
     if (a.optic === "Galvo") galvoControls(a);
     if (a.optic === "Grating") setting(a, "grooves", "Groove density", "/mm");
     if (a.optic === "Slit") setting(a, "slitUm", "Slit width", "µm");
@@ -2203,6 +2327,10 @@ function tableMenu() {
 }
 button("tableSize").onclick = button("tableSettings").onclick = tableMenu;
 const guides: Record<Example, [string, string]> = {
+  "Adaptive optics OCT": [
+    "A fiber coupler splits broadband light between a folded reference and a model eye. The spectrometer records fringes from their returns. Each spectrum gives one depth profile. Scanning across the film and retina builds the cross section.",
+    "Switch to Laser / WFS to see the Shack–Hartmann wavefront sensor. Remove and reapply the mirror correction, then return to OCT. The flip mirror selects one source at a time. Based on B. Matthias (2019), Fig. 5.20, p. 103.",
+  ],
   Michelson: [
     "A beam splitter sends light to two mirrors. The returning waves overlap on the screen. Their different curvatures produce rings where the waves reinforce each other.",
     "Turn a mirror knob to tilt the fringes, or move the stage to shift the rings.",
@@ -2236,7 +2364,7 @@ function example(name?: Example) {
   showProject(
     name
       ? {
-          table: name === "Optical tweezers" ? kitTable : defaultTable,
+          table: exampleTable(name),
           beamHeightMm: defaultHeightMm,
           assemblies: exampleLayout(name),
           measurement: examples[name],
@@ -2256,6 +2384,7 @@ function showProject(next: Project) {
   if (initial === "Confocal image") select("scanGain").value = "1";
   view.detector.reset();
   selected = next.assemblies.findIndex((a) => {
+    if (initial === "AO spectral OCT") return a.optic === "DM";
     if (initial === "Ghost image") return a.optic === "TimeCamera";
     if (initial === "Line-field OCT") return a.optic === "Galvo";
     if (initial === "Trap camera") return a.kit === "stage";
@@ -2279,6 +2408,7 @@ button("oct").onclick = () => example("Swept-source OCT");
 button("leafOct").onclick = () => example("Leaf OCT");
 button("lineOct").onclick = () => example("Line-field OCT");
 button("ghostDemo").onclick = () => example("Quantum ghost imaging");
+button("aoDemo").onclick = () => example("Adaptive optics OCT");
 button("tweezers").onclick = () => example("Optical tweezers");
 button("confocal").onclick = () => example("Confocal microscope");
 for (const reset of resets) reset.onclick = () => example(project.example);
@@ -2296,7 +2426,11 @@ trapControls((next) => {
   const stage = project.assemblies.find((a) => a.kit === "stage");
   if (stage) updatePart(stage, next);
 });
-for (const enlarge of [button("enlargeScan"), button("lineZoom")])
+for (const enlarge of [
+  button("enlargeScan"),
+  button("lineZoom"),
+  button("aoZoom"),
+])
   enlarge.onclick = () =>
     enlarge.setAttribute(
       "aria-pressed",

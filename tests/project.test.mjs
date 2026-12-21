@@ -10,10 +10,10 @@ import {
   confocal,
   examples,
   exampleLayout,
+  exampleTable,
   michelson,
   oct,
 } from "../src/builder.ts";
-import { kitTable } from "../src/kit.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
@@ -60,7 +60,7 @@ test("legacy station names load as ordinary editable parts without changing the 
 
 test("every example can be extended, reordered and saved as a regular project", () => {
   for (const [example, measurement] of Object.entries(examples)) {
-    const size = example === "Optical tweezers" ? kitTable : table;
+    const size = exampleTable(example);
     const assemblies = exampleLayout(example);
     const project = {
       example,
@@ -76,7 +76,7 @@ test("every example can be extended, reordered and saved as a regular project", 
     opened.assemblies.reverse();
     opened.assemblies.splice(
       opened.assemblies.findIndex(
-        (a) => a.optic === "Source" || a.kit === "laser",
+        (a) => a.optic === "Source" || a.optic === "SLD" || a.kit === "laser",
       ),
       1,
     );

@@ -2,18 +2,12 @@ import FFT from "fft.js";
 import { focalLength, isLens, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
-import { sensor, spectralDefaults } from "./spectral.ts";
+import { sensor, spectralDefaults, cosine, period } from "./spectral.ts";
 import { output } from "./source.ts";
 
 const { columns: n, rows } = sensor;
 const fft = new FFT(n);
 const tau = 2 * Math.PI;
-// Quantize phase to within 0.1 mrad for the live galvo sweep. Each frame
-// sums over a million complex phasors at nonuniform wavenumbers.
-const period = 32768;
-const cosine = Float64Array.from({ length: period }, (_, i) =>
-  Math.cos((tau * i) / period),
-);
 const gaussian = (x: number) => Math.exp(-2 * x * x);
 const energy = (b?: Beam) =>
   b ? output(b.light) * b.weight * b.transverse.power : 0;

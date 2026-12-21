@@ -31,6 +31,12 @@ The MIT license in the project root covers original viopta work. Other authors r
 - The portable kit specification (Ref. EDU-OT3/M) informed the component choices, layout and stage motion. Camera scale uses a 100 mm tube lens with an objective rated at 63× for 165 mm (EDU-OT3 guide, revision C, pp. 71–72).
 - The [Leiden optical tweezers manual](https://home.physics.leidenuniv.nl/~eliel/Optical%20Tweezers%20Manual.pdf#page=6) covers drag and escape. Coupling efficiency, spring strength, capture radius and droplet buoyancy are illustrative.
 
+## Adaptive optics OCT
+
+Ben Matthias, *Optische Kohärenztomografie und adaptive Optik für die bildgestützte Augenlaserchirurgie* (2019), §5.2.7, pp. 102–104, Figs. 5.20–5.21, and [Matthias et al., J. Biomed. Opt. 21, 121512 (2016)](https://doi.org/10.1117/1.JBO.21.12.121512), §§2.1–2.4, informed the optical sequence, nominal spectra, pupil, model eye and sensor specifications. The flip mirror and lens wheel identify this earlier system. The later instrument in Fig. 3.5 uses a different injection path and a liquid lens.
+
+The layout, hardware geometry, wavefront and tissue are original approximations. The one-way sample fiber offset of 622.087 mm balances the chosen relay and fold distances with about 0.4 mm left to the film. The fiber connections are automatic for one circuit. The Zernike mix reproduces the reported uncorrected and corrected RMS and approximate 800 nm Strehl values. No dissertation pages, images, raw data or proprietary control software are bundled. Reconstruction reuses fft.js.
+
 ## Line-field OCT
 
 The [line-field Fourier-domain OCT design](https://doi.org/10.1038/s41598-023-37646-4) informed the line illumination, single-axis scanning and slit spectrometer. The prism fold, mechanical layout, optical model and synthetic leaf sections are original. The reconstruction uses the existing fft.js dependency. No external images, measurements or hardware files are included.
