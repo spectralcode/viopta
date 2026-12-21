@@ -55,6 +55,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Pixel pitch | `pixelUm` | Distance between neighboring camera pixel centers in µm. |
 | Confocal image | `Confocal image` | Optical section measured through each fluorescence detection path. |
 | Optical tweezers | `tweezers` | Portable kit that focuses a laser to trap particles on a moving sample stage. |
+| Cage plate | `cageSlide` | Mount that slides along cage rods between mechanical stops. Its support sets the rod direction. |
 | Trap camera | `Trap camera` | Live image and particle measurements for the optical tweezers. |
 | Trap stiffness | `stiffness` | Approximate lateral restoring force per unit displacement near focus, in pN/µm. |
 | Layout | `layout` | Positions, orientations and connections of parts on the table. |

@@ -16,6 +16,7 @@ import {
   traceBranches,
 } from "./interference.ts";
 import { axis, defaults } from "./source.ts";
+import type { CageSlide } from "./kit.ts";
 
 const margin = 24;
 function onTable(p: V) {
@@ -127,7 +128,7 @@ export function walk(
 
 // Keep the grabbed point at its original distance as the player turns. The
 // assembly stays on the table and uses the same snapping as an editor drag.
-export function grab(player: Player, start: Assembly) {
+export function grab(player: Player, start: Assembly, slide?: CageSlide) {
   let distance = Math.hypot(
     start.xMm - player.position.x,
     start.yMm - player.position.y,
@@ -135,10 +136,12 @@ export function grab(player: Player, start: Assembly) {
   const anchor = () => ({
     x: player.position.x + distance * Math.cos(player.yaw),
     y: player.position.y + distance * Math.sin(player.yaw),
+    z: player.position.z + distance * Math.tan(player.pitch),
   });
-  const move = translation(start, anchor());
+  const move = translation(start, anchor(), slide);
   return {
     start,
+    slide,
     part: start,
     angle: 0,
     reach(delta: number) {
@@ -149,7 +152,7 @@ export function grab(player: Player, start: Assembly) {
       );
     },
     candidate(fine: boolean) {
-      return rotate(move(anchor(), fine), this.angle);
+      return rotate(move(anchor(), fine), slide ? 0 : this.angle);
     },
   };
 }

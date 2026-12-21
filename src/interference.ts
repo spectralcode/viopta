@@ -512,7 +512,9 @@ function throughObjective(
 export function trapFocus(beam: Path, c: V, d: V) {
   const x = d.x * objectiveF * 1000;
   const y = d.y * objectiveF * 1000;
-  const focus = clamp(1000 * objectiveF ** 2 * beam.wave.curvature, -20, 20);
+  const focus =
+    (c.z - kit.objective.z) * 1000 +
+    clamp(1000 * objectiveF ** 2 * beam.wave.curvature, -20, 20);
   const waist = new V(
     c.x + x / 1000,
     c.y + y / 1000,

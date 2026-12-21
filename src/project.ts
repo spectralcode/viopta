@@ -21,7 +21,7 @@ import {
   type Assembly,
 } from "./catalog.ts";
 import { validBand } from "./channels.ts";
-import { kit } from "./kit.ts";
+import { cageHeights, kit } from "./kit.ts";
 import { isKnob, knobs } from "./knobs.ts";
 import {
   examples,
@@ -190,7 +190,7 @@ function validAssembly(v: unknown): v is Assembly {
       base === "direct" &&
       post === 0 &&
       postHolder === 0 &&
-      heightMm === kit[part].z &&
+      between(heightMm, cageHeights(part)) &&
       rotationRad === (v.baseRotationRad ?? 0)
     );
   if (optic === "Slide")

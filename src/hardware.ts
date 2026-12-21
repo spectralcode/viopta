@@ -45,7 +45,7 @@ import {
 import { lightFor, output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
 import { knobAngle, type Knob } from "./knobs.ts";
-import { kit, ledLevel, slideOffset, turningMirror } from "./kit.ts";
+import { kit, ledLevel, plateMm, slideOffset, turningMirror } from "./kit.ts";
 
 const turn = Math.PI * 2;
 
@@ -858,7 +858,7 @@ export function makeAssembly(
       updateKit = (data) => diffuser.color.setScalar(ledLevel(data));
     } else if (id === "objective") {
       cage(mount, 143, 16);
-      rods(mount, 135, 35);
+      rods(base, 135, 35);
       tube(optic, 0, 0, 117, 13, 26, steel, 8);
       tube(optic, 0, 0, 107, 11, 10, steel, 5);
       tube(optic, 0, 0, 111, 11.2, 3, finish(0x2374b8, 0.5, 0.35, real), 9);
@@ -881,7 +881,7 @@ export function makeAssembly(
       tube(optic, 0, 0, z, 14, 1.6, glass).rotation.y = -Math.PI / 4;
       if (real) marking(mount, "DICHROIC", 32, 0, -21.6, z);
     } else if (id === "tube" || id === "stop") {
-      cage(mount, z - 5, 10);
+      cage(mount, z - plateMm / 2, plateMm);
       tube(
         optic,
         0,
@@ -956,13 +956,14 @@ export function makeAssembly(
     } else if (id === "short" || id === "long" || id === "laser") {
       optic.position.z = z;
       optic.rotation.y = half;
-      cage(optic, -5, 10);
+      cage(optic, -plateMm / 2, plateMm);
       if (id === "laser") {
         tube(base, 0, 0, 0, 13, 90, steel);
         tube(base, 0, 0, 90, 9, 5, black);
         tube(base, 0, 0, 0, 16, 6, steel);
-        tube(optic, 0, 0, -26, 9, 39, black, 3);
-        tube(optic, 0, 0, -22, 11, 8, anodized, 9);
+        const diode = part("optic", optic);
+        tube(diode, 0, 0, -26, 9, 39, black, 3);
+        tube(diode, 0, 0, -22, 11, 8, anodized, 9);
         for (const i of sides) {
           const k = addKnob(optic, i > 0 ? "yawRad" : "pitchRad", 14, 5);
           k.position.set(i * 12, -10, 5);
@@ -970,12 +971,7 @@ export function makeAssembly(
           tube(k, 0, 0, 14, 2, 1, steel);
         }
         updateKit = (data) =>
-          optic.rotation.set(
-            0,
-            half + (data.pitchRad ?? 0),
-            data.yawRad ?? 0,
-            "ZYX",
-          );
+          diode.rotation.set(-(data.yawRad ?? 0), data.pitchRad ?? 0, 0);
         if (real) marking(mount, "658 nm", 20, 0, -20.2, z);
       } else {
         const r = id === "short" ? 6 : 12;
@@ -1037,6 +1033,8 @@ export function makeAssembly(
     const update = (data: Assembly) => {
       root.position.set(data.xMm, data.yMm, 0);
       root.rotation.z = data.rotationRad;
+      if (id === "tube" || id === "stop" || id === "objective")
+        mount.position.z = optic.position.z = data.heightMm - z;
       for (const { key, group } of knobs)
         group.rotation.z = knobAngle(key, data[key] ?? 0);
       updateKit(data);

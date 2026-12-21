@@ -120,6 +120,104 @@ export const kitTable = {
 } as const;
 export const turningMirror = (a: Assembly) =>
   a.kit === "upper" || a.kit === "lower";
+
+// The filter and tube lens sit between the dichroic housing and camera flange.
+export const plateMm = 10;
+export function cageHeights(id: KitPart): Pair {
+  if (id === "tube" || id === "stop")
+    return [211 + plateMm / 2, 260 - plateMm / 2];
+  if (id === "objective") return [kit.objective.z, 154];
+  return [kit[id].z, kit[id].z];
+}
+
+const rodSupport: Partial<Record<KitPart, KitPart>> = {
+  short: "long",
+  laser: "long",
+  stop: "camera",
+  tube: "camera",
+  objective: "splitter",
+};
+const mm = (v: number) => Number(v.toFixed(3));
+const along = (angle: number) => new V(Math.cos(angle), Math.sin(angle), 0);
+
+// Infer engagement from the installed hardware, including rotated cages.
+export function cageSlide(a: Assembly, items: Assembly[], installing = false) {
+  const id = a.kit;
+  if (!id) return;
+  const owner = rodSupport[id];
+  if (!owner) return;
+  const support = items.find((b) => b.kit === owner);
+  if (!support || (!installing && a.rotationRad !== support.rotationRad))
+    return;
+  const vertical = owner !== "long";
+  const direction = vertical ? axis : along(support.rotationRad);
+  const dx = a.xMm - support.xMm,
+    dy = a.yMm - support.yMm;
+  const home = vertical ? kit[id].z : kit[id].x - kit.long.x;
+  let [min, max] = cageHeights(id);
+  let value = a.heightMm;
+  if (vertical) {
+    if (!installing && (dx || dy)) return;
+    const neighbor = items.find(
+      (b) =>
+        b.kit === (id === "tube" ? "stop" : "tube") &&
+        b.xMm === support.xMm &&
+        b.yMm === support.yMm,
+    );
+    if (neighbor && id === "tube") min = mm(neighbor.heightMm + plateMm);
+    if (neighbor && id === "stop") max = mm(neighbor.heightMm - plateMm);
+  } else {
+    if (!installing && Math.abs(dx * direction.y - dy * direction.x) > 0.001)
+      return;
+    // Fixed spacers at 14–22 and 136–145 mm, then the end of the rods.
+    [min, max] = id === "short" ? [34, 125] : [171, home];
+    value = mm(dx * direction.x + dy * direction.y + (a.lensShiftMm ?? 0));
+  }
+  // Projecting rounded table coordinates can add a micrometer at a stop.
+  if (
+    min > max ||
+    (!installing && (value < min - 0.001 || value > max + 0.001))
+  )
+    return;
+  value = Math.max(min, Math.min(max, value));
+  const at = (position: number, base = support) => {
+    const v = mm(Math.max(min, Math.min(max, position)));
+    if (!installing && v === value && base === support) return a;
+    const d = vertical ? 0 : v;
+    const { rotationRad, baseRotationRad } = base;
+    const next = {
+      ...a,
+      rotationRad,
+      xMm: mm(base.xMm + d * Math.cos(rotationRad)),
+      yMm: mm(base.yMm + d * Math.sin(rotationRad)),
+      heightMm: vertical ? v : a.heightMm,
+    };
+    if (baseRotationRad === undefined) delete next.baseRotationRad;
+    else next.baseRotationRad = baseRotationRad;
+    if (id === "short") delete next.lensShiftMm;
+    return next;
+  };
+  const keyAxis =
+    !vertical && Math.abs(direction.x) >= Math.abs(direction.y) ? "x" : "y";
+  return {
+    support,
+    direction,
+    keyAxis,
+    sign: direction[keyAxis] < 0 && !vertical ? -1 : 1,
+    vertical,
+    min,
+    max,
+    value,
+    home,
+    at,
+  };
+}
+export type CageSlide = NonNullable<ReturnType<typeof cageSlide>>;
+export function seatPlate(a: Assembly, items: Assembly[]) {
+  const slide = cageSlide(a, items, true);
+  return slide ? slide.at(slide.home) : a;
+}
+
 // The trap beam and free-space rays see the same tilted cage optics.
 export const objectiveF = 165 / 63;
 export function cagePlane(a: Assembly) {
@@ -129,7 +227,8 @@ export function cagePlane(a: Assembly) {
     return { point, normal: axis, f: 0, clear: 0.8 * objectiveF };
   const f = id === "short" ? 20 : id === "long" || id === "tube" ? 100 : 0;
   if (!f && !turningMirror(a) && id !== "splitter") return;
-  if (id === "short") point.x += a.lensShiftMm ?? 0;
+  if (id === "short")
+    point.addScaledVector(along(a.rotationRad), a.lensShiftMm ?? 0);
   const normal = (
     id === "tube"
       ? axis.clone()

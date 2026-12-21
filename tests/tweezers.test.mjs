@@ -5,9 +5,27 @@ import {
   exampleLayout,
   nextPart,
 } from "../src/builder.ts";
-import { fitsTable, overlaps, snap, standardAssembly } from "../src/catalog.ts";
+import {
+  directions,
+  fitsTable,
+  nudge,
+  overlaps,
+  replaceAssembly,
+  rotate,
+  snap,
+  standardAssembly,
+  translation,
+} from "../src/catalog.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
-import { kitIds, kitPart, kitTable, tweezers } from "../src/kit.ts";
+import {
+  cageSlide,
+  kitIds,
+  kitPart,
+  kitTable,
+  seatPlate,
+  tweezers,
+} from "../src/kit.ts";
+import { grab, spawn } from "../src/walk.ts";
 import { adjustKnob } from "../src/knobs.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { fieldUm, moveBead, trapOptics } from "../src/trap.ts";
@@ -53,6 +71,76 @@ test("the guided build reproduces the portable table without an example flag", (
   assert.throws(() => reload([...items, kitPart("handles")]));
   stage.trapZUm = 6501;
   assert.throws(() => reload(items));
+});
+
+test("expander plates slide along the rods and follow their support when turned", () => {
+  const items = ["long", "short", "laser"].map(kitPart);
+  const [support, lens, laser] = items;
+  const slide = cageSlide(lens, items);
+  const [right, left, up] = directions;
+  assert.equal(nudge(lens, up, false, slide), lens);
+  assert.equal(nudge(lens, left, true, slide).xMm, lens.xMm - 0.001);
+  const move = translation(lens, { x: 0, y: 0 }, slide);
+  assert.equal(move({ x: 0, y: 75 }, false), lens);
+  assert.equal(move({ x: -50, y: 75 }, true).xMm, lens.xMm - 5);
+  assert.equal(move({ x: 500, y: 0 }, false).xMm, support.xMm + slide.max);
+  assert.equal(cageSlide(laser, items).at(999), laser);
+  const shifted = replaceAssembly(items, 1, slide.at(80));
+  const turned = replaceAssembly(
+    shifted,
+    0,
+    rotate({ ...support, yMm: 37.5 }, Math.PI / 2),
+  );
+  assert.deepEqual(reload(turned), turned);
+  const next = cageSlide(turned[1], turned);
+  assert.equal(next.value, 80);
+  assert.equal(turned[2].yMm, 262.5);
+  assert.equal(turned[1].xMm, support.xMm);
+  assert.equal(nudge(turned[1], right, false, next), turned[1]);
+  assert.equal(nudge(turned[1], up, false, next).yMm, 118.5);
+  assert.equal(seatPlate(lens, [turned[0]]).yMm, 157.5);
+  assert(!cageSlide(lens, turned));
+  assert(!cageSlide(lens, [lens]));
+});
+
+test("vertical cage plates stop at their neighbors and shift the optics with the mount", () => {
+  const items = tweezers();
+  const part = (id) => items.find((a) => a.kit === id);
+  const tube = part("tube"),
+    stop = part("stop");
+  const slide = cageSlide(tube, items);
+  const move = translation(tube, { x: 0, y: 0, z: 0 }, slide);
+  assert.equal(move({ x: 50, y: 50, z: 0 }, false), tube);
+  const low = move({ x: 10, y: 20, z: -50 }, false);
+  assert.equal(low.heightMm, stop.heightMm + 10);
+  assert.equal(low.xMm, tube.xMm);
+  assert.equal(low.yMm, tube.yMm);
+  const changed = replaceAssembly(items, items.indexOf(tube), low);
+  assert.equal(cageSlide(stop, changed).at(300), stop);
+  assert.deepEqual(reload(changed), changed);
+  assert.throws(() =>
+    reload([
+      ...changed.filter((a) => a !== stop),
+      { ...stop, heightMm: stop.heightMm + 0.001 },
+    ]),
+  );
+  assert(trapOptics(changed).focalPlane > 0);
+  const model = makeAssembly(tube, false);
+  model.update(low);
+  for (const id of ["mount", "optic"])
+    assert.equal(
+      model.root.getObjectByName(id).position.z,
+      low.heightMm - tube.heightMm,
+    );
+  dispose(model.root);
+  const objective = part("objective");
+  const raised = cageSlide(objective, items).at(objective.heightMm + 0.001);
+  assert(Math.abs(solve("objective", raised).focus - solve().focus - 1) < 1e-8);
+  const player = spawn(items, items.indexOf(tube), 105);
+  const held = grab(player, tube, slide);
+  held.angle = Math.PI;
+  player.position.z += 1;
+  assert.deepEqual(held.candidate(false), slide.at(246));
 });
 
 test("the expanded beam folds twice, enters the objective and focuses at the sample", () => {

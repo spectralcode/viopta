@@ -20,6 +20,9 @@ export function trapOptics(items: Assembly[]) {
   const others = items.filter((a) => !a.kit);
   const { laser, driver, objective, splitter, stage, camera, led, tube, stop } =
     parts;
+  const objectiveShift = objective ? objective.heightMm - kit.objective.z : 0;
+  const tubeShift = tube ? tube.heightMm - kit.tube.z : 0;
+  const sensorShift = (camera?.cameraShiftMm ?? 0) - tubeShift;
   const light = {
     ...defaults,
     wavelengthNm: 658,
@@ -155,7 +158,7 @@ export function trapOptics(items: Assembly[]) {
       (brightness * (camera?.exposurePercent ?? kitDefaults.exposurePercent)) /
       100,
     glare: !centered(stop) && power > 0,
-    focalPlane: ((camera?.cameraShiftMm ?? 0) * 1000) / magnification ** 2,
+    focalPlane: (objectiveShift + sensorShift / magnification ** 2) * 1000,
     speedUmPerS: stage?.speedUmPerS ?? kitDefaults.speedUmPerS,
     motorX: !!parts.motorX,
     motorY: !!parts.motorY,

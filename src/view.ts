@@ -66,6 +66,7 @@ import {
 import { balanced, diodePower, receiverChannels } from "./oct";
 import { cameraPower, lineImage } from "./line-oct";
 import { trapOptics } from "./trap";
+import { cageSlide } from "./kit";
 import { showTrap } from "./trap-camera";
 import { bins, ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
@@ -1237,13 +1238,9 @@ export const moveArrows = directions.map((direction) => {
   const sign = direction.sign > 0 ? "+" : "−";
   button.dataset.icon = "move";
   button.setAttribute("aria-keyshortcuts", direction.key);
-  button.setAttribute(
-    "aria-description",
-    `Drag along ${axis}. Click for ${sign}${table.pitch} mm. Shift-click for ${sign}1 µm.`,
-  );
-  button.setAttribute("aria-label", `Move along ${sign}${axis}`);
+  const label = `Move along ${sign}${axis}`;
   translationGuide.append(button);
-  return { button, direction };
+  return { button, direction, label, sign };
 });
 const arcs = rotationGuide.querySelectorAll("#arcs path");
 const pivot = new T.Vector3();
@@ -1643,9 +1640,16 @@ function assemblyArrows(a: Assembly) {
     rotationGuide.style.display = "";
     return;
   }
-  if (Math.abs(camera.getWorldDirection(vector).z) < 0.06) return;
+  const slide = cageSlide(a, items);
+  const view = camera.getWorldDirection(vector);
+  if (
+    slide
+      ? Math.abs(view.dot(slide.direction)) > 0.995
+      : Math.abs(view.z) < 0.06
+  )
+    return;
   const post = rotationTarget === "post";
-  pivot.set(a.xMm, a.yMm, 0);
+  pivot.set(a.xMm, a.yMm, slide ? a.heightMm : 0);
   if (post) {
     const { x, y } = carriage(a);
     pivot.x += x;
@@ -1675,10 +1679,26 @@ function assemblyArrows(a: Assembly) {
     const bottom = byId("navigation").offsetTop - 19;
     for (const {
       button,
+      label,
+      sign: symbol,
       direction: { axis, sign },
     } of moveArrows) {
+      if (slide && axis !== slide.keyAxis) {
+        button.hidden = true;
+        continue;
+      }
+      button.setAttribute(
+        "aria-label",
+        slide ? `Slide along rods ${symbol}` : label,
+      );
+      button.setAttribute(
+        "aria-description",
+        `Drag to move. Click for ${symbol}${slide ? 1 : table.pitch} mm. Shift-click for ${symbol}1 µm.`,
+      );
       vector.copy(pivot);
-      vector[axis] += sign * radius;
+      if (slide)
+        vector.addScaledVector(slide.direction, slide.sign * sign * radius);
+      else vector[axis] += sign * radius;
       const tip = project(vector);
       const dx = tip.x - center.x,
         dy = tip.y - center.y;
@@ -1704,6 +1724,7 @@ function assemblyArrows(a: Assembly) {
       button.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
     }
   }
+  if (slide) return;
   arcs.forEach((arc, side) => {
     let path = "";
     for (let i = -16; i <= 16; i++) {
@@ -2052,16 +2073,24 @@ export function recoverScrew() {
   canvas.style.cursor = "grab";
   draw();
 }
-export function point(e: PointerEvent, z = 0, axis?: Direction["axis"]) {
+export function point(
+  e: PointerEvent,
+  z = 0,
+  axis?: Direction["axis"] | T.Vector3,
+) {
   setPointerRay(e);
   if (axis) {
     // The closest point on the screw row stays on that axis even in perspective.
-    const { xMm, yMm } = items[selected];
-    const start = new T.Vector3(xMm, yMm, 0),
-      end = start.clone();
-    const length = axis === "x" ? table.width : table.depth;
-    start[axis] = -length;
-    end[axis] = length * 2;
+    const { xMm, yMm, heightMm } = items[selected];
+    const rod = typeof axis !== "string";
+    const direction = rod
+      ? axis
+      : new T.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, 0);
+    if (rod && Math.abs(ray.ray.direction.dot(direction)) > 0.995) return null;
+    const center = new T.Vector3(xMm, yMm, rod ? heightMm : 0);
+    const length = Math.max(table.width, table.depth);
+    const start = center.clone().addScaledVector(direction, -length);
+    const end = center.addScaledVector(direction, length);
     const position = new T.Vector3();
     ray.ray.distanceSqToSegment(start, end, undefined, position);
     return position;

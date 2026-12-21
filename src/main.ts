@@ -127,6 +127,8 @@ import { firstPerson } from "./first-person";
 import { ghostPump, ghostDefaults } from "./ghost";
 import { aoDefaults } from "./adaptive";
 import {
+  cageSlide,
+  seatPlate,
   kitIds,
   kitDefaults,
   controlledPart,
@@ -134,6 +136,7 @@ import {
   kitTable,
   kitPart,
   turningMirror,
+  type CageSlide,
   type KitPart,
 } from "./kit";
 import { resetTrap, trapControls } from "./trap-camera";
@@ -434,11 +437,21 @@ function edit(a: Assembly) {
 function others() {
   return project.assemblies.filter((_, i) => i !== selected);
 }
-function placementProblem(a: Assembly, neighbors = others()) {
-  if (!fitsTable(a)) return "Move or rotate the base to fit the table.";
-  if (overlaps(a, neighbors)) return "Bases overlap. Choose an open position.";
+function placementProblem(a: Assembly, neighbors?: Assembly[]) {
+  const items = project.assemblies;
+  const next =
+    a.kit && !neighbors ? replaceAssembly(items, selected, a) : undefined;
+  const moved = next?.filter((part, i) => part !== items[i]) ?? [a];
+  for (const part of moved) {
+    if (!fitsTable(part)) return "Move or rotate the base to fit the table.";
+    const rest = next
+      ? next.filter((b) => b !== part)
+      : (neighbors ?? others());
+    if (overlaps(part, rest)) return "Bases overlap. Choose an open position.";
+  }
 }
 function rotateAssembly(steps: number) {
+  if (!placing && cageSlide(current(), project.assemblies)) return;
   const a = turnAssembly(placing ?? current(), steps);
   if (placing) {
     alignLens = undefined;
@@ -724,7 +737,7 @@ function catalog(attach = false) {
       action: used
         ? undefined
         : () => {
-            const next = kitPart(id);
+            const next = seatPlate(kitPart(id), project.assemblies);
             if (!startKit() && placementProblem(next, project.assemblies))
               place(next);
             else addPlacement(next);
@@ -1551,14 +1564,28 @@ function galvoControls(a: Assembly) {
     }, 120);
   };
 }
-function kitControls(a: Assembly, id: KitPart) {
+function kitControls(a: Assembly, id: KitPart, slide?: CageSlide) {
   const home = kitPart(id);
-  if (a.xMm !== home.xMm || a.yMm !== home.yMm || a.rotationRad) {
+  if (slide) {
+    const { vertical, min, max, value, at } = slide;
+    addControls(`<h3>Cage plate</h3>${slider("plate", vertical ? "Center height" : "Distance along rods", value, min, max, "mm")}
+      <small>Drag along the rods or use ${slide.keyAxis === "y" ? "↑ ↓" : "← →"} for 1 mm steps. Hold Shift for fine adjustment.</small>
+      <button class="link" id="reseat">Restore plate position</button>`);
+    bindSlider("plate", at, "0.001");
+    button("reseat").onclick = () => edit(at(slide.home));
+  } else if (
+    a.xMm !== home.xMm ||
+    a.yMm !== home.yMm ||
+    a.rotationRad ||
+    a.heightMm !== home.heightMm
+  ) {
     addControls(
       '<button class="link" id="reseat">Restore kit placement</button>',
     );
     button("reseat").onclick = () =>
-      edit({ ...a, ...home, baseRotationRad: 0 });
+      edit(
+        seatPlate({ ...a, ...home, baseRotationRad: 0 }, project.assemblies),
+      );
   }
   if (id === "stage") {
     const axes = ["trapXUm", "trapYUm", "trapZUm"] as const;
@@ -1593,7 +1620,7 @@ function kitControls(a: Assembly, id: KitPart) {
     setting(a, "sensorYMm", "Sensor Y", "mm", "0.01");
     setting(a, "sensorXMm", "Sensor X", "mm", "0.01");
     setting(a, "cameraShiftMm", "Camera focus", "mm", "0.01");
-  } else if (id === "short")
+  } else if (id === "short" && !slide)
     setting(a, "lensShiftMm", "Lens position", "mm", "0.01");
   else {
     const target = controlledPart[id];
@@ -1683,6 +1710,7 @@ function inspect() {
     turningMirror(a) ||
     a.kit === "laser";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
+  const plate = cageSlide(a, project.assemblies);
   const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
   const offGrid =
     aligned.baseRotationRad !== a.baseRotationRad ||
@@ -1693,7 +1721,10 @@ function inspect() {
  <button id="copy" aria-label="Duplicate" title="Duplicate" ${uniquePart(a) ? "hidden" : ""}>${icon("copy")}</button><button id="delete" aria-label="Delete" title="${foldMirror(a) ? "Delete mirror pair" : "Delete"}">${icon("bin")}</button>
  </div>
  ${mirror ? `<details class="tilt" ${a.optic === "DM" ? "" : "open"}><summary>${a.kit === "laser" ? "Laser" : "Mirror"} alignment</summary><div id="knobs"></div>${a.stageMm === undefined ? knobTip : ""}<button id="level" class="link">Reset tilt</button></details>` : ""}
- <h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
+ ${
+   plate
+     ? ""
+     : `<h3>${foldMirror(a) ? "Stage position" : "Placement"}</h3>
  <div class="pair">${numberField("x", "X", a.xMm)}${numberField("y", "Y", a.yMm)}</div>
  <small class="adjustTip"><kbd>Shift</kbd> + drag at 0.1× · <kbd>Shift</kbd> + arrow for 1&nbsp;µm</small>
  ${offGrid ? '<div class="warn">Off grid <button id="gridTurn" class="link">Align to grid</button></div>' : ""}
@@ -1701,6 +1732,8 @@ function inspect() {
  ${adjustable ? '<button id="align" class="link">Match beam height (' + project.beamHeightMm + " mm)</button>" : ""}
  <div class="turns"><span>Rotate assembly</span><output id="baseAngle" aria-label="Base rotation">${degrees(a.baseRotationRad ?? 0)}°</output><button id="turn" aria-label="Rotate assembly counterclockwise" title="Turn 90° (R)">${icon("rotate")} 90°</button><button id="turnBack" aria-label="Rotate assembly clockwise" title="Turn −90° (Shift+R)">${icon("rotate")} 90°</button></div>
   ${a.post ? slider("rotation", a.optic || a.role ? "Mount rotation" : "Post rotation", degrees(a.rotationRad), -180, 180, "°") + '<small class="adjustTip">Hold <kbd>Shift</kbd> and drag for fine adjustment.</small>' : ""}
+ `
+ }
  </div><div class="parts"><h3>Parts <small>${parts.length}</small></h3>${parts
    .map((p) => {
      const info = p.details || p.focus || p.key === "mount";
@@ -1710,9 +1743,11 @@ function inspect() {
      return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${view.thumbnail(owner, part)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
    .join("")}</div>`;
-  button("turn").onclick = () => rotateAssembly(1);
-  button("turnBack").onclick = () => rotateAssembly(-1);
-  if (offGrid) button("gridTurn").onclick = () => edit(aligned);
+  if (!plate) {
+    button("turn").onclick = () => rotateAssembly(1);
+    button("turnBack").onclick = () => rotateAssembly(-1);
+    if (offGrid) button("gridTurn").onclick = () => edit(aligned);
+  }
   if (a.stageMm !== undefined) stageControls(a);
   if (a.post) postControls(a);
   button("list").onclick = () => {
@@ -1731,7 +1766,7 @@ function inspect() {
   };
   button("copy").onclick = () => place(a);
   button("delete").onclick = remove;
-  if (a.kit) kitControls(a, a.kit);
+  if (a.kit) kitControls(a, a.kit, plate);
   else if (!a.optic && !a.role) {
     addControls(
       '<button id="attach" class="link">+ Add optic to this assembly</button>',
@@ -1845,6 +1880,7 @@ function inspect() {
     b.onmouseenter = () => view.highlight(b.dataset.part!);
     b.onmouseleave = () => view.highlight(openPartKey);
   });
+  if (plate) return;
   for (const id of ["x", "y"]) {
     const field = input(id);
     field.onchange = () => {
@@ -1972,6 +2008,11 @@ function drag(
     notice(problem);
     if (problem) return;
     view.update(next);
+    const plate = cageSlide(next, project.assemblies);
+    if (plate && input("plate")) {
+      input("plate").value = input("plateRange").value = String(plate.value);
+      return fill(input("plateRange"));
+    }
     input("x").value = String(next.xMm);
     input("y").value = String(next.yMm);
     byId("baseAngle").textContent = degrees(next.baseRotationRad ?? 0) + "°";
@@ -1995,19 +2036,25 @@ function drag(
   };
   el.onpointercancel = cancelDrag;
 }
+function stepAssembly(direction: Direction, fine: boolean) {
+  const a = current();
+  edit(nudge(a, direction, fine, cageSlide(a, project.assemblies)));
+}
 function moveAssembly(e: PointerEvent, direction?: Direction) {
   const a = current();
-  const start = view.point(e, 0, direction?.axis);
+  const slide = cageSlide(a, project.assemblies);
+  const axis = slide?.direction ?? direction?.axis;
+  const start = view.point(e, 0, axis);
   if (!start) return;
-  const move = translation(a, start);
+  const move = translation(a, start, slide);
   drag(
     e,
     a,
     (event) => {
-      const q = view.point(event, 0, direction?.axis);
+      const q = view.point(event, 0, axis);
       return q ? move(q, event.shiftKey) : a;
     },
-    direction ? () => edit(nudge(a, direction, e.shiftKey)) : undefined,
+    direction ? () => stepAssembly(direction, e.shiftKey) : undefined,
   );
 }
 for (const { button, direction } of view.moveArrows) {
@@ -2017,7 +2064,7 @@ for (const { button, direction } of view.moveArrows) {
     moveAssembly(e, direction);
   };
   button.onclick = (e: MouseEvent) => {
-    if (!e.detail) edit(nudge(current(), direction, e.shiftKey));
+    if (!e.detail) stepAssembly(direction, e.shiftKey);
   };
 }
 let canvasPress: PointerEvent | undefined;
@@ -2583,7 +2630,7 @@ document.addEventListener("keydown", (e) => {
   const direction = directions.find((d) => d.key === e.key);
   if (direction) {
     e.preventDefault();
-    edit(nudge(a, direction, e.shiftKey));
+    stepAssembly(direction, e.shiftKey);
   }
 });
 let realistic = true;

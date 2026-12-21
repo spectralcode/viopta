@@ -1,5 +1,12 @@
 import { glassIndex, type Light } from "./source.ts";
-import { kit, type KitPart } from "./kit.ts";
+import {
+  cageHeights,
+  cageSlide,
+  kit,
+  plateMm,
+  type CageSlide,
+  type KitPart,
+} from "./kit.ts";
 import type { Knob } from "./knobs.ts";
 
 export const defaultHeightMm = 105;
@@ -634,14 +641,19 @@ export function carriage(
     s = Math.sin(angle);
   return { x: c * travelMm - s * lateralMm, y: s * travelMm + c * lateralMm };
 }
-// Two independently adjustable heads share the PT1 anchor, orientation and travel.
+// Carry seated cage plates and the second PT1 mirror with their supports.
 export function replaceAssembly(
   items: Assembly[],
   index: number,
   next: Assembly,
 ) {
+  const previous = items[index];
   return items.map((part, i) => {
     if (i === index) return next;
+    if (next.kit && part.kit && previous) {
+      const slide = cageSlide(part, items);
+      if (slide?.support === previous) return slide.at(slide.value, next);
+    }
     if (!foldMirror(next) || !foldMirror(part)) return part;
     const turn = (next.baseRotationRad ?? 0) - (part.baseRotationRad ?? 0);
     const { xMm, yMm, baseRotationRad, stageMm } = next;
@@ -666,8 +678,9 @@ export const clamp = (n: number, min: number, max: number) =>
 // Planning allowance: at least 15 mm engaged, 10 mm reserved at the bore floor.
 export function travel(a: Assembly) {
   if (a.kit) {
-    const height = kit[a.kit].z;
-    return { min: height, max: height, height, fits: a.heightMm === height };
+    const [min, max] = cageHeights(a.kit);
+    const height = clamp(a.heightMm, min, max);
+    return { min, max, height, fits: a.heightMm === height };
   }
   const top = baseHeight(a) + a.postHolder + offset(a);
   const slide = a.optic === "Slide";
@@ -865,7 +878,16 @@ export function fitLayout(items: Assembly[], size: Table) {
     return { assemblies, dx, dy };
 }
 
-export function nudge(a: Assembly, { axis, sign }: Direction, fine: boolean) {
+export function nudge(
+  a: Assembly,
+  { axis, sign }: Direction,
+  fine: boolean,
+  slide?: CageSlide,
+) {
+  if (slide)
+    return axis === slide.keyAxis
+      ? slide.at(slide.value + slide.sign * sign * (fine ? fineStepMm : 1))
+      : a;
   const step = sign * (fine ? fineStepMm : table.pitch);
   return snap(
     a,
@@ -875,11 +897,30 @@ export function nudge(a: Assembly, { axis, sign }: Direction, fine: boolean) {
   );
 }
 
-export function translation(a: Assembly, start: { x: number; y: number }) {
+export function translation(
+  a: Assembly,
+  start: { x: number; y: number; z?: number },
+  slide?: CageSlide,
+) {
   let last = start,
     next = a,
     fine = false;
+  let position = slide?.value ?? 0;
   return (point: typeof start, shift: boolean) => {
+    if (slide) {
+      const { x, y, z } = slide.direction;
+      const delta =
+        (point.x - last.x) * x +
+        (point.y - last.y) * y +
+        ((point.z ?? 0) - (last.z ?? 0)) * z;
+      last = point;
+      position = clamp(
+        position + delta * (shift ? fineScale : 1),
+        slide.min,
+        slide.max,
+      );
+      return slide.at(position);
+    }
     // Change speed from the last displayed position, discarding any unsnapped motion.
     if (fine !== shift) {
       start = last;
@@ -905,7 +946,10 @@ export function overlaps(a: Assembly, others: Assembly[]) {
     if (a.kit && b.kit) {
       const u = kit[a.kit],
         v = kit[b.kit];
-      if (u.bottom >= v.top || v.bottom >= u.top) return false;
+      const [lower, upper] = a.kit === "stop" ? [a, b] : [b, a];
+      if (lower.kit === "stop" && upper.kit === "tube") {
+        if (upper.heightMm - lower.heightMm >= plateMm - 1e-8) return false;
+      } else if (u.bottom >= v.top || v.bottom >= u.top) return false;
     }
     if (foldMirror(a) && foldMirror(b) && a.role !== b.role) return false;
     const other = footprintOffset(b);

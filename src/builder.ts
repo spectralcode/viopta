@@ -30,7 +30,7 @@ import {
   spectralDefaults,
   spectrometerBend,
 } from "./spectral.ts";
-import { kitTable, tweezers } from "./kit.ts";
+import { kitTable, seatPlate, tweezers } from "./kit.ts";
 import { ghostPump } from "./ghost.ts";
 
 export const measurements = {
@@ -567,7 +567,7 @@ export function nextPart(
       );
       if (lens) index = remaining.indexOf(lens);
     }
-    if (index < 0) return part;
+    if (index < 0) return part.kit ? seatPlate(part, items) : part;
     remaining.splice(index, 1);
   }
 }

@@ -1,5 +1,6 @@
 import { degrees, fineScale, table, title, type Assembly } from "./catalog";
 import { byId } from "./controls";
+import { cageSlide } from "./kit";
 import type { Project } from "./project";
 import * as view from "./view";
 import { forward, grab, look, spawn, walk } from "./walk";
@@ -39,11 +40,12 @@ export function firstPerson(editor: {
     if (held) {
       const next = held.candidate(fine());
       blocked = editor.problem(next);
-      const { xMm, yMm, rotationRad } = held.part;
+      const { xMm, yMm, heightMm, rotationRad } = held.part;
       if (
         !blocked &&
         (next.xMm !== xMm ||
           next.yMm !== yMm ||
+          next.heightMm !== heightMm ||
           next.rotationRad !== rotationRad)
       ) {
         held.part = next;
@@ -55,7 +57,10 @@ export function firstPerson(editor: {
     const a = held?.part ?? items()[index];
     let label = "";
     if (held && a) {
-      label = `${title(a)} · ${a.xMm} × ${a.yMm} mm · ${degrees(a.rotationRad)}°`;
+      const plate = cageSlide(a, items());
+      label = plate
+        ? `${title(a)} · ${plate.value} mm`
+        : `${title(a)} · ${a.xMm} × ${a.yMm} mm · ${degrees(a.rotationRad)}°`;
     } else if (firing) {
       const [beam] = result.rays;
       const path = beam.route.map(title);
@@ -69,7 +74,10 @@ export function firstPerson(editor: {
     if (held) {
       const hint = document.createElement("small");
       hint.textContent =
-        blocked ?? "E Place · Wheel Distance · Q / R Rotate · X Cancel";
+        blocked ??
+        (held.slide
+          ? "Slide along rods · E Place · X Cancel"
+          : "E Place · Wheel Distance · Q / R Rotate · X Cancel");
       target.append(hint);
     }
     byId("eyeHeight").textContent = Math.round(player.position.z) + " mm";
@@ -124,7 +132,11 @@ export function firstPerson(editor: {
             held = undefined;
           } else if (index >= 0) {
             editor.select(index);
-            held = grab(player, items()[index]);
+            held = grab(
+              player,
+              items()[index],
+              cageSlide(items()[index], items()),
+            );
           }
           break;
         case "KeyX":
