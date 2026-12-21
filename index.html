@@ -27,6 +27,26 @@
     <header>
       <div class="brand"><img src="./viopta.svg" alt="" />viopta</div>
       <span class="divider"></span><span class="name">Optical table</span>
+      <button
+        id="exampleInfo"
+        data-icon="info"
+        popovertarget="exampleGuide"
+        title="How this example works"
+        aria-label="How this example works"
+        hidden
+      ></button>
+      <section id="exampleGuide" popover aria-labelledby="exampleName">
+        <strong id="exampleName"></strong>
+        <p id="principle"></p>
+        <p id="tryExample"></p>
+        <a
+          id="ghostStudy"
+          href="https://doi.org/10.1364/OPTICA.527982"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Ryan et al. · Optica (2024)</a
+        >
+      </section>
       <div class="history">
         <button
           id="undo"
@@ -71,6 +91,9 @@
       </button>
       <button id="tweezers" title="Open the portable optical tweezers example">
         Optical tweezers
+      </button>
+      <button id="ghostDemo" title="Quantum ghost imaging of a fern leaf">
+        Ghost imaging
       </button>
       <button id="examples">Examples</button>
       <div class="segment" id="mode" aria-label="Rendering mode">
@@ -217,6 +240,33 @@
         <div class="compass" aria-hidden="true">
           <svg viewBox="-45 -45 90 90"></svg>
         </div>
+        <details id="ghost" class="float" hidden open>
+          <summary title="Drag to move the measurement. Click to collapse.">
+            Ghost image
+          </summary>
+          <div class="buildStep" hidden></div>
+          <select id="ghostMode" aria-label="Ghost image display">
+            <option value="transmission">Transmission · corrected</option>
+            <option value="pairs">Coincidences · raw</option>
+            <option value="singles">Camera alone</option>
+          </select>
+          <canvas
+            id="ghostImage"
+            role="img"
+            aria-label="Simulated ghost image"
+          ></canvas>
+          <div class="ghostScale">
+            0 <span id="ghostPalette"></span><output id="ghostMax"></output>
+          </div>
+          <strong id="ghostStatus"></strong>
+          <output id="ghostStats"></output>
+          <div class="detector-actions">
+            <button data-optic="TimeCamera" class="link">Timing</button>
+            <button data-optic="GhostLeaf" class="link">Leaf XY</button>
+            <button data-optic="Source" class="link">Pump</button>
+            <button id="resetGhost" class="link">Reset demo</button>
+          </div>
+        </details>
         <details id="trap" class="float" hidden open>
           <summary title="Drag to move the measurement. Click to collapse.">
             Trap camera

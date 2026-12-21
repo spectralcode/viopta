@@ -1,5 +1,13 @@
 import { Box3, Euler, Line3, Quaternion, Ray, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
+import {
+  ghostPlane,
+  ghostPump,
+  pairSources,
+  signalNm,
+  type Pair,
+  type GhostPlane,
+} from "./ghost.ts";
 import { cagePlane, kit, objectiveF } from "./kit.ts";
 import {
   diffract,
@@ -177,6 +185,8 @@ export function beamPath(start: V, source: Assembly) {
     slitWidth: 0,
     transverse,
     receiver: undefined as Assembly | undefined,
+    specimen: undefined as GhostPlane | undefined,
+    sensorPlane: undefined as GhostPlane | undefined,
     port: undefined as DetectorPort | undefined,
     splitterLength: 0,
     leaf: false,
@@ -748,7 +758,7 @@ function nextHit(
   return { kind, hit, normal, distance, port };
 }
 
-type Emitter = Assembly & { collectionNa?: number };
+type Emitter = Assembly & { collectionNa?: number; pair?: Pair };
 type Flight = {
   beam?: Path;
   route: Assembly[];
@@ -984,6 +994,46 @@ function flight(
     if (kind === "Microscopy" && hit && normal) {
       const nm = lightFor(source).wavelengthNm;
       const { point } = opticPlane(hit, d);
+      if (hit.optic === "SPDC") {
+        const q = p.clone().sub(point);
+        if (Math.abs(q.z) > 0.5 || q.length() > 1 || d.dot(normal) < 0.999)
+          return "Align ppKTP crystal";
+        if (
+          Math.abs(nm - ghostPump.wavelengthNm) > 0.5 ||
+          lightFor(source).sweepNm
+        )
+          return "Set pump to 401 nm";
+        return "SPDC";
+      }
+      if (
+        hit.optic === "TimeCamera" ||
+        hit.optic === "Bucket" ||
+        hit.optic === "GhostLeaf"
+      ) {
+        const delta = p.clone().sub(point);
+        if (delta.length() > 11.5 || d.dot(normal) < 0.9) return "Housing";
+        const plane =
+          beam &&
+          ghostPlane(
+            hit,
+            delta,
+            normal,
+            beam.wave.magnification,
+            beam.wave.radius,
+          );
+        if (hit.optic === "GhostLeaf") {
+          if (beam) beam.specimen = plane;
+          continue;
+        }
+        const camera = hit.optic === "TimeCamera";
+        if (camera ? Math.abs(nm - signalNm) > 3 : nm < 850)
+          return "Detector filter";
+        if (beam) {
+          beam.receiver = hit;
+          beam.sensorPlane = plane;
+        }
+        return camera ? "Time-tagging camera" : "Bucket detector";
+      }
       if (isObjective(hit.optic)) {
         if (!throughObjective(hit.optic, p, d, point, normal, beam))
           return "Mount";
@@ -1099,6 +1149,7 @@ export function traceFree(
   const n = glassIndex(light.wavelengthNm),
     route: Assembly[] = [];
   const exit = launch(source).direction;
+  if (source.pair) beam.wave.startImage();
   let branch = "";
   function split() {
     // Bound feedback loops between splitters. Replay the incident field for
@@ -1156,16 +1207,21 @@ export function traceFree(
 }
 
 export function traceBranches(
-  source: Assembly,
+  source: Emitter,
   items: Assembly[],
   chiefOnly = false,
-) {
+): (Beam & { skip: number })[] {
   const pending = [{ choices: "", skip: 0 }];
   const fork = (choices: string, skip: number) =>
     pending.push({ choices, skip });
   const beams = [];
-  for (const { choices, skip } of pending)
-    beams.push({ ...traceFree(source, items, choices, fork, chiefOnly), skip });
+  for (const { choices, skip } of pending) {
+    const pump = traceFree(source, items, choices, fork, chiefOnly);
+    beams.push({ ...pump, skip });
+    if (pump.stop === "SPDC" && !source.pair)
+      for (const partner of pairSources(pump))
+        beams.push(...traceBranches(partner, items, true));
+  }
   return beams;
 }
 

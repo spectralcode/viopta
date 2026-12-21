@@ -30,6 +30,7 @@ import {
   spectrometerBend,
 } from "./spectral.ts";
 import { tweezers } from "./kit.ts";
+import { ghostPump } from "./ghost.ts";
 
 export const measurements = {
   "Trap camera": {
@@ -52,6 +53,10 @@ export const measurements = {
     detail: "Fluorescence scan from each photodetector",
     build: confocal,
   },
+  "Ghost image": {
+    detail: "Quantum ghost imaging · Time-correlated photon pairs",
+    build: ghostImaging,
+  },
 };
 export type Measurement = keyof typeof measurements | "Off";
 export const examples = {
@@ -61,11 +66,14 @@ export const examples = {
   "Leaf OCT": "OCT signal",
   "Line-field OCT": "Line-field OCT",
   "Confocal microscope": "Confocal image",
+  "Quantum ghost imaging": "Ghost image",
 } as const;
 export type Example = keyof typeof examples;
 export const exampleLayout = (name: Example) =>
   name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
+  if (items.some((a) => a.optic === "TimeCamera" || a.optic === "Bucket"))
+    return "Ghost image";
   if (items.some((a) => a.kit)) return "Trap camera";
   if (items.some((a) => a.optic === "Camera")) return "Line-field OCT";
   if (items.some((a) => a.role === "Screen")) return "Interferogram";
@@ -184,6 +192,43 @@ export function confocal(heightMm = defaultHeightMm): Assembly[] {
     row("Generic", 212.5),
     row("Pinhole", 112.5),
     row("Photodiode", 62.5),
+  ];
+}
+
+export function ghostImaging(heightMm = defaultHeightMm): Assembly[] {
+  const place = layout(heightMm);
+  const y = 62.5;
+  const alongX = (id: Optic, x: number) => ({
+    ...place(id, x, y),
+    baseRotationRad: Math.PI / 2,
+    rotationRad: Math.PI / 2,
+  });
+  const alongY = (id: Optic, x: number, y: number) => ({
+    ...place(id, x, y),
+    rotationRad: Math.PI,
+  });
+  // Both relays image the crystal. The fold keeps the 2× sample arm on the table.
+  return [
+    { ...alongX("Source", 87.5), light: { ...ghostPump }, rotationRad: 0 },
+    alongX("SPDC", 162.5),
+    { ...alongX("Generic", 237.5), focalLengthMm: 75 },
+    {
+      ...alongX("Dichroic", 312.5),
+      bandNm: [945, 955],
+      rotationRad: Math.PI / 4,
+    },
+    { ...alongY("Generic", 312.5, 137.5), focalLengthMm: 75 },
+    alongY("TimeCamera", 312.5, 212.5),
+    { ...alongX("Generic", 462.5), focalLengthMm: 150 },
+    {
+      ...alongX(defaultMirror, 512.5),
+      centered: true,
+      rotationRad: (-3 * Math.PI) / 4,
+    },
+    alongY("GhostLeaf", 512.5, 162.5),
+    { ...alongY("Generic", 512.5, 237.5), focalLengthMm: 75 },
+    { ...alongY("Generic", 512.5, 337.5), focalLengthMm: 25 },
+    alongY("Bucket", 512.5, 362.5),
   ];
 }
 

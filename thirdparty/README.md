@@ -35,6 +35,10 @@ The MIT license in the project root covers original viopta work. Other authors r
 
 The [line-field Fourier-domain OCT design](https://doi.org/10.1038/s41598-023-37646-4) informed the line illumination, single-axis scanning and slit spectrometer. The prism fold, mechanical layout, optical model and synthetic leaf sections are original. The reconstruction uses the existing fft.js dependency. No external images, measurements or hardware files are included.
 
+## Quantum ghost imaging
+
+[Ryan et al., Optica 11, 1261–1267 (2024)](https://doi.org/10.1364/OPTICA.527982) and the [open methods manuscript](https://doi.org/10.21203/rs.3.rs-4145415/v1) informed the near-field optical layout, nominal wavelengths, timing response, detector efficiencies and fern transmission features. [Time-resolved detectors for quantum ghost imaging (2025)](https://doi.org/10.1140/epjp/s13360-025-06393-y) describes how timing and accidental detections affect contrast. All 3D models, the simulated transmission map and the reconstruction code are original. No paper figures, experimental images, data files or additional dependencies are distributed.
+
 ## Leaf OCT
 
 - The balanced receiver uses nominal sensor geometry, spectral range, bandwidth and saturation values (Ref. PDB210A/M, V21 p. 1584). Housing details and the first-order response are approximate. The adjustable attenuator uses a generic 2 mm glass delay and constant transmission across the sweep.

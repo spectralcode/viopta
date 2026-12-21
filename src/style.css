@@ -200,6 +200,24 @@ header [popover] {
 #moreMenu {
   right: 88px;
 }
+#exampleInfo {
+  color: var(--link);
+  padding: 4px;
+}
+#exampleGuide {
+  inset: 56px auto auto 12px;
+  width: min(360px, calc(100% - 24px));
+  padding: 16px;
+  line-height: 1.5;
+  font-size: 14px;
+}
+#exampleGuide p {
+  margin: 8px 0 0;
+  white-space: normal;
+}
+#exampleGuide a {
+  color: var(--link);
+}
 header [popover] button {
   justify-content: flex-start;
   width: 100%;
@@ -471,8 +489,38 @@ details.float {
 details canvas {
   border-radius: var(--radius);
 }
-#trap {
+#trap,
+#ghost {
   width: min(300px, calc(100% - 32px));
+}
+#ghostMode,
+#ghostImage,
+#ghostStats {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+}
+#ghostImage {
+  height: auto;
+  background: #070e20;
+}
+#ghostStats {
+  white-space: pre-line;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ghostScale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.ghostScale span {
+  flex: 1;
+  height: 6px;
+  border-radius: 2px;
 }
 #trap.noImage:has(.buildStep:not([hidden])) > :not(summary, .buildStep),
 #trap.noImage
@@ -1473,13 +1521,13 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1600px) {
+@media (max-width: 1760px) {
   #oct span,
   #confocal span {
     display: none;
   }
 }
-@media (max-width: 1440px) {
+@media (max-width: 1580px) {
   .hints {
     display: none;
   }
@@ -1488,9 +1536,8 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1330px) {
-  header .divider,
-  .name {
+@media (max-width: 1470px) {
+  header:has(#exampleInfo[hidden]) :is(.divider, .name) {
     display: none;
   }
   #file {
@@ -1639,7 +1686,8 @@ dialog::backdrop {
     font-size: 16px;
   }
 }
-@media (max-width: 1190px) {
+@media (max-width: 1330px) {
+  #ghostDemo,
   #lineOct,
   #leafOct,
   #confocal,
@@ -1649,6 +1697,12 @@ dialog::backdrop {
   }
   #examples {
     display: flex;
+  }
+}
+@media (max-width: 950px) {
+  header .divider,
+  header .name {
+    display: none;
   }
 }
 @media (max-width: 680px) {
@@ -1675,7 +1729,7 @@ dialog::backdrop {
     display: none;
   }
 }
-@media (max-width: 430px) {
+@media (max-width: 470px) {
   header {
     padding: 0 6px;
     gap: 4px;
@@ -1692,6 +1746,11 @@ dialog::backdrop {
   }
 }
 
+@media (max-width: 350px) {
+  .brand img {
+    display: none;
+  }
+}
 body.walking :is(header, aside, footer),
 .walking #view > :not(canvas, #walk) {
   display: none !important;

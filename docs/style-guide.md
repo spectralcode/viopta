@@ -33,6 +33,12 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | First-person view | `firstPerson` | Walk on the table, aim a laser pointer and move assemblies. |
 | Laser pointer | `pointer` | Temporary handheld beam in first-person view. It leaves project sources and measurements unchanged. |
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
+| Ghost image | `ghostImage` | Image reconstructed from camera positions paired with bucket detections. |
+| Photon-pair source | `SPDC` | A pumped crystal produces correlated signal and idler photons by spontaneous parametric down-conversion. |
+| Time-tagging camera | `TimeCamera` | Records signal photon arrival times and positions. |
+| Bucket detector | `Bucket` | Single-pixel detector that records arrival times of transmitted idler photons. |
+| Fern leaf | `GhostLeaf` | Synthetic sample with spatially varying infrared transmission. |
+| Coincidence window | `gatePs` | Full time interval in ps accepted around the selected detection delay. |
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
 | Line-field OCT | `Line-field OCT` | Spectral-domain OCT with simultaneous acquisition along a line on a 2D sensor. |

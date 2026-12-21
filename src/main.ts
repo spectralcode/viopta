@@ -19,6 +19,7 @@ import {
   defaultLabel,
   defaultMirror,
   optics,
+  ghostOptics,
   objectives,
   isObjective,
   posts,
@@ -118,6 +119,7 @@ import {
 } from "./source";
 import * as view from "./view";
 import { firstPerson } from "./first-person";
+import { ghostPump, ghostDefaults } from "./ghost";
 import {
   kitIds,
   kitDefaults,
@@ -219,6 +221,7 @@ function refresh(moved?: Assembly) {
     "leafOct",
     "lineOct",
     "tweezers",
+    "ghostDemo",
   ])
     button(id).hidden = demo;
   button("demo").title = demo
@@ -226,6 +229,16 @@ function refresh(moved?: Assembly) {
     : "Open the Michelson interferometer";
   document.querySelector(".name")!.textContent =
     project.example ?? "Optical table";
+  button("exampleInfo").hidden = !project.example;
+  if (project.example) {
+    const [principle, tip] = guides[project.example];
+    byId("exampleName").textContent = project.example;
+    byId("principle").textContent = principle;
+    byId("tryExample").textContent = tip;
+    byId("ghostStudy").hidden = project.example !== "Quantum ghost imaging";
+  }
+  byId("ghost").hidden = active !== "Ghost image";
+  button("resetGhost").hidden = project.example !== "Quantum ghost imaging";
   button("demo").setAttribute("aria-pressed", String(demo));
   button("demo").innerHTML =
     icon(demo ? "back" : "orbit") + (demo ? "Exit demo" : "Michelson");
@@ -454,6 +467,7 @@ function menu(label: string, back?: () => void) {
 }
 let suggestions = true;
 function measurementPanel(active: Measurement) {
+  if (active === "Ghost image") return details("ghost");
   return details(
     active === "Trap camera"
       ? "trap"
@@ -587,12 +601,17 @@ function catalog(attach = false) {
     Optics: [],
     Interferometry: [],
     "Line-field OCT": [],
+    "Quantum ghost imaging": [],
     Lenses: [],
     Microscopy: [],
   };
   for (const id of opticList) {
     const { type } = optics[id];
     if (attach && id === "Slide") continue;
+    if (Object.hasOwn(ghostOptics, id)) {
+      groups["Quantum ghost imaging"].push(id);
+      continue;
+    }
     if (type === "Spectral") {
       groups["Line-field OCT"].push(id);
       continue;
@@ -641,6 +660,7 @@ function catalog(attach = false) {
         detail += " · " + greenFilterReference;
       const row = addRow({ name, detail, image, action });
       row.dataset.group = (
+        (Object.hasOwn(ghostOptics, id) ? "quantum ghost imaging " : "") +
         (type === "Spectral" ? "line-field oct spectral spectrometer " : "") +
         optics[id].mount +
         (type === "Mirror" && !attach ? " " + micrometer.id : "")
@@ -958,6 +978,7 @@ function sourceControls(a: Assembly) {
   const light = lightFor(a);
   const swept = light.sweepNm > 0;
   const line = measurement() === "Line-field OCT";
+  const ghost = measurement() === "Ghost image";
   const change = (patch: Partial<Light>) => {
     advanced = details("moreLight").open;
     edit({ ...a, light: { ...light, ...patch } });
@@ -988,9 +1009,11 @@ function sourceControls(a: Assembly) {
   const presets =
     swept || line
       ? [850, 1060, 1310, 1550]
-      : !byId("microscope").hidden
-        ? labelOptions
-        : [405, 488, 532, 632.8, 1064];
+      : ghost
+        ? [401, 405, 543, 1527]
+        : !byId("microscope").hidden
+          ? labelOptions
+          : [405, 488, 532, 632.8, 1064];
   addControls(`
     <div class="source">
       <div class="control"><label><input id="enabled" type="checkbox" ${light.enabled ? "checked" : ""}> Source on</label>
@@ -1028,7 +1051,9 @@ function sourceControls(a: Assembly) {
   input("enabled").onchange = () =>
     change({ enabled: input("enabled").checked });
   button("defaults").onclick = () =>
-    change(swept ? sweptSource : line ? broadband : defaults);
+    change(
+      swept ? sweptSource : line ? broadband : ghost ? ghostPump : defaults,
+    );
   button("gaussian").onclick = () => change({ gaussian: true });
   button("uniform").onclick = () => change({ gaussian: false });
   panel
@@ -1041,7 +1066,12 @@ function sourceControls(a: Assembly) {
     const field = input(id);
     field.min = String(min);
     field.max = String(max);
-    field.step = id === "bandwidthNm" ? "0.0001" : "0.1";
+    field.step =
+      id === "bandwidthNm"
+        ? "0.0001"
+        : id === "diameterMm" || id === "divergenceMrad"
+          ? "0.01"
+          : "0.1";
     field.title = `${min} to ${max} ${unit}`;
     field.onchange = () => {
       const value = field.valueAsNumber;
@@ -1414,7 +1444,7 @@ function screenControls(a: Assembly) {
       analyzerDeg: clamp(+field.value, ...settingLimits.analyzerDeg),
     });
 }
-const partDefaults = { ...kitDefaults, ...spectralDefaults };
+const partDefaults = { ...kitDefaults, ...spectralDefaults, ...ghostDefaults };
 function setting(
   a: Assembly,
   key: keyof typeof partDefaults,
@@ -1647,6 +1677,38 @@ function inspect() {
     if (a.optic === "Grating") setting(a, "grooves", "Groove density", "/mm");
     if (a.optic === "Slit") setting(a, "slitUm", "Slit width", "µm");
     if (a.optic === "Camera") setting(a, "pixelUm", "Pixel pitch", "µm", "0.1");
+    if (
+      (a.optic === "TimeCamera" || a.optic === "Bucket") &&
+      measurement() !== "Ghost image"
+    ) {
+      addControls(
+        '<button class="link" id="showGhost">Show ghost image</button>',
+      );
+      button("showGhost").onclick = () => chooseMeasurement("Ghost image");
+    } else if (a.optic === "TimeCamera") {
+      addControls(
+        '<button class="link" id="matchDelay">Match path delay</button><small>Delay centers the coincidence window on the bucket arrival time relative to the camera. A wider window accepts more unrelated photons.</small>',
+      );
+      button("matchDelay").onclick = () =>
+        edit({
+          ...a,
+          delayPs: clamp(Math.round(view.ghostDelay), ...settingLimits.delayPs),
+        });
+      setting(a, "delayPs", "Delay", "ps");
+      setting(a, "gatePs", "Coincidence window", "ps");
+      setting(a, "exposureS", "Exposure", "s");
+    }
+    if (a.optic === "GhostLeaf") {
+      addControls(
+        "<small>Move the simulated leaflet in the holder. Bright spots indicate higher transmission and may correspond to stomata.</small>",
+      );
+      setting(a, "leafYUm", "Leaf Y", "µm");
+      setting(a, "leafXUm", "Leaf X", "µm");
+    }
+    if (a.optic === "SPDC")
+      addControls(
+        "<p>A 401 nm pump drives spontaneous parametric down-conversion in the crystal. The output filter rejects the pump. The visible and infrared beams show the paths of photon pairs with enhanced brightness.</p>",
+      );
     if (a.optic === "Diffuser")
       setting(a, "scatterDeg", "Scatter half-angle", "°", "0.1");
   } else if (mirror) mirrorControls(a);
@@ -2157,6 +2219,36 @@ function tableMenu() {
   previewSize();
 }
 button("tableSize").onclick = button("tableSettings").onclick = tableMenu;
+const guides: Record<Example, [string, string]> = {
+  Michelson: [
+    "A beam splitter sends light to two mirrors. The returning waves overlap on the screen. Their different curvatures produce rings where the waves reinforce each other.",
+    "Turn a mirror knob to tilt the fringes, or move the stage to shift the rings.",
+  ],
+  "Swept-source OCT": [
+    "A laser sweeps through wavelengths. Light returning from the sample interferes with a reference beam. Subtracting the two detector signals reveals a beat pattern that encodes depth.",
+    "Move the reference stage and watch the depth peak shift.",
+  ],
+  "Leaf OCT": [
+    "Light scatters from different depths in a leaf. A balanced detector compares two complementary outputs as the laser sweeps. The peaks show optical distances relative to the reference arm.",
+    "Adjust the neutral density filter to change the reference power.",
+  ],
+  "Line-field OCT": [
+    "A cylindrical lens illuminates a line on a leaf. A grating spreads the returning interference signal by wavelength across one camera axis. The other axis records position along the line. Each spectrum gives a depth profile.",
+    "Turn the galvo to move the line and compare the resulting cross sections.",
+  ],
+  "Confocal microscope": [
+    "A focused laser excites fluorescent labels in the sample. The dichroic separates the emitted light from the excitation beam. A pinhole rejects out-of-focus light as the spot scans the image.",
+    "Open the pinhole to collect more light and see how background changes.",
+  ],
+  "Optical tweezers": [
+    "An objective focuses a laser into a suspension of beads. The intensity gradient pulls a bead toward the focus. The camera tracks its motion as the stage moves the fluid.",
+    "Click a bead to bring it to the focus, then move the stage.",
+  ],
+  "Quantum ghost imaging": [
+    "A 401 nm pump creates photon pairs in a crystal. The 1527 nm photon probes the leaf. Its detector only records when it arrives. A camera records the time and position of its 543 nm partner, which never touches the leaf.",
+    "Compare Camera alone with Coincidences. Selecting matching arrival times reveals where the leaf transmitted infrared light. The fern is simulated.",
+  ],
+};
 function example(name?: Example) {
   showProject(
     name
@@ -2176,18 +2268,21 @@ function showProject(next: Project) {
   suggestions = true;
   const name = next.example;
   resetTrap();
+  select("ghostMode").value = "transmission";
   if (name === "Confocal microscope") select("scanGain").value = "1";
   view.detector.reset();
   selected = next.assemblies.findIndex((a) =>
-    name === "Line-field OCT"
-      ? a.optic === "Galvo"
-      : name === "Optical tweezers"
-        ? a.kit === "stage"
-        : name && examples[name] === "OCT signal"
-          ? foldMirror(a)
-          : name === "Confocal microscope"
-            ? a.optic === "Slide"
-            : true,
+    name === "Quantum ghost imaging"
+      ? a.optic === "TimeCamera"
+      : name === "Line-field OCT"
+        ? a.optic === "Galvo"
+        : name === "Optical tweezers"
+          ? a.kit === "stage"
+          : name && examples[name] === "OCT signal"
+            ? foldMirror(a)
+            : name === "Confocal microscope"
+              ? a.optic === "Slide"
+              : true,
   );
   if (selected < 0 && next.assemblies.length) selected = 0;
   commit(name ? { ...next, workspace: project.workspace ?? project } : next);
@@ -2203,6 +2298,8 @@ button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
 button("oct").onclick = () => example("Swept-source OCT");
 button("leafOct").onclick = () => example("Leaf OCT");
 button("lineOct").onclick = () => example("Line-field OCT");
+button("ghostDemo").onclick = button("resetGhost").onclick = () =>
+  example("Quantum ghost imaging");
 button("tweezers").onclick = button("resetTrap").onclick = () =>
   example("Optical tweezers");
 button("toggleLaser").onclick = () => {

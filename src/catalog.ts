@@ -23,6 +23,11 @@ export const settingLimits = {
   slitUm: [5, 500],
   scatterDeg: [0.1, 20],
   pixelUm: [2, 20],
+  gatePs: [25, 10000],
+  delayPs: [-5000, 5000],
+  exposureS: [1, 1800],
+  leafXUm: [-500, 500],
+  leafYUm: [-500, 500],
   pinholeUm: [1, 100],
   axialUm: [-1000, 1000],
   analyzerDeg: [-180, 180],
@@ -260,7 +265,30 @@ export const spectralOptics = {
     "2 mm crown glass · Match the ND substrate",
   ),
 };
+export const ghostOptics = {
+  SPDC: microscopy(
+    "Photon-pair source",
+    "Crystal oven",
+    "Type-0 ppKTP · 401 nm pump · Pump rejection filter",
+  ),
+  GhostLeaf: microscopy(
+    "Fern leaf",
+    "Leaf clip",
+    "Near-infrared transmission · XY adjustment",
+  ),
+  Bucket: microscopy(
+    "Bucket detector",
+    "SPAD bracket",
+    "InGaAs SPAD · 850 nm longpass · Single pixel",
+  ),
+  TimeCamera: microscopy(
+    "Time-tagging camera",
+    "Camera relay",
+    "40× relay · 543/6 nm bandpass · Photon positions and times",
+  ),
+};
 export const optics = {
+  ...ghostOptics,
   ...spectralOptics,
   Source: {
     name: "Light source",
@@ -385,6 +413,11 @@ export type Assembly = Partial<typeof kitDefaults> & {
   slitUm?: number;
   scatterDeg?: number;
   pixelUm?: number;
+  gatePs?: number;
+  delayPs?: number;
+  exposureS?: number;
+  leafXUm?: number;
+  leafYUm?: number;
   horizontal?: boolean;
   pinholeUm?: number;
   offsetUm?: number;

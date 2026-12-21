@@ -268,7 +268,7 @@ function wideBlur(size: number, kernel: Float64Array) {
     return result;
   };
 }
-function blur(data: Float32Array, size: number, sigma: number) {
+export function blur(data: Float32Array, size: number, sigma: number) {
   if (sigma < 0.2) return data;
   const radius = Math.min(size, Math.ceil(3 * sigma));
   const kernel = Float64Array.from({ length: radius + 1 }, (_, i) =>

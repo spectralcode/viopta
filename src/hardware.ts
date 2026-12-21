@@ -1082,7 +1082,14 @@ export function makeAssembly(
   if (a.post) addPost();
 
   if (a.optic === "Source") addSource();
-  else if (a.role === "Sample" || isDetectorHead(a)) addSensor();
+  else if (a.role === "Sample" || a.optic === "GhostLeaf" || isDetectorHead(a))
+    addSensor();
+  else if (
+    a.optic === "SPDC" ||
+    a.optic === "Bucket" ||
+    a.optic === "TimeCamera"
+  )
+    addPhotonModule();
   else if (a.role === "Screen") addScreen();
   else if (a.role === "Beam splitter") addSplitter();
   else if (opticType(a.optic) === "Mirror") addMirror();
@@ -1377,8 +1384,74 @@ export function makeAssembly(
     }
   }
 
+  function addPhotonModule() {
+    const crystal = a.optic === "SPDC",
+      camera = a.optic === "TimeCamera";
+    const half = camera ? 19 : 15;
+    const depth = crystal ? 20 : camera ? 47 : 29;
+    const housing = rounded(-half, -half, half * 2, half * 2, 3);
+    housing.holes.push(bore(6.5));
+    face(plate(housing, depth, edge), anodized, 0, 10, 0, optic);
+    mesh(
+      mount,
+      plate(rounded(-12, -9, 24, 18, 2), 25.4 - half, edge),
+      black,
+      0,
+      0,
+      -25.4,
+    );
+    face(ring(11, 6, 6, true), black, 0, 14, 0, optic);
+    face(ring(8, 6, 1), steel, 0, 14.2, 0, optic);
+    face(
+      ring(6.3, 0, 1),
+      finish(
+        crystal ? 0x7d56ae : camera ? 0x259565 : 0x542744,
+        0.42,
+        0.2,
+        real,
+      ),
+      0,
+      1,
+      0,
+      optic,
+    );
+    for (const x of [-1, 1])
+      for (const z of [-1, 1])
+        face(
+          ring(1.6, 0.7, 1),
+          steel,
+          x * (half - 3),
+          10.6,
+          z * (half - 3),
+          optic,
+        );
+    if (crystal) face(ring(11, 6, 4), brass, 0, -9, 0, optic);
+    else {
+      face(ring(6.6, 0, 1), dark, 0, 10 - depth, 0, optic);
+      for (let y = -5; y > 12 - depth; y -= 3)
+        mesh(
+          optic,
+          new T.BoxGeometry(half * 2 - 5, 1.4, 1.4),
+          black,
+          0,
+          y,
+          half + 0.6,
+        );
+      face(ring(4, 2, 7, true), steel, 0, 10 - depth, 0, optic);
+    }
+    if (real)
+      marking(
+        optic,
+        crystal ? "ppKTP" : camera ? "TIME TAG" : "InGaAs",
+        20,
+        0,
+        3,
+        half + 0.05,
+        "top",
+      );
+  }
   function addSensor() {
-    const sample = a.role === "Sample";
+    const sample = a.role === "Sample" || a.optic === "GhostLeaf";
     const port = sample ? 12 : diodeRadiusMm;
     mesh(
       mount,
@@ -1392,7 +1465,7 @@ export function makeAssembly(
       mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x = -Math.PI / 2;
       mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
         -Math.PI / 2;
-      if (a.leaf) return addLeaf();
+      if (a.leaf || a.optic === "GhostLeaf") return addLeaf();
       mesh(
         optic,
         new T.CircleGeometry(port, 80),
@@ -2222,6 +2295,10 @@ export function makeAssembly(
       }
     }
     moveSlide?.(data);
+    if (data.optic === "GhostLeaf") {
+      optic.position.set(0, 0, data.heightMm + (data.leafYUm ?? 0) / 1000);
+      optic.translateX((data.leafXUm ?? 0) / 1000);
+    }
     if (data.optic === "Galvo") optic.rotation.z += scanAngle(data);
     if (data.optic === "Cylinder")
       optic.rotation.y = data.horizontal ? Math.PI / 2 : 0;

@@ -65,6 +65,7 @@ import { balanced, diodePower, receiverChannels } from "./oct";
 import { cameraPower, lineImage } from "./line-oct";
 import { trapOptics } from "./trap";
 import { showTrap } from "./trap-camera";
+import { bins, ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
@@ -317,7 +318,7 @@ paths.onclick = () => {
 };
 const meterList = byId("meterList");
 const plot = createPlot(byId("livePlot"), meterList);
-const panels = ["detector", "microscope", "trap"].map(details);
+const panels = ["detector", "microscope", "trap", "ghost"].map(details);
 for (const panel of panels) draggable(panel);
 function buildMeters(previous: Assembly[]) {
   let number = 0;
@@ -388,6 +389,79 @@ function showFocusingOptic() {
   field.value = lens.optic!;
 }
 
+export let ghostDelay = 0;
+const ghostMode = selectField("ghostMode");
+const ghostCanvas = byId("ghostImage") as HTMLCanvasElement;
+ghostCanvas.width = ghostCanvas.height = bins;
+const palette = [
+  "#070e20",
+  "#233878",
+  "#007e99",
+  "#16b4a1",
+  "#9ed975",
+  "#fff493",
+];
+byId("ghostPalette").style.background =
+  "linear-gradient(to right," + palette.join(",") + ")";
+function showGhost(beams: Beam[]) {
+  const result = ghostImage(items, beams);
+  ghostMode.onchange = () => paintGhost(result);
+  paintGhost(result);
+}
+function paintGhost(result: ReturnType<typeof ghostImage>) {
+  const {
+    delay,
+    status,
+    exposureS,
+    cameraRate,
+    bucketRate,
+    trueRate,
+    accidentalRate,
+    field,
+    gatePs,
+  } = result;
+  ghostDelay = delay;
+  const mode = ghostMode.value;
+  const { image, max } = ghostPixels(result, mode);
+  const ctx = ghostCanvas.getContext("2d")!;
+  const pixels = ctx.createImageData(bins, bins);
+  const colors = palette.map((c) => parseInt(c.slice(1), 16));
+  image.forEach((v, i) => {
+    const level = v * (colors.length - 1);
+    const j = Math.min(colors.length - 2, Math.floor(level));
+    for (let channel = 0; channel < 3; channel++) {
+      const shift = (2 - channel) * 8;
+      const a = (colors[j] >> shift) & 255,
+        b = (colors[j + 1] >> shift) & 255;
+      pixels.data[4 * i + channel] = a + (b - a) * (level - j);
+    }
+    pixels.data[4 * i + 3] = 255;
+  });
+  ctx.putImageData(pixels, 0, 0);
+  byId("ghostMax").textContent =
+    mode === "transmission" ? max * 100 + "%" : Math.ceil(max) + " counts";
+  byId("ghostStatus").textContent =
+    mode === "singles" && cameraRate > 4001
+      ? "Camera alone · No leaf contrast"
+      : status;
+  byId("ghostStats").textContent = [
+    [
+      field && mode !== "singles" ? Math.round(field) + " µm field" : "",
+      exposureS + " s",
+      gatePs + " ps gate",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    `Camera ${Math.round(cameraRate)}/s · Bucket ${Math.round(bucketRate)}/s`,
+    `True pairs ${trueRate.toFixed(1)}/s · Accidental ${accidentalRate.toFixed(2)}/s`,
+    delay
+      ? `Path delay ${Math.round(delay)} ps · Set ${result.delayPs} ps`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 function simulate() {
   dirty = false;
   retired.push(...beams.children);
@@ -430,7 +504,12 @@ function simulate() {
   // Trace the two half-maximum wavelengths through the grating and camera lens.
   const dispersed = new Set<Assembly>();
   for (const beam of direct) {
-    showPath(beam, beam.light, beam.skip);
+    // Make the single-photon paths visible without changing detected power.
+    showPath(
+      beam,
+      beam.source.pair ? { ...beam.light, powerMw: 5 } : beam.light,
+      beam.skip,
+    );
     if (
       beam.dispersion &&
       beam.light.bandwidthNm &&
@@ -479,6 +558,7 @@ function simulate() {
     }
   }
   showInstruments(direct);
+  if (!byId("ghost").hidden) showGhost(direct);
   const sensors = items.filter((a) => a.optic === "Photodiode");
   sensors.forEach((sensor, i) => {
     const { powerMw, sourceMw, wavelengths, swept } = collectedPower(

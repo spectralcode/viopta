@@ -37,6 +37,8 @@ Click the table dimensions at the bottom left or choose **File → Table and bac
 
 Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viopta shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
 
+Open the **ⓘ** beside an example's name to see how it works and what to try. On smaller screens, choose the setup from **Examples**.
+
 ## First-person view
 
 Open **… → First-person view** in the top bar. Aim at a mirror and hold the **left mouse button** to shine a red laser. Follow the reflected beam or try a lens and beam splitter. The pointer uses the optical tracer and leaves the saved sources and measurements unchanged.
@@ -189,6 +191,20 @@ Open **Line-field OCT** or choose it under **Examples** on smaller screens. For 
 Both OCT examples use a synthetic broadleaf inspired by [the Arabidopsis sections in Figures 4 and 7 of de Wit et al.](https://pure.tudelft.nl/ws/portalfiles/portal/85221834/ao_59_33_10304.pdf#page=6). Below the upper epidermis, the model distinguishes densely packed palisade cells from spongy tissue with air spaces. The vascular bundle lies in the thickened midrib. Returns weaken with optical depth. The swept-source example samples one spot beside the midrib. The galvo moves the line through this same tissue.
 
 The simulation traces the center wavelength through the placed parts. Blue and red paths after the grating mark the half-maximum wavelengths in false color. The spectrometer uses an ideal first-order grating, paraxial imaging and a Gaussian approximation for spectral blur. Each camera row is background-subtracted, resampled uniformly in wavenumber, windowed and Fourier transformed. The B-scan uses a 50 dB display window relative to the raw frame. Tissue dimensions, scattering, scanner timing and mounts are illustrative. The model omits multiple scattering, detector noise, polarization, higher orders, off-axis aberrations and motor dynamics.
+
+## Quantum ghost imaging
+
+Open **Ghost imaging** or start with **File → New project → Measure → Ghost image** and follow the individual placement suggestions. All the components are available through **Add**.
+
+A 401 nm continuous-wave pump illuminates a periodically poled KTP crystal. Spontaneous parametric down-conversion (SPDC) produces position-correlated photon pairs. A dichroic separates the 543 nm signal from the 1527 nm idler. The infrared idler probes a fern leaf and reaches a single-pixel bucket detector. The visible signal goes to a time-tagging camera. Only the camera provides positions. The 3D view exaggerates the brightness of both paths and shows infrared in false color.
+
+- Switch between **Camera alone**, **Coincidences** and **Transmission**. Move **Leaf XY**. Only the paired measurements should follow the sample. The bright features represent small regions of higher infrared transmission, possibly stomata. The simulation shows a 275 µm patch of a synthetic leaflet.
+- Select **Timing**. Try a delay of 0 ps, then **Match path delay**. The folded layout gives about 1,167 ps of extra travel time in the idler arm. The default 500 ps window accepts almost all true pairs around the matched delay. Widen it to see accidental matches increase. Shorter exposures give noisier images.
+- Remove the leaf to measure an open beam. Remove a detector or interrupt either path to lose the paired image. Camera singles remain available if only the idler arm is blocked.
+
+The design follows [Ryan et al., Optica (2024)](https://doi.org/10.1364/OPTICA.527982). The compact table substitutes an ideal 75 mm collimating lens for the parabolic mirror, folds the infrared arm and uses a 25 mm final collection lens in place of 30 mm for grid spacing. Filters and the camera's 40× relay are integrated into their modules. The clocks share an ideal time base.
+
+The simulation propagates correlated positions through the traced optics and bins expected detections with shot noise. It uses a 215 ps timing peak width at half maximum, 8% camera efficiency, 20% bucket efficiency and 4,000 dark counts per second per detector. The pair yield and leaf transmission map are illustrative. Corrected transmission subtracts an offset gate and normalizes to an expected open-beam exposure. The model omits detector saturation, detailed phase matching and a full quantum-state calculation. A ghost image alone cannot verify entanglement.
 
 ## Run locally
 
