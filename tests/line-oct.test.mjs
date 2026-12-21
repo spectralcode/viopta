@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Box3 } from "three";
+import { Box3, Vector3 } from "three";
 import {
   lineOct,
   nextPart,
@@ -104,6 +104,20 @@ test("the return relay and camera set the field of view independently of beam di
   near(capture(items).spanMm, initial.spanMm * 0.65);
   items.find((a) => a.focalLengthMm === 50).focalLengthMm = 60;
   assert.ok(capture(items).spanMm < initial.spanMm * 0.65);
+});
+
+test("the OCT leaf spans the vertical scan with its midrib along the table", () => {
+  const sample = lineOct().find((a) => a.role === "Sample");
+  const { root, update } = makeAssembly(sample, false);
+  const leaf = root.getObjectByName("optic");
+  const size = () =>
+    new Box3().setFromObject(leaf, true).getSize(new Vector3());
+  const { x, y, z } = size();
+  assert.ok(x > z && z > y);
+  update({ ...sample, rotationRad: Math.PI / 2 });
+  near(size().y, x);
+  near(size().z, z);
+  dispose(root);
 });
 
 test("the same leaf section has a thicker vascular midrib and weaker deep interfaces", () => {

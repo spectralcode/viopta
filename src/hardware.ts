@@ -1635,6 +1635,8 @@ export function makeAssembly(
         mesh(strip, ring(x === 0 ? 0.34 : 0.07, 0, 46), vein, x, 0.04, -17);
       return;
     }
+    // OCT scans vertically across the midrib. Turn the leaf before the mount's yaw.
+    if (a.leaf) optic.rotation.set(0, Math.PI / 2, 0, "ZYX");
     const blade = new T.Shape();
     blade.moveTo(0, -16);
     blade.bezierCurveTo(-17, -11, -16, 5, 0, 21);
