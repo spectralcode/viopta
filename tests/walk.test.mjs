@@ -168,23 +168,23 @@ test("touch movement follows the camera, with analog speed, sprint and fine plac
   const keys = new Set();
   const player = spawn([], -1, 105);
   const stick = { x: 0, y: -0.5, crouch: false, fine: false };
-  const move = (edit = false) => {
+  const move = (edit = false, running = false) => {
     const start = player.position.clone();
-    walk(player, keys, 0.2, [], edit, stick);
+    assert.equal(walk(player, keys, 0.2, [], edit, stick), running);
     return player.position.clone().sub(start);
   };
   player.yaw = Math.PI / 2;
   assert(move().distanceTo(new V(0, 10.5, 0)) < 1e-8);
   stick.x = 1;
   stick.y = -1;
-  assert(Math.abs(move().length() - 42) < 1e-8);
+  assert(Math.abs(move(false, true).length() - 42) < 1e-8);
   assert(Math.abs(move(true).length() - 21) < 1e-8);
   stick.fine = true;
   assert(Math.abs(move(true).length() - 21 * fineScale) < 1e-8);
-  stick.x = stick.y = 0;
   stick.crouch = true;
   move();
   assert(player.position.z < player.height);
+  stick.x = stick.y = 0;
   assert.equal(move().length(), 0);
 });
 

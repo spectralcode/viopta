@@ -2709,6 +2709,7 @@ button("firstPerson").onclick = (event) => {
     problem: placementProblem,
   });
 };
+button("walkStart").onclick = button("firstPerson").onclick;
 button("frame").onclick = () => view.frame();
 button("fit").onclick = () => view.frame("Top", true);
 button("in").onclick = () => view.zoom(1.2);

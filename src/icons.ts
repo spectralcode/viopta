@@ -21,6 +21,8 @@ const icons: Record<string, string> = {
   table: "M3 5h18v14H3zM7 9h.1M12 9h.1M17 9h.1M7 15h.1M12 15h.1M17 15h.1",
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   orbit: "M8 5a8 8 0 1 1-3 10M6 4l1 4 4-2M3 10c-6 8 22 4 19-2",
+  jump: "M4 21h16M12 17V3M6 9l6-6 6 6",
+  crouch: "M4 21h16M12 3v13M6 10l6 6 6-6",
   pan: "M12 2v20M2 12h20M9 5l3-3 3 3m-6 14 3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3",
   mouse: "M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0zM12 6v5",
   copy: "M9 9h12v12H9zM15 5V3H3v12h2",

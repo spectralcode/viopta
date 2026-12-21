@@ -45,9 +45,12 @@ export function firstPerson(editor: {
   tip.hidden = false;
   const dial = byId("walkDial");
   const joystick = byId("walkStick");
+  const fullscreen = button("walkFullscreen");
+  const viewport = byId("view");
   const contacts = new Map<number, { id: string; x: number; y: number }>();
-  let unlock = 0,
-    spin = 0,
+  const pressed = (id: string) =>
+    [...contacts.values()].some((p) => p.id === id);
+  let spin = 0,
     repeat = 0;
   const lifetime = new AbortController();
   const options = { capture: true, passive: false, signal: lifetime.signal };
@@ -238,6 +241,17 @@ export function firstPerson(editor: {
 
   function discharge() {
     const screw = aim.hits.some((h) => h.kind === "Screw");
+    if (touch && !reducedMotion && (screw || aim.hits.some((h) => h.hit))) {
+      byId("reticle").animate(
+        {
+          transform: [
+            "translate(-50%, -50%) rotate(45deg) scale(1.6)",
+            "translate(-50%, -50%) rotate(45deg)",
+          ],
+        },
+        180,
+      );
+    }
     if (!sound && window.AudioContext) {
       try {
         sound = new AudioContext();
@@ -371,10 +385,11 @@ export function firstPerson(editor: {
         aim.screw && !firing
           ? "<strong>Loose grub screw</strong><small>Left click to vaporize</small>"
           : "<strong>High-power pulsed laser</strong><small>Temporary · P Switch back and restore</small>";
-      target.style.setProperty("--charge", String(aim.charge));
+      hud.style.setProperty("--charge", String(firing ? 0 : aim.charge));
       if (firing) {
         firing = false;
         discharge();
+        wake();
       }
     } else if (firing) {
       const [beam] = aim.rays;
@@ -419,8 +434,8 @@ export function firstPerson(editor: {
       turn(spin, shift());
       repeat = time + 105;
     }
-    if (!respawn)
-      walk(
+    if (!respawn) {
+      const running = walk(
         player,
         keys,
         dt,
@@ -428,6 +443,9 @@ export function firstPerson(editor: {
         !!(held || tuning),
         stick,
       );
+      if (touch) joystick.classList.toggle("running", running);
+      if (physics && scene.ready && pressed("walkLaser")) firing = true;
+    }
     if (player.feet < 0) {
       if (!reply) {
         finish(true);
@@ -493,6 +511,7 @@ export function firstPerson(editor: {
   }
   function exit() {
     lifetime.abort();
+    if (document.fullscreenElement === viewport) void document.exitFullscreen();
     releaseTouches();
     hideAward();
     void sound?.close();
@@ -632,8 +651,29 @@ export function firstPerson(editor: {
     );
   }
 
+  // Fullscreen needs the completed tap, unlike the controls that respond on press.
+  fullscreen.addEventListener(
+    "click",
+    async () => {
+      showMenu(false);
+      try {
+        if (document.fullscreenElement === viewport)
+          await document.exitFullscreen();
+        else await viewport.requestFullscreen();
+      } catch {
+        editor.notice("Fullscreen is unavailable in this browser.");
+      }
+    },
+    options,
+  );
+
   function showMenu(open: boolean) {
     if (open) {
+      fullscreen.hidden = !document.fullscreenEnabled;
+      fullscreen.textContent =
+        document.fullscreenElement === viewport
+          ? "Exit fullscreen"
+          : "Fullscreen";
       const hint = byId("walkHint");
       hint.hidden = !held && !tuning;
       hint.textContent = tuning
@@ -645,14 +685,19 @@ export function firstPerson(editor: {
     menu.hidden = !open;
     byId("walkMore").setAttribute("aria-expanded", String(open));
   }
+  function centerStick() {
+    stick.x = stick.y = 0;
+    joystick.classList.remove("active", "running");
+    joystick.removeAttribute("style");
+    joystick.firstElementChild!.removeAttribute("style");
+  }
   function releaseTouches() {
     for (const id of contacts.keys())
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     contacts.clear();
-    joystick.hidden = true;
-    stick.x = stick.y = spin = 0;
+    centerStick();
+    spin = 0;
     stick.crouch = stick.fine = firing = false;
-    clearTimeout(unlock);
     showMenu(false);
   }
 
@@ -677,8 +722,13 @@ export function firstPerson(editor: {
     if (e.type === "pointerdown") {
       const target = e.target as Element;
       if (target !== canvas && !hud.contains(target)) return;
-      const el = target.closest("button, #walkHeight");
-      if (el?.id === "leaveWalk" || (!el && target !== canvas)) return;
+      const el = target.closest("button");
+      if (
+        el === fullscreen ||
+        el?.id === "leaveWalk" ||
+        (!el && target !== canvas)
+      )
+        return;
       e.stopPropagation();
       e.preventDefault();
       touch = true;
@@ -687,25 +737,16 @@ export function firstPerson(editor: {
       const id = el?.id ?? (x < hud.clientWidth / 2 ? "move" : "look");
       if (id === "walkMore") return showMenu(menu.hidden);
       showMenu(false);
-      if (
-        loading ||
-        respawn ||
-        reply ||
-        [...contacts.values()].some((p) => p.id === id)
-      )
-        return;
+      if (loading || respawn || reply || pressed(id)) return;
       wake();
       if (taps[id]) return taps[id]();
       canvas.setPointerCapture(e.pointerId);
       contacts.set(e.pointerId, { id, x, y });
       if (id === "move") {
-        joystick.hidden = false;
+        joystick.classList.add("active");
         joystick.style.left = x + "px";
         joystick.style.top = y + "px";
-        joystick.firstElementChild!.removeAttribute("style");
-      } else if (id === "walkHeight")
-        unlock = window.setTimeout(switchLaser, 850);
-      else if (id === "walkLaser") fire();
+      } else if (id === "walkLaser") fire();
       else if (id === "turnLeft" || id === "turnRight") {
         spin = id === "turnLeft" ? 1 : -1;
         turn(spin, shift());
@@ -719,10 +760,7 @@ export function firstPerson(editor: {
     const { id } = start;
     if (e.type !== "pointermove") {
       contacts.delete(e.pointerId);
-      if (id === "move") {
-        stick.x = stick.y = 0;
-        joystick.hidden = true;
-      } else if (id === "walkHeight") clearTimeout(unlock);
+      if (id === "move") centerStick();
       else if (id === "walkLaser") firing = false;
       else if (id === "turnLeft" || id === "turnRight") spin = 0;
     } else {
@@ -733,11 +771,9 @@ export function firstPerson(editor: {
         const distance = Math.hypot(dx, dy);
         stick.x = distance < 4 ? 0 : dx / radius;
         stick.y = distance < 4 ? 0 : dy / radius;
-        const scale = Math.min(1, radius / distance);
+        const scale = Math.min(1, radius / distance) * 0.6;
         (joystick.firstElementChild as HTMLElement).style.transform =
           `translate(${dx * scale}px,${dy * scale}px)`;
-      } else if (id === "walkHeight") {
-        if (Math.hypot(dx, dy) > 10) clearTimeout(unlock);
       } else {
         start.x = x;
         start.y = y;

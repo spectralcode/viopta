@@ -184,8 +184,10 @@
               id="switchLaser"
               class="walk-switch touch-only"
               data-icon="swap"
-              aria-label="Switch laser"
-            ></button>
+            >
+              <span class="walk-fire">Pulsed laser</span>
+              <span class="walk-pulse">Laser pointer</span>
+            </button>
             <button
               id="walkMore"
               class="touch-only"
@@ -210,6 +212,10 @@
           </div>
           <div class="touch-only">
             <div id="walkMenu" class="walk-panel" hidden>
+              <button id="walkFullscreen" hidden>Fullscreen</button>
+              <button id="restoreWalk" class="walk-pulse" data-icon="undo">
+                Restore setup
+              </button>
               <b>Touch controls</b>
               <span>Drag on the left to move. Swipe on the right to look.</span>
               <span class="walk-run"
@@ -221,19 +227,18 @@
                 adjust it.</span
               >
               <span class="walk-pulse"
-                >Tap Pulse to fire. Switch lasers to leave the setup as you
-                found it.</span
+                >Hold Pulse to keep firing. Switching lasers restores the
+                setup.</span
               >
               <span id="walkHint" hidden></span>
-              <button id="restoreWalk" class="walk-pulse" data-icon="undo">
-                Restore setup
-              </button>
             </div>
-            <div id="walkTip" class="walk-panel">
-              Left thumb · Move<br />Right thumb · Look
+            <div id="walkStick">
+              <span data-icon="pan"></span>
+              <small>Drag to move</small>
+              <small>Running</small>
             </div>
-            <div id="walkStick" hidden><span></span></div>
             <div id="walkPad">
+              <div id="walkTip" class="walk-panel">Swipe to look</div>
               <div id="walkFree">
                 <button id="walkAdjust">Adjust</button>
                 <button id="walkGrab">Pick up</button>
@@ -241,8 +246,10 @@
                   <span class="walk-fire">Laser</span
                   ><span class="walk-pulse">Pulse</span>
                 </button>
-                <button id="walkJump">Jump</button>
-                <button id="walkCrouch" aria-pressed="false">Crouch</button>
+                <button id="walkJump" data-icon="jump">Jump</button>
+                <button id="walkCrouch" data-icon="crouch" aria-pressed="false">
+                  Crouch
+                </button>
               </div>
               <div id="walkEdit" hidden>
                 <div id="walkRotate">
@@ -767,6 +774,13 @@
           </button>
           <button data-view="Top">Top</button>
           <button data-view="Side">Side</button>
+          <button
+            id="walkStart"
+            aria-label="First-person view"
+            data-icon="aim"
+          >
+            First person
+          </button>
           <span class="divider"></span>
           <button
             id="out"

@@ -170,7 +170,8 @@ export function walk(
           key("KeyA") - key("KeyD"),
           0,
         ).normalize();
-  const run = shift || (!editing && desired.length() > 1.25);
+  const run =
+    !editing && (shift || (!stick?.crouch && desired.length() > 1.25));
   desired
     .clampLength(0, 1)
     .applyAxisAngle(axis, yaw)
@@ -206,6 +207,7 @@ export function walk(
   position.z =
     player.height * (keys.has("KeyC") || stick?.crouch ? 0.46 : 1) +
     player.feet;
+  return run;
 }
 
 export type BeamSegment = {

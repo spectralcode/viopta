@@ -961,6 +961,35 @@ select {
 #navigation .divider {
   margin: 0 6px;
 }
+#walkStart {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  #navigation button {
+    min-height: 42px;
+  }
+  #walkStart {
+    display: flex;
+    color: var(--link);
+  }
+  @media (max-width: 430px) {
+    #navigation :is([data-view], #walkStart) .icon,
+    #navigation .divider {
+      display: none;
+    }
+  }
+  @media (max-width: 370px) {
+    #navigation #walkStart {
+      max-width: 58px;
+      padding: 4px;
+      white-space: normal;
+      line-height: 1.1;
+    }
+    #navigation button {
+      min-width: 34px;
+    }
+  }
+}
 button[aria-pressed="true"] {
   background: var(--tint);
   color: var(--link);
@@ -2167,7 +2196,7 @@ body.walking :is(header, aside, footer),
 }
 #walk:not(.pulsed) .walk-pulse,
 #walk.pulsed :is(.walk-fire, .walk-free),
-#walk:not(.unlocked) .walk-switch,
+#walk:not(.unlocked) #walkHelp .walk-switch,
 #walk:not([data-mode="free"]) .walk-switch,
 #walk:not([data-mode="free"]) :is(.walk-free, .walk-run),
 #walk:is([data-mode="holding"], [data-mode="blocked"]) .walk-fire {
@@ -2182,16 +2211,16 @@ body.walking :is(header, aside, footer),
 /* Keep the reticle clear and all actions within thumb reach. */
 #walk:not(.touch) .touch-only,
 #walk.touch :is(#walkHelp, kbd, #walkHeight span:first-of-type),
-#walk.touch[data-mode="falling"] :is(#walkPad, #walkTip) {
+#walk.touch[data-mode="falling"] :is(#walkPad, #walkStick) {
   display: none;
 }
 #walk.touch {
   --inset: clamp(10px, 3vmin, 26px);
+  --left: max(var(--inset), env(safe-area-inset-left));
   --right: max(var(--inset), env(safe-area-inset-right));
   --bottom: max(var(--inset), env(safe-area-inset-bottom));
   --top: max(var(--inset), env(safe-area-inset-top));
-  padding: var(--top) var(--right) var(--bottom)
-    max(var(--inset), env(safe-area-inset-left));
+  padding: var(--top) var(--right) var(--bottom) var(--left);
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -2199,13 +2228,15 @@ body.walking :is(header, aside, footer),
 #walk.touch :is(button, #walkHeight) {
   min-height: 48px;
   min-width: 48px;
-  pointer-events: auto;
   touch-action: none;
   color: white;
   border: 1px solid #ffffff50;
   border-radius: var(--radius);
   background: #101923cc;
   padding: 8px 10px;
+}
+#walk.touch button {
+  pointer-events: auto;
 }
 #walk.touch #walkHeight {
   margin-right: auto;
@@ -2235,7 +2266,7 @@ body.walking :is(header, aside, footer),
 }
 #walk.touch #walkTarget {
   top: var(--top);
-  max-width: min(460px, 100% - 400px);
+  max-width: min(460px, 100% - 520px);
   padding: 6px 10px;
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -2254,20 +2285,25 @@ body.walking :is(header, aside, footer),
 #walkMenu {
   top: calc(var(--top) + 56px);
   right: var(--right);
-  align-items: stretch;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 8px;
   width: min(300px, 90%);
   max-height: calc(100% - var(--top) - var(--bottom) - 56px);
   overflow-y: auto;
   background: #101923f7;
   z-index: 2;
-  padding: 16px;
+  padding: 12px;
   pointer-events: auto;
 }
+#walkMenu button {
+  flex: 1;
+}
+#walkMenu :is(b, span) {
+  flex-basis: 100%;
+}
 #walkTip {
-  left: max(var(--inset), env(safe-area-inset-left));
-  bottom: var(--bottom);
-  line-height: 1.55;
+  right: 0;
+  bottom: calc(100% + 8px);
   animation: fadeWalkTip 5s both;
 }
 @keyframes fadeWalkTip {
@@ -2279,21 +2315,52 @@ body.walking :is(header, aside, footer),
   }
 }
 #walkStick {
+  --reach: clamp(68px, 19vmin, 104px);
+  left: calc(var(--left) + var(--reach));
+  top: calc(100% - var(--bottom) - var(--reach) - 8px);
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%);
-  width: clamp(88px, 19vmin, 116px);
+  width: clamp(100px, 26vmin, 136px);
   aspect-ratio: 1;
-  background: #1019235e;
-  border: 2px solid #ffffff85;
+  background: #10192368;
+  border: 2px solid #ffffff99;
+  box-shadow:
+    inset 0 0 0 5px #10192335,
+    0 2px 6px #0003;
   border-radius: 50%;
 }
 #walkStick span {
-  width: 45%;
+  display: grid;
+  place-items: center;
+  width: 48%;
   aspect-ratio: 1;
   background: var(--accent);
   border-radius: 50%;
   border: 2px solid #fffc;
+}
+#walkStick .icon {
+  width: 64%;
+  height: 64%;
+}
+#walkStick small {
+  position: absolute;
+  top: calc(100% + 4px);
+  white-space: nowrap;
+  font-size: 12px;
+  text-shadow:
+    0 1px 3px #000,
+    0 1px 5px #000;
+}
+#walkStick.active small:first-of-type,
+#walkStick:not(.running) small:last-of-type {
+  display: none;
+}
+#walkStick.running {
+  border-color: #60d9ff;
+  box-shadow:
+    0 0 14px #60d9ff99,
+    inset 0 0 18px #60d9ff80;
 }
 #walkPad {
   bottom: var(--bottom);
@@ -2306,12 +2373,18 @@ body.walking :is(header, aside, footer),
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
-#walkFree,
 #walkEdit {
   width: clamp(158px, 32vmin, 188px);
 }
 #walkFree {
   align-items: center;
+  justify-items: center;
+  width: clamp(162px, 42vmin, 208px);
+  grid-template-columns: 1.25fr 1fr;
+}
+#walkGrab,
+#walkAdjust {
+  justify-self: stretch;
 }
 #walkGrab {
   grid-column: 2;
@@ -2321,15 +2394,42 @@ body.walking :is(header, aside, footer),
   grid-column: 1;
   grid-row: 1;
 }
-#walk.touch #walkLaser {
+#walk.touch :is(#walkLaser, #walkJump, #walkCrouch) {
   flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: #ffffffa6;
+  width: 88%;
+  aspect-ratio: 1;
+  box-shadow:
+    0 2px 5px #0003,
+    inset 0 0 0 3px #ffffff18;
+  font-size: 11px;
+}
+#walk.touch #walkLaser {
+  position: relative;
   grid-row: 2/4;
   grid-column: 1;
-  height: 82px;
+  width: 100%;
+  font-size: 13px;
+  border-width: 2px;
+}
+#walk.touch.pulsed #walkLaser:after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(#ffcf69 calc(var(--charge) * 1turn), #10192388 0);
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 4px),
+    black calc(100% - 3px)
+  );
 }
 #walkLaser .icon {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
 }
 #walkJump {
   grid-area: 2/2;
@@ -2377,10 +2477,16 @@ body.walking :is(header, aside, footer),
     max-width: max(180px, 100% - 360px);
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 720px) {
   #walk.touch #walkTarget {
     top: calc(var(--top) + 54px);
     max-width: 92%;
+  }
+}
+
+@media (max-width: 375px) {
+  #walk.touch :is(#switchLaser, #walkHeight) .icon {
+    display: none;
   }
 }
 
