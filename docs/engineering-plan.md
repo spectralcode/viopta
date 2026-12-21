@@ -104,7 +104,7 @@ Use one project, one scene and one camera. Apply two small sets of rendering opt
 | Materials | [Physically based materials](https://threejs.org/docs/pages/MeshStandardMaterial.html) with distinct roughness for steel, anodized metal and mirror coatings. Use [transmission](https://threejs.org/docs/pages/MeshPhysicalMaterial.html) on glass. | Simple opaque shading and lightly tinted transparent optics. |
 | Lighting | A procedurally lit room, one cached [shadow map](https://threejs.org/manual/pages/shadows.html) and screen-space ambient occlusion on opaque hardware. Refresh steel post reflections after layout edits. | Ambient and directional light. No shadow maps or transmission passes. |
 | Detail | Beveled edges, machined recesses, readable adjusters and subtle surface texture. | Keep outlines, mounting holes and clear apertures. Omit cosmetic detail. |
-| Resolution | Antialiased image with a [cap on total pixels](https://threejs.org/manual/pages/responsive.html). | Render at most one pixel per CSS pixel. Keep text at native resolution. |
+| Resolution | Match the canvas to device pixels with antialiasing and a [cap on total pixels](https://threejs.org/manual/pages/responsive.html) of 3840 × 2160. | Match device pixels up to a total of 2560 × 1440. Keep text at native resolution. |
 
 Share repeated meshes and [instance table holes](https://threejs.org/docs/pages/InstancedMesh.html). [Render on demand](https://threejs.org/manual/pages/rendering-on-demand.html). Read the browser preference before requesting detailed assets. Skip those downloads in Fast and release unused GPU resources on a switch. Use Fast if detailed assets fail to load. Keep the control visible.
 

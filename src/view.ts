@@ -997,7 +997,8 @@ let items: Assembly[] = [],
   highlighted = "",
   models: ReturnType<typeof makeAssembly>[] = [];
 let width = 1,
-  height = 1;
+  height = 1,
+  density = 0;
 let pending = 0;
 const guide = byId("guide"),
   grip = byId("grip");
@@ -1183,17 +1184,30 @@ function buildTable(portable = items.some((a) => a.kit === "handles")) {
 }
 
 function resize() {
-  const changed =
-    width !== canvas.clientWidth || height !== canvas.clientHeight;
-  width = canvas.clientWidth;
-  height = canvas.clientHeight;
-  const scale = Math.min(
-    devicePixelRatio,
-    real ? 2 : 1,
-    Math.sqrt((real ? 4000000 : 1800000) / (width * height)),
-  );
-  renderer.setPixelRatio(scale);
-  renderer.setSize(width, height, false);
+  const box = canvas.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  const changed = width !== box.width || height !== box.height;
+  width = box.width;
+  height = box.height;
+  // Moving between monitors can change pixel density without changing layout.
+  if (density !== devicePixelRatio) {
+    density = devicePixelRatio;
+    matchMedia(`(resolution: ${density}dppx)`).addEventListener(
+      "change",
+      resize,
+      { once: true },
+    );
+  }
+  // Rounding CSS dimensions before scaling can stretch the image by one pixel.
+  const pixel = (v: number) => Math.round(v * density);
+  const w = pixel(box.right) - pixel(box.left);
+  const h = pixel(box.bottom) - pixel(box.top);
+  const budget = real ? 3840 * 2160 : 2560 * 1440;
+  const scale = Math.min(1, Math.sqrt(budget / (w * h)));
+  const bufferWidth = Math.round(w * scale);
+  const bufferHeight = Math.round(h * scale);
+  if (canvas.width !== bufferWidth || canvas.height !== bufferHeight)
+    renderer.setSize(bufferWidth, bufferHeight, false);
   perspective.aspect = width / height;
   perspective.updateProjectionMatrix();
   orthographic.left = (-width / height) * 100;
@@ -1564,6 +1578,7 @@ function renderScene() {
 export function draw() {
   if (!pending)
     pending = requestAnimationFrame(() => {
+      if (density !== devicePixelRatio) resize();
       pending = 0;
       if (dirty) simulate();
       else if (previews.length && !renderer.shadowMap.needsUpdate)
@@ -1838,18 +1853,18 @@ export function renderThumbnail(a: Assembly, part = "") {
   keyLight.position.set(-50, -100, 130);
   preview.add(keyLight, new T.AmbientLight(0xffffff, 1.3));
   preview.environment = scene.environment;
-  const size = 96 / renderer.getPixelRatio();
+  const size = 96;
   renderer.setViewport(0, 0, size, size);
   renderer.setScissor(0, 0, size, size);
   renderer.setScissorTest(true);
   renderer.render(preview, cam);
   const bitmap = document.createElement("canvas");
-  bitmap.width = bitmap.height = 96;
+  bitmap.width = bitmap.height = size;
   bitmap
     .getContext("2d")!
-    .drawImage(canvas, 0, canvas.height - 96, 96, 96, 0, 0, 96, 96);
+    .drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, size, size);
   renderer.setScissorTest(false);
-  renderer.setViewport(0, 0, width, height);
+  renderer.setViewport(0, 0, canvas.width, canvas.height);
   dispose(sample.root);
   if (part) dispose(obj);
   return bitmap;
