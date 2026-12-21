@@ -83,6 +83,8 @@ export type Direction = (typeof directions)[number];
 export const defaultFocalLengthMm = 100;
 export const lensMount = { radiusMm: 15.25, clearRadiusMm: 11.45 };
 export const filterClearRadiusMm = 11.5;
+export const modelEye = { focalLengthMm: 17, index: 1.33, pupilRadiusMm: 4 };
+export const retinaDistanceMm = modelEye.focalLengthMm * modelEye.index;
 export const dmRadiusMm = 7.5;
 export const shackSensor = { widthMm: 4.8, heightMm: 3.6 };
 export const ndThicknessMm = 2;
@@ -297,7 +299,7 @@ export const aoOptics = {
   Eye: spectral(
     "Model eye",
     "Chamber cradle",
-    "17 mm asphere · Water · Retinal phantom",
+    `${modelEye.focalLengthMm} mm asphere · Water · Retinal phantom`,
   ),
 };
 export const sorghumTilt = 0.2; // radians from vertical in the leaf clip

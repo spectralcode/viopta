@@ -68,6 +68,12 @@ export const lightFor = (a: Assembly) =>
   a.light ??
   (a.optic === "SLD" ? sld : a.optic === "FsLaser" ? fsLaser : defaults);
 export const output = (light: Light) => (light.enabled ? light.powerMw : 0);
+// Aperture loss and component throughput are independent of display brightness.
+type BeamPower = { weight: number; transverse: { power: number } };
+export const throughput = (beam?: BeamPower) =>
+  beam ? beam.weight * beam.transverse.power : 0;
+export const beamPower = (beam: BeamPower & { light: Light }) =>
+  output(beam.light) * throughput(beam);
 export const axis = new V(0, 0, 1);
 
 export function launch(a: Assembly) {

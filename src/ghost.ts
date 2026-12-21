@@ -2,7 +2,14 @@ import type { Vector3 as V } from "three";
 import { clamp, sorghumTilt, title, type Assembly } from "./catalog.ts";
 import { texture } from "./leaf.ts";
 import type { Beam } from "./interference.ts";
-import { axis, cdf, defaults, output } from "./source.ts";
+import {
+  axis,
+  cdf,
+  defaults,
+  output,
+  beamPower,
+  throughput,
+} from "./source.ts";
 import { blur } from "./samples.ts";
 import { shotNoise } from "./shot-noise.ts";
 
@@ -39,7 +46,7 @@ export function pairSources(pump: Beam) {
   // One shared emission distribution per pump path. The effective pair yield
   // is illustrative. The two powers count the energy of each photon once.
   const pair: Pair = {
-    rate: 2e5 * output(light) * pump.weight * pump.transverse.power,
+    rate: 2e5 * beamPower(pump),
     widthUm: Math.min(1000, pump.wave.radius * 2000),
     gaussian: light.gaussian,
   };
@@ -233,9 +240,8 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
     }
   }
   const rate = pair && total ? pair.rate / total : 0;
-  const efficiency = (beam?: Beam) =>
-    beam ? beam.weight * beam.transverse.power : 0;
-  const eta = 0.2 * efficiency(idler);
+
+  const eta = 0.2 * throughput(idler);
   const bucketRate = (bucket ? dark : 0) + collected * rate * eta;
   const width = (sensor?.radius ?? 0) / (2 * pitch);
   function project(flux: Float32Array) {
@@ -246,7 +252,7 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
   }
   const cameraFlux = project(illumination);
   const joint = project(transmitted);
-  const scale = rate * 0.08 * efficiency(signal);
+  const scale = rate * 0.08 * throughput(signal);
   const singles = cameraFlux.map(
     (n, i) => active[i] * (n * scale + (camera ? darkPerBin : 0)) * exposureS,
   );

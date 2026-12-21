@@ -6,13 +6,13 @@ import { shotNoise } from "./shot-noise.ts";
 import {
   octSpectrum,
   sensor,
-  spectralDefaults,
+  pixelPitch,
   spectralIntegral,
   slitFraction,
   slitHeight,
   weights,
 } from "./spectral.ts";
-import { output } from "./source.ts";
+import { output, beamPower } from "./source.ts";
 
 const { columns: n, rows } = sensor;
 const fft = new FFT(n);
@@ -27,10 +27,7 @@ const harmonics = new Float64Array(2 * size);
 let noise: Float32Array;
 const tau = 2 * Math.PI;
 const gaussian = (x: number) => Math.exp(-2 * x * x);
-const energy = (b?: Beam) =>
-  b ? output(b.light) * b.weight * b.transverse.power : 0;
-const pixelPitch = (camera: Assembly) =>
-  (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+
 const center = (b: Beam) => {
   const camera = b.receiver!;
   return (
@@ -65,8 +62,8 @@ export function cameraPower(camera: Assembly, beams: Beam[]) {
     if (b.dispersion && b.light.bandwidthNm && !b.light.sweepNm) {
       const nm = wavelengthAt(b);
       const integral = spectralIntegral(b.light);
-      total += energy(b) * (integral(nm(n - 0.5)) - integral(nm(-0.5)));
-    } else total += energy(b);
+      total += beamPower(b) * (integral(nm(n - 0.5)) - integral(nm(-0.5)));
+    } else total += beamPower(b);
   }
   return total;
 }
@@ -76,7 +73,7 @@ export function cameraPower(camera: Assembly, beams: Beam[]) {
 function rowPower(b: Beam, y: number, pitch: number) {
   const vertical = b.line ? b.vertical : b.wave;
   const u = (y + b.receiver!.heightMm - b.spot.z) / vertical.radius;
-  const power = energy(b) * gaussian(u);
+  const power = beamPower(b) * gaussian(u);
   const slit = b.slit;
   if (!slit || slit.along === 1) return power;
   const phase = vertical.gouy - slit.verticalGouy;
@@ -165,8 +162,8 @@ export function lineImage(
   const warn = (status: string) => ({ ...image, status });
   if (!camera) return warn("Add a 2D camera at the spectrometer output.");
   const hits = beams
-    .filter((b) => b.receiver === camera && energy(b) > 0)
-    .sort((a, b) => energy(b) - energy(a));
+    .filter((b) => b.receiver === camera && beamPower(b) > 0)
+    .sort((a, b) => beamPower(b) - beamPower(a));
   const beam = hits[0];
   if (!beam && beams.some((b) => b.stop === "Slit blades" && output(b.light)))
     return warn("Slit blades block the beam. Center the slit on the return.");

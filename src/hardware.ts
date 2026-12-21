@@ -5,7 +5,7 @@ import {
   scanAngle,
   slitHeight,
   slitWidth,
-  spectralDefaults,
+  pixelPitch,
   sensor,
 } from "./spectral.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
@@ -20,6 +20,7 @@ import {
   balancedReceiver,
   centeredMirror,
   dmRadiusMm,
+  retinaDistanceMm,
   filterClearRadiusMm,
   shackSensor,
   ndThicknessMm,
@@ -2076,7 +2077,16 @@ export function makeAssembly(
         face(ring(18, 12, 5, true), anodized, 0, y, 0, optic);
         face(ring(12, 0, 3), glass, 0, y, 0, optic);
       }
-      block(optic, 22, 0.6, 21, 0, -22.61, 0, finish(0x995140, 0.1, 0.7, real));
+      block(
+        optic,
+        22,
+        0.6,
+        21,
+        0,
+        -retinaDistanceMm,
+        0,
+        finish(0x995140, 0.1, 0.7, real),
+      );
       block(optic, 19, 0.3, 17, 0, -21.5, 0, glass);
     } else if (a.optic === "Wheel") {
       const disk = new T.Shape();
@@ -2168,7 +2178,7 @@ export function makeAssembly(
       );
       face(ring(12, 8, 10, true), black, 0, 9, 0, optic);
       face(ring(8, 0, 1), dark, 0, 0, 0, optic);
-      const pitch = (a.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+      const pitch = pixelPitch(a);
       block(
         optic,
         sensor.columns * pitch,

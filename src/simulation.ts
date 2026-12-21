@@ -18,7 +18,7 @@ import { ghostImage } from "./ghost.ts";
 import { trapOptics } from "./trap.ts";
 import { balanced, diodePower, receiverChannels } from "./oct.ts";
 import { cameraPower, lineImage } from "./line-oct.ts";
-import { output, type Light } from "./source.ts";
+import { output, beamPower, type Light } from "./source.ts";
 
 // The solver keeps its mutable ray and wave state. Return only measured values and geometry.
 type TracedPath = Path &
@@ -136,7 +136,7 @@ export function collectedPower(sensor: Assembly, beams: Beam[]) {
     );
     powerMw += shared
       ? diodePower(incident(sensor, beams, beam.source))
-      : power * beam.weight * beam.transverse.power;
+      : beamPower(beam);
     wavelengths.add(beam.light.wavelengthNm);
   }
   return { powerMw, sourceMw, wavelengths: [...wavelengths], swept };
@@ -306,8 +306,8 @@ function beamReading(beam: TracedPath, start: string) {
     wavelengthNm: light.wavelengthNm,
     lengthMm: beam.length,
     opticalPathLengthMm: beam.opticalLength,
-    widthMm: 2 * beam.radii.at(-1)!,
-    heightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
+    endWidthMm: 2 * beam.radii.at(-1)!,
+    endHeightMm: 2 * (beam.line ? beam.heights : beam.radii).at(-1)!,
     incidentMw: last ? output(light) * last.weight * last.fraction : null,
     clipped,
     total,

@@ -1,6 +1,7 @@
 import FFT from "fft.js";
-import { type Assembly } from "./catalog.ts";
-import { adaptivePaths, laserSelected, type Beam } from "./interference.ts";
+import { modelEye, type Assembly } from "./catalog.ts";
+import { throughput } from "./source.ts";
+import { adaptivePaths, laserSelected } from "./interference.ts";
 import { cosine, octSpectrum, period } from "./spectral.ts";
 import { texture } from "./leaf.ts";
 
@@ -64,7 +65,6 @@ const k = Float64Array.from(
 );
 const dk = (k[0] - k[pixels - 1]) / (pixels - 1);
 const pitch = Math.PI / (pixels * dk);
-const energy = (b?: Beam) => (b ? b.weight * b.transverse.power : 0);
 
 // Width of an isolated reflector's amplitude at half maximum in air.
 // Zero padding samples the main lobe between depth bins.
@@ -96,7 +96,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     (b) => b.source.optic === "Reference" && b.receiver?.optic === "Reference",
   );
   const dm = probe?.route.find((a) => a.optic === "DM");
-  const sensor = back?.receiver?.optic === "Shack" && energy(back) > 0;
+  const sensor = back?.receiver?.optic === "Shack" && throughput(back) > 0;
   const wave = pupil(
     dm ? (dm.correctionPct ?? aoDefaults.correctionPct) : 0,
     probe?.light.wavelengthNm ?? 800,
@@ -105,7 +105,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     ...wave,
     laser,
     sensor,
-    illuminated: energy(probe) > 1e-9,
+    illuminated: throughput(probe) > 1e-9,
     status: "",
     peakMm: 0,
     peak: 0,
@@ -127,7 +127,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
         ? "Enable the femtosecond laser or insert the flip mirror."
         : "Check the SLD and fiber collimators.",
     );
-  if (!probe || energy(probe) < 1e-9)
+  if (!probe || throughput(probe) < 1e-9)
     return warn("No light at the target. Check the sample arm.");
   if (laser)
     return warn(
@@ -137,9 +137,9 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     );
   if (!items.some((a) => a.optic === "Spectrometer"))
     return warn("Connect a fiber spectrometer.");
-  if (!ref || !energy(ref))
+  if (!ref || !throughput(ref))
     return warn("No reference return. Check the folds and end mirror.");
-  if (back?.receiver?.optic !== "Probe" || !energy(back))
+  if (back?.receiver?.optic !== "Probe" || !throughput(back))
     return warn("No return at the sample fiber.");
   const { wavelengthNm, bandwidthNm, powerMw } = probe.light;
   if (!bandwidthNm) return warn("Set a nonzero SLD bandwidth.");
@@ -148,15 +148,17 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     (probe.source.fiberTrimMm ?? aoDefaults.fiberTrimMm) -
     ref.opticalLength / 2;
   const gap =
-    (probe.route.at(-1)!.membraneUm ?? aoDefaults.membraneUm) * 0.00133;
+    ((probe.route.at(-1)!.membraneUm ?? aoDefaults.membraneUm) *
+      modelEye.index) /
+    1000;
   const compensated = ref.route.some((a) => a.optic === "Compensator");
   // Taper the outer 10% at each end to suppress ringing from the band edges.
   const spectrum = octSpectrum(k, probe.light, 0.2);
   if (!spectrum.captured) return warn(spectrum.status);
   if (!spectrum.status && compensated)
     result.resolutionUm = axialWidth(spectrum);
-  const refPower = energy(ref);
-  const samplePower = energy(probe) * energy(back) * wave.strehl ** 2;
+  const refPower = throughput(ref);
+  const samplePower = throughput(probe) * throughput(back) * wave.strehl ** 2;
   const ac = new Float64Array(pixels),
     quad = new Float64Array(pixels),
     line = new Float64Array(pixels),
@@ -178,7 +180,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     function echo(offset: number, strength: number) {
       const z = delay + offset;
       if (Math.abs(z) >= result.rangeMm) return;
-      const radius = probe!.wave.radiusAt(offset / 1.33);
+      const radius = probe!.wave.radiusAt(offset / modelEye.index);
       const coupling = 1 / Math.sqrt(1 + (radius / 0.009) ** 2);
       const amplitude =
         2 * Math.sqrt(samplePower * refPower) * strength * coupling;

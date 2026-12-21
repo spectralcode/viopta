@@ -66,6 +66,16 @@ test("a free beam ends at its own table edge, independently of other projects", 
     assert.equal(beam.stop, "Table edge");
     assert.equal(beam.lengthMm, width - source.xMm);
     assert.equal(beam.opticalPathLengthMm, beam.lengthMm);
+    assert.equal(beam.incidentMw, defaults.powerMw);
+    // Independent Gaussian waist law in mm.
+    const waist = defaults.diameterMm / 2;
+    const range = (Math.PI * waist ** 2) / (defaults.wavelengthNm * 1e-6);
+    assert.ok(
+      Math.abs(
+        beam.endWidthMm - 2 * waist * Math.hypot(1, beam.lengthMm / range),
+      ) < 1e-9,
+    );
+    assert.equal(beam.endHeightMm, beam.endWidthMm);
   }
   source.light = { ...defaults, enabled: false };
   assert.deepEqual(simulate(input).readings, []);

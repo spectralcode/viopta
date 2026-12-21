@@ -10,6 +10,8 @@ export const spectralDefaults = {
   scatterDeg: 2,
 };
 export const sensor = { columns: 512, rows: 128 };
+export const pixelPitch = (camera: Assembly) =>
+  (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
 export const frameHalfMm = 17;
 export const slitHeight = 10;
 export const slitWidth = (a: Assembly) =>

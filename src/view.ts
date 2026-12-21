@@ -668,13 +668,13 @@ function showReadings(rows: Simulation["readings"]) {
     row("Wavelength", r.wavelengthNm + " nm");
     row("Path length", mm(r.lengthMm));
     row("Optical path", mm(r.opticalPathLengthMm));
-    const w = Number(r.widthMm.toPrecision(5)),
-      h = Number(r.heightMm.toPrecision(5));
+    const w = Number(r.endWidthMm.toPrecision(5)),
+      h = Number(r.endHeightMm.toPrecision(5));
     row("End envelope", w === h ? "Ø " + w + " mm" : w + " × " + h + " mm");
     if (r.incidentMw !== null) row("Incident power", formatPower(r.incidentMw));
     if (r.total) row("Rays off path", r.clipped + " / " + r.total);
     hint.textContent =
-      (r.branch ? "T = transmission, R = reflection. " : "") +
+      (r.branch ? "At splitters, T = transmission and R = reflection. " : "") +
       "Nominal beam size at the end of the path. " +
       (r.total ? "Ray counts do not measure power loss." : "Chief ray only.");
   };
