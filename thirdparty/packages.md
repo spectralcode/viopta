@@ -63,6 +63,7 @@ Generated from package-lock.json, including optional platform builds.
 | [@types/three](https://www.npmjs.com/package/@types/three/v/0.180.0) | 0.180.0 | MIT | Development |
 | [@types/webxr](https://www.npmjs.com/package/@types/webxr/v/0.5.24) | 0.5.24 | MIT | Development |
 | [@webgpu/types](https://www.npmjs.com/package/@webgpu/types/v/0.1.74) | 0.1.74 | BSD-3-Clause | Development |
+| [cannon-es](https://www.npmjs.com/package/cannon-es/v/0.20.0) | 0.20.0 | MIT | Runtime |
 | [esbuild](https://www.npmjs.com/package/esbuild/v/0.28.2) | 0.28.2 | MIT | Development |
 | [fdir](https://www.npmjs.com/package/fdir/v/6.5.0) | 6.5.0 | MIT | Development |
 | [fflate](https://www.npmjs.com/package/fflate/v/0.8.4) | 0.8.4 | MIT | Development |

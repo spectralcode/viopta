@@ -33,6 +33,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | First-person view | `firstPerson` | Walk or run across the table, jump onto assemblies, aim a laser pointer, carry assemblies and turn adjustment knobs. |
 | Double jump | `canDoubleJump` | Press Space again in midair for one extra jump before landing. |
 | Laser pointer | `pointer` | Temporary handheld beam in first-person view. It leaves project sources and measurements unchanged. |
+| Pulsed laser | `pulse` | A first-person sandbox tool. Impacts temporarily displace assemblies without editing the project. |
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
 | Ghost image | `ghostImage` | Image reconstructed from camera positions paired with bucket detections. |
 | Photon-pair source | `SPDC` | A pumped crystal produces correlated signal and idler photons by spontaneous parametric down-conversion. |

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import ScanWorker from "./scan-worker.ts?worker&inline";
 import * as T from "three";
+import { burst, pulseTable, type Physics } from "./pulse";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   dispose,
@@ -131,7 +132,10 @@ function showPath(beam: BeamPath, group = beams, segments = beamSegments) {
   const visible =
     group !== beams || paths.getAttribute("aria-pressed") === "true";
   if (guideNm && !visible) return;
-  const power = beam.pair ? 5 : output(light) / (guideNm ? 2 : 1);
+  const power = beam.pair
+    ? 5
+    : (output(light) / (guideNm ? 2 : 1)) *
+      (sandbox && group !== beams ? 160 : 1);
   if (!power) return;
   const color = new T.Color(spectrum(guideNm ?? light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
@@ -1540,7 +1544,8 @@ function reflectPost(i: number) {
   if (!polished) return;
   const top = holder.position.z + items[i].postHolder;
   post.localToWorld(postCamera.position.set(0, 0, (top - post.position.z) / 2));
-  const showOutline = outline.visible;
+  const showOutline = outline.visible,
+    showBeams = beams.visible;
   beams.visible = outline.visible = post.visible = holder.visible = false;
   room.visible = true;
   // The depth pass already updated the transforms for all six cube faces.
@@ -1559,7 +1564,8 @@ function reflectPost(i: number) {
   } finally {
     scene.matrixWorldAutoUpdate = true;
     room.visible = false;
-    beams.visible = post.visible = holder.visible = true;
+    post.visible = holder.visible = true;
+    beams.visible = showBeams;
     outline.visible = showOutline;
   }
 }
@@ -2127,7 +2133,7 @@ function renderScene() {
   if (real && models.length) {
     const lightingChanged = renderer.shadowMap.needsUpdate;
     measureDepth(renderer, scene, camera);
-    if (lightingChanged) refreshPosts();
+    if (lightingChanged && !sandbox) refreshPosts();
   }
   scene.userData.frame++;
   // Keep selection tints out of the post reflections.
@@ -2289,7 +2295,7 @@ function hitModel() {
     let part = hit.object;
     while (part.visible && part.parent && part.parent.parent !== scene)
       part = part.parent;
-    if (!part.visible) continue;
+    if (!part.visible || !part.parent?.visible) continue;
     const index = models.findIndex((m) => m.root === part.parent);
     if (index >= 0)
       return { index, knob: hit.object.parent?.name, part: part.name, hit };
@@ -2297,13 +2303,16 @@ function hitModel() {
 }
 
 const carried: T.Color[] = [];
+let sandbox: ReturnType<typeof pulseTable> | undefined;
 let updateGlare: (() => void) | undefined;
 export function firstPersonView(
   onBeam: (point: T.Vector3 | undefined, reflected: boolean) => void,
+  reducedMotion: boolean,
 ) {
   const returns: BeamSegment[] = [];
   updateGlare = () => {
-    const reflected = beamSpot(walkCamera, returns);
+    if (!beams.visible) return onBeam(undefined, false);
+    const reflected = !sandbox ? beamSpot(walkCamera, returns) : undefined;
     onBeam(reflected ?? beamSpot(walkCamera, beamSegments), !!reflected);
   };
   const original = camera;
@@ -2311,8 +2320,36 @@ export function firstPersonView(
   camera = walkCamera;
   highlight("");
   controls.enabled = outline.visible = false;
-  const pointer = makePointer(real);
+  let pointer = makePointer(real);
   const laser = new T.Group();
+  let effects: ReturnType<typeof burst>[] = [];
+  let cooldown = 0;
+  const recharge = 0.76;
+  function clearLaser() {
+    retired.push(...laser.children);
+    laser.clear();
+    returns.length = 0;
+  }
+  function equip(engine?: Physics) {
+    sandbox?.restore();
+    sandbox = engine
+      ? pulseTable(
+          engine,
+          items,
+          models.map((m) => m.root),
+        )
+      : undefined;
+    beams.visible = true;
+    for (const effect of effects) effect.step(Infinity);
+    effects = [];
+    clearLaser();
+    cooldown = 0;
+    scene.remove(pointer.root);
+    dispose(pointer.root);
+    pointer = makePointer(real, !!engine);
+    scene.add(pointer.root);
+    updateLighting();
+  }
   const dial = byId("walkKnob");
   const bounds = new WeakMap<Assembly, T.Box3[]>();
   function carriedWithSelection(a: Assembly) {
@@ -2365,9 +2402,26 @@ export function firstPersonView(
   resize();
   return {
     beamSegments,
+    equip,
+    get ready() {
+      return !cooldown;
+    },
+    get empty() {
+      return sandbox?.empty;
+    },
+    step(dt: number) {
+      if (!sandbox) return false;
+      cooldown = Math.max(0, cooldown - dt);
+      effects = effects.filter((effect) => effect.step(dt));
+      const moving = sandbox.step(dt);
+      if (sandbox.loose.size) beams.visible = false;
+      if (moving) renderer.shadowMap.needsUpdate = real;
+      return !!(moving || effects.length || cooldown);
+    },
     obstacles(holding = false) {
       return items.flatMap((a, i) => {
-        if (holding && carriedWithSelection(a)) return [];
+        if (sandbox?.loose.has(a) || (holding && carriedWithSelection(a)))
+          return [];
         if (!bounds.has(a)) bounds.set(a, platforms(models[i].root));
         return bounds.get(a)!;
       });
@@ -2429,7 +2483,8 @@ export function firstPersonView(
         }
       }
       ray.set(eye, direction);
-      const target = action === "free" || firing ? hitModel() : undefined;
+      const target =
+        (action === "free" && !sandbox) || firing ? hitModel() : undefined;
       const tableDistance =
         direction.z < 0 && eye.z > 0 ? -eye.z / direction.z : Infinity;
       // Allow aiming at the hole rim. The recessed screw is only 4 mm wide.
@@ -2445,19 +2500,42 @@ export function firstPersonView(
         tableDistance,
         1500,
       );
+      const charge = 1 - cooldown / recharge;
       const shot = pointerRay(eye, direction, distance);
+      const kick =
+        !reducedMotion && cooldown > 0
+          ? Math.max(0, 1 - (recharge - cooldown) * 6)
+          : 0;
+      if (kick)
+        camera
+          .rotateX(kick * 0.032)
+          .rotateZ(Math.sin(kick * 15) * kick * 0.016);
       pointer.root.visible = !prize && (action === "free" || firing);
-      pointer.update(camera, shot.tip, shot.scale, firing);
-      retired.push(...laser.children);
-      laser.clear();
+      pointer.update(camera, shot.tip, shot.scale, firing, charge);
+      const part = target && items[target.index];
       const metal =
-        target && target.part !== "optic" && target.hit.object.name !== "mirror"
+        target &&
+        ((target.part !== "optic" && target.hit.object.name !== "mirror") ||
+          (part && sandbox?.loose.has(part)))
           ? target.hit
           : undefined;
-      const rays = firing ? shine(shot, items, metal) : [];
-      returns.length = 0;
+      const pulse =
+        sandbox && firing ? sandbox.fire(shot, target, metal) : undefined;
+      const rays = pulse?.rays ?? (firing ? shine(shot, items, metal) : []);
+      if (!sandbox || firing || (charge > 0.17 && laser.children.length))
+        clearLaser();
       for (const beam of rays) showPath(pathData(beam, table), laser, returns);
-      for (const part of laser.children) part.layers.set(1);
+      for (const child of laser.children) child.layers.set(1);
+      const returned = !!(pulse && beamSpot(walkCamera, returns));
+      if (sandbox && pulse) {
+        cooldown = recharge;
+        for (const hit of pulse.hits) {
+          sandbox.strike(hit);
+          const effect = burst(hit, reducedMotion);
+          effects.push(effect);
+          scene.add(effect.group);
+        }
+      }
       draw();
       const index = target?.index ?? -1;
       const keys: Knob[] =
@@ -2471,10 +2549,14 @@ export function firstPersonView(
         keys,
         screw,
         rays,
+        charge,
+        returned,
+        struck: !!pulse?.hits.length,
       };
     },
     exit() {
       updateGlare = undefined;
+      if (sandbox) equip();
       carried.length = 0;
       outline.material.color.copy(outlineColor);
       if (prize) scene.remove(prize);

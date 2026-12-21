@@ -3,6 +3,7 @@
 The MIT license in the project root covers original viopta work. Other authors retain their own licenses. Run `npm run build` after dependency changes to refresh the [complete package inventory](packages.md) from the lockfile and copy notices into the static build.
 
 - [Three.js](https://threejs.org/) provides WebGL rendering, OrbitControls, Reflector, BufferGeometryUtils for smoothing screw heads and lighting environment tools. See the [MIT notice](three-LICENSE.txt).
+- [cannon-es](https://www.npmjs.com/package/cannon-es) handles temporary rigid bodies in first-person view. See the [MIT notice](cannon-es-LICENSE.txt).
 - [Vite](https://vite.dev/) builds the site and may include runtime helpers. See its [license and bundled notices](vite-LICENSE.md).
 - TypeScript and the remaining development packages are build tools. Their exact versions and license identifiers are in the inventory.
 - Local development checks also used Prettier 3.6.2 (MIT) and Playwright Core 1.56.1 (Apache-2.0) with a headless browser. These tools are outside the public build.

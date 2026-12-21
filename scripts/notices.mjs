@@ -21,6 +21,7 @@ writeFileSync(
   ].join("\n"),
 );
 cpSync("node_modules/three/LICENSE", "thirdparty/three-LICENSE.txt");
+cpSync("node_modules/cannon-es/LICENSE", "thirdparty/cannon-es-LICENSE.txt");
 const fft = readFileSync("node_modules/fft.js/README.md", "utf8").split(
   "#### LICENSE",
 )[1];
@@ -31,6 +32,7 @@ cpSync("node_modules/vite/LICENSE.md", "thirdparty/vite-LICENSE.md");
 export const licenses = [
   "LICENSE",
   "thirdparty/three-LICENSE.txt",
+  "thirdparty/cannon-es-LICENSE.txt",
   "thirdparty/fft-LICENSE.txt",
   "thirdparty/vite-LICENSE.md",
 ];

@@ -1,0 +1,296 @@
+import * as T from "three";
+import {
+  clamp,
+  foldMirror,
+  isLens,
+  opticType,
+  table,
+  type Assembly,
+} from "./catalog.ts";
+import { cageSlide } from "./kit.ts";
+import { gravity, floorZ, platforms, shine, type pointerRay } from "./walk.ts";
+import type { SurfaceHit } from "./interference.ts";
+import { dispose } from "./hardware.ts";
+
+export type Physics = typeof import("cannon-es");
+
+// Keep all poses outside the project. Each mounted assembly, shared stage or
+// rod assembly moves as a single body with approximate inertia in table units.
+export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
+  const { Body, Box, Vec3 } = C;
+  const world = new C.World({
+    gravity: new Vec3(0, 0, -gravity),
+    allowSleep: true,
+  });
+  world.defaultContactMaterial.restitution = 0.32;
+  world.defaultContactMaterial.friction = 0.46;
+  const x = table.width / 2,
+    y = table.depth / 2;
+  world.addBody(
+    new Body({
+      shape: new Box(new Vec3(x, y, 7)),
+      position: new Vec3(x, y, -7),
+    }),
+  );
+  const parts = roots.map((root, i) => ({
+    root,
+    item: items[i],
+    position: root.position.clone(),
+    rotation: root.quaternion.clone(),
+  }));
+  const groups = new Map<Assembly, typeof parts>();
+  for (const part of parts) {
+    const a = part.item;
+    if (a.kit === "handles") continue;
+    const owner = foldMirror(a)
+      ? items.find(foldMirror)!
+      : (cageSlide(a, items)?.support ?? a);
+    if (!groups.has(owner)) groups.set(owner, []);
+    groups.get(owner)!.push(part);
+  }
+  const bodies = Array.from(groups.values(), (members) => {
+    const bounds = new T.Box3();
+    for (const { root } of members)
+      for (const box of platforms(root)) bounds.union(box);
+    bounds.min.z = Math.max(0, bounds.min.z);
+    const center = bounds.getCenter(new T.Vector3());
+    const half = bounds
+      .getSize(new T.Vector3())
+      .multiplyScalar(0.5)
+      .max(new T.Vector3(1, 1, 1));
+    const body = new Body({
+      mass: clamp(Math.cbrt((half.x * half.y * half.z) / 34000), 0.65, 3),
+      position: new Vec3(center.x, center.y, center.z),
+      shape: new Box(new Vec3(0.96 * half.x, 0.96 * half.y, half.z)),
+      angularDamping: 0.28,
+      linearDamping: 0.14,
+      sleepSpeedLimit: 3,
+      sleepTimeLimit: 0.4,
+    });
+    world.addBody(body);
+    body.sleep();
+    return { body, center, members };
+  });
+  const loose = new Set<Assembly>();
+  const rotation = new T.Quaternion();
+  let active = false;
+  return {
+    loose,
+    get empty() {
+      return (
+        bodies.length > 0 && bodies.every(({ body }) => body.position.z < 0)
+      );
+    },
+    fire(
+      shot: ReturnType<typeof pointerRay>,
+      target?: { index: number; part: string; hit: T.Intersection },
+      metal?: T.Intersection,
+    ) {
+      // Dislodged hardware can still take a direct hit, but its old optical
+      // surface must no longer redirect pulses from an empty position.
+      const fixed = items.filter((a) => !loose.has(a));
+      const hits = new Map<Assembly | undefined, SurfaceHit>();
+      const rays = shine(shot, fixed, metal, (strike) => {
+        if (!hits.has(strike.hit)) hits.set(strike.hit, strike);
+      });
+      if (target && (metal || !hits.size)) {
+        const hit = items[target.index];
+        hits.set(hit, {
+          hit,
+          kind:
+            target.part === "mount" || target.part === "postHolder"
+              ? "Anodized"
+              : "Steel",
+          point: target.hit.point,
+          direction: shot.aim,
+          fraction: 1,
+        });
+      }
+      return { rays, hits: [...hits.values()] };
+    },
+    strike({ hit, point, direction, fraction, kind }: SurfaceHit) {
+      const group = bodies.find(({ members }) =>
+        members.some((p) => p.item === hit),
+      );
+      if (!group) return;
+      const { body } = group;
+      const force = (kind === "mirror" ? 345 : 620) * Math.sqrt(fraction);
+      const arm = new Vec3(point.x, point.y, point.z).vsub(body.position);
+      body.applyImpulse(
+        new Vec3(
+          direction.x,
+          direction.y,
+          Math.max(0, direction.z) + 0.42,
+        ).scale(force),
+        arm.scale(0.55),
+      );
+      active = true;
+    },
+    step(dt: number) {
+      if (!active) return false;
+      world.step(1 / 120, dt, 12);
+      active = false;
+      for (const { body, members, center } of bodies) {
+        if (body.sleepState === Body.SLEEPING && !loose.has(members[0].item))
+          continue;
+        if (body.position.z < floorZ) body.sleep();
+        if (body.sleepState !== Body.SLEEPING) active = true;
+        rotation.copy(body.quaternion);
+        for (const { root, position, rotation: original, item } of members) {
+          loose.add(item);
+          root.position
+            .subVectors(position, center)
+            .applyQuaternion(rotation)
+            .add(body.position);
+          root.quaternion.multiplyQuaternions(rotation, original);
+          root.visible = body.position.z >= floorZ;
+        }
+      }
+      return active;
+    },
+    restore() {
+      for (const { root, position, rotation } of parts) {
+        root.position.copy(position);
+        root.quaternion.copy(rotation);
+        root.visible = true;
+      }
+    },
+  };
+}
+
+// A camera-facing plasma core, shock front and rising smoke share one quad.
+export function burst(
+  { point, hit, kind, fraction }: SurfaceHit,
+  reduced: boolean,
+) {
+  const sample =
+    kind === "Sample" ||
+    (kind === "optic" &&
+      (hit?.leaf || hit?.optic === "Slide" || hit?.optic === "GhostLeaf"));
+  const glass =
+    kind !== "Anodized" &&
+    kind !== "Steel" &&
+    hit &&
+    (isLens(hit) ||
+      hit.role === "Beam splitter" ||
+      opticType(hit.optic) === "Mirror");
+  const tableHit = kind === "Table";
+  const group = new T.Group();
+  group.position.copy(point);
+  const flash = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      age: { value: 0 },
+      tint: {
+        value: new T.Color(
+          glass ? 0x43faff : kind === "Anodized" ? 0xff8945 : 0x478eff,
+        ),
+      },
+      intensity: { value: sample || reduced ? 0 : Math.sqrt(fraction) },
+    },
+    vertexShader: `
+      varying vec2 p;
+      void main(){
+        p = uv * 2. - 1.;
+        vec4 center=modelViewMatrix*vec4(0.,0.,0.,1.);
+        gl_Position=projectionMatrix*(center+vec4(position.xy,0.,0.));
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      uniform float age, intensity;
+      uniform vec3 tint;
+      void main(){
+        float r=length(p);
+        float heat=intensity*exp(-age*10.);
+        float arc=exp(-abs(r-age*2.6)*85.)*max(0.,1.-age*3.);
+        vec3 glow=mix(tint,vec3(1.),smoothstep(0.,.9,heat*exp(-r*4.)*6.));
+        float hot=heat*(exp(-r*7.)*4.+exp(-abs(p.y)*85.-abs(p.x)*4.)*2.+arc);
+        vec2 q=p-vec2(.07*sin(age*7.),.62)*age;
+        q += sin(q.yx*28. + age*8.)*.033 + cos(q*55.)*.012;
+        float mist=exp(-dot(q,q)/(.01+.065*age))*(1.-age)*.85;
+        gl_FragColor=vec4(mix(vec3(.59,.62,.65),glow,min(1.,hot*4.)),min(1.,hot+mist));
+      }`,
+  });
+  group.add(new T.Mesh(new T.PlaneGeometry(104, 104), flash));
+  const sparks = new T.InstancedMesh(
+    glass
+      ? new T.OctahedronGeometry(0.72).scale(1, 0.55, 1.9)
+      : new T.ConeGeometry(0.38, 6, 6).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    reduced || sample ? 0 : 38,
+  );
+  sparks.frustumCulled = false;
+  const velocities = Array.from({ length: sparks.count }, (_, i) => {
+    sparks.setColorAt(
+      i,
+      new T.Color(
+        glass ? (i % 2 ? 0xa2edff : 0xffffff) : i % 3 ? 0xff9637 : 0xfff6b6,
+      ),
+    );
+    const v = new T.Vector3()
+      .randomDirection()
+      .multiplyScalar(70 + Math.random() * 245);
+    if (tableHit) v.z = Math.abs(v.z);
+    return v;
+  });
+  group.add(sparks);
+  const ember = tableHit
+    ? new T.Mesh(
+        new T.PlaneGeometry(16, 16),
+        new T.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          uniforms: flash.uniforms,
+          vertexShader: `varying vec2 p;
+            void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          fragmentShader: `varying vec2 p;uniform float age;
+            void main(){
+              float r=length(p)+.04*sin(42.*p.x)*sin(27.*p.y);
+              vec3 heat=vec3(1.,.34,.04)*exp(-abs(r-.33)*15.-age*2.);
+              gl_FragColor=vec4(vec3(.09,.06,.05)+heat, (1.-smoothstep(.2,.87,r))*(1.-age*.82/3.));
+            }`,
+        }),
+      )
+    : undefined;
+  if (ember) {
+    ember.position.z = 0.12;
+    group.add(ember);
+  }
+  group.traverse((part) => part.layers.set(1));
+  const particle = new T.Object3D();
+  let age = 0;
+  return {
+    group,
+    step(dt: number) {
+      age += dt;
+      if (age >= (ember ? 3 : 0.82)) {
+        group.removeFromParent();
+        dispose(group);
+        return false;
+      }
+      flash.visible = age < 0.82;
+      flash.uniforms.age.value = age / 0.82;
+      sparks.visible = age < 0.46;
+      if (sparks.visible) {
+        sparks.material.opacity = 1 - (age / 0.46) ** 2;
+        velocities.forEach((v, i) => {
+          v.z -= gravity * dt;
+          particle.position.copy(v).multiplyScalar(age);
+          particle.position.z += (gravity * age * age) / 2;
+          particle.quaternion.setFromUnitVectors(
+            up,
+            velocity.copy(v).normalize(),
+          );
+          particle.scale.setScalar(particle.position.z + point.z < 0 ? 0 : 1);
+          particle.updateMatrix();
+          sparks.setMatrixAt(i, particle.matrix);
+        });
+        sparks.instanceMatrix.needsUpdate = true;
+      }
+      return true;
+    },
+  };
+}
+const up = new T.Vector3(0, 0, 1),
+  velocity = new T.Vector3();

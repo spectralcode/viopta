@@ -2122,6 +2122,22 @@ body.walking :is(header, aside, footer),
   border-radius: 50%;
   filter: drop-shadow(0 1px 2px #000b);
 }
+#walk.pulsed #walkTarget {
+  --state: #ffcd52;
+  border-color: var(--state);
+  background:
+    linear-gradient(#65eaff, #65eaff) bottom left / calc(var(--charge) * 100%)
+      3px no-repeat,
+    #101923ed;
+}
+#walk.pulsed #reticle {
+  border: 1px solid #ffcd52;
+  border-radius: 50%;
+}
+#walk:not(.pulsed) .walk-pulse,
+#walk.pulsed :is(.walk-fire, .walk-free),
+#walk:not(.unlocked) .walk-switch,
+#walk:not([data-mode="free"]) .walk-switch,
 #walk:not([data-mode="free"]) .walk-free,
 #walk:is([data-mode="holding"], [data-mode="blocked"]) .walk-fire {
   display: none;

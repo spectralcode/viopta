@@ -2,6 +2,7 @@ import { degrees, fineScale, title, type Assembly } from "./catalog";
 import { byId } from "./controls";
 import { cageSlide } from "./kit";
 import { knobReading, knobs } from "./knobs";
+import type { Physics } from "./pulse";
 import type { Project } from "./project";
 import * as view from "./view";
 import {
@@ -41,6 +42,23 @@ const laserJoke = jokes<[string, boolean?]>([
 const trailJoke = jokes([
   "Ah, good old retinal laser surgery.",
   "I smell burnt laser safety goggles.",
+]);
+
+const unlockJoke = jokes([
+  "Laser safety officer has left the building.",
+  "Laser safety is now optional.",
+  "Peer review this.",
+  "Unsupervised access granted.",
+  "The interlock was just a suggestion.",
+]);
+const impactJoke = jokes([
+  "Alignment complete.",
+  "One less degree of freedom.",
+  "Problem removed.",
+  "Successfully reduced optical complexity.",
+  "This is why we can’t have nice optics.",
+  "Manufacturer warranty voided.",
+  "Good luck explaining this to your supervisor.",
 ]);
 
 const fallJoke = jokes([
@@ -93,7 +111,8 @@ export function firstPerson(editor: {
   document.body.classList.add("walking");
   hud.hidden = help.hidden = false;
   canvas.focus();
-  const scene = view.firstPersonView(onBeam);
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const scene = view.firstPersonView(onBeam, reducedMotion);
   const start = () =>
     spawn(
       items(),
@@ -101,7 +120,6 @@ export function firstPerson(editor: {
       editor.project().beamHeightMm,
       scene.obstacles(),
     );
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let player = start();
   let reply = "",
     inReflection = false;
@@ -179,6 +197,87 @@ export function firstPerson(editor: {
   }
 
   let aim: ReturnType<typeof scene.aim>;
+  let physics: Physics | undefined;
+  let loading = false,
+    cleared = false,
+    respawn = 0;
+  let sound: AudioContext | undefined;
+  try {
+    hud.classList.toggle(
+      "unlocked",
+      localStorage.getItem("viopta.pulse") === "1",
+    );
+  } catch {}
+
+  function equip(engine?: Physics) {
+    firing = false;
+    cleared = false;
+    respawn = 0;
+    onBeam(undefined, false);
+    scene.equip(engine);
+    hud.classList.toggle("pulsed", !!engine);
+    if (physics) player = start();
+    physics = engine;
+    wake();
+  }
+  async function switchLaser() {
+    if (held || tuning || loading || prizeUntil > performance.now()) return;
+    if (physics) {
+      equip();
+      editor.notice("Laser pointer · Setup restored");
+      return;
+    }
+    loading = true;
+    try {
+      const engine = await import("cannon-es");
+      if (lifetime.signal.aborted) return;
+      equip(engine);
+      hud.classList.add("unlocked");
+      try {
+        localStorage.setItem("viopta.pulse", "1");
+      } catch {}
+      editor.notice(unlockJoke());
+    } catch {
+      if (!lifetime.signal.aborted)
+        editor.notice("Couldn’t load the pulsed laser. Press P to retry.");
+    } finally {
+      loading = false;
+    }
+  }
+
+  function discharge() {
+    if (!sound && window.AudioContext) {
+      try {
+        sound = new AudioContext();
+      } catch {}
+    }
+    if (sound) {
+      const tone = sound.createOscillator(),
+        gain = sound.createGain(),
+        now = sound.currentTime;
+      tone.connect(gain).connect(sound.destination);
+      tone.frequency.setValueAtTime(930, now);
+      tone.frequency.exponentialRampToValueAtTime(58, now + 0.13);
+      tone.frequency.exponentialRampToValueAtTime(1420, now + 0.69);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.004, now + 0.21);
+      gain.gain.linearRampToValueAtTime(0, now + 0.7);
+      tone.start();
+      tone.stop(now + 0.7);
+    }
+    if (aim.returned) {
+      editor.notice("Nobel Prize in finding out.");
+      respawn = performance.now() + 1650;
+      if (!reducedMotion)
+        hud.animate(
+          {
+            backgroundColor: ["#fffefa", "black", "black", "transparent"],
+            offset: [0, 0.16, 0.78, 1],
+          },
+          1950,
+        );
+    } else if (aim.struck) editor.notice(impactJoke());
+  }
 
   function render() {
     blocked = undefined;
@@ -243,6 +342,14 @@ export function firstPerson(editor: {
         .join("");
       label = `<strong>Adjusting</strong> ${title(tuning.part)}
         <div class="walk-dials">${settings}</div><small>${tuning.keys.length > 1 ? "Tab Next knob · " : ""}Wheel or Q / R to turn · E Apply · X Cancel</small>`;
+    } else if (physics && !reply) {
+      label =
+        "<strong>High-power pulsed laser</strong><small>Temporary · P Switch back and restore</small>";
+      target.style.setProperty("--charge", String(aim.charge));
+      if (firing) {
+        firing = false;
+        discharge();
+      }
     } else if (firing) {
       const [beam] = aim.rays;
       const path = beam.route.map(title);
@@ -265,8 +372,20 @@ export function firstPerson(editor: {
   function tick(time: number) {
     pending = 0;
     const dt = last ? Math.min((time - last) / 1000, 0.1) : 1 / 60;
+    const moving = scene.step(dt);
+    if (respawn && time >= respawn) {
+      keys.clear();
+      equip(physics);
+    }
+    if (scene.empty && !cleared && !respawn && !reply) {
+      cleared = true;
+      editor.notice(
+        "Congratulations! You have successfully eliminated all sources of optical misalignment.",
+      );
+    }
     previous.copy(player.position);
-    walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
+    if (!respawn)
+      walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
     if (player.feet < 0) {
       if (!reply) {
         finish(true);
@@ -291,6 +410,7 @@ export function firstPerson(editor: {
         reply = "";
       }
     } else if (
+      !physics &&
       !warned &&
       time >= nextFlash &&
       entersBeam(previous, player.position, scene.beamSegments)
@@ -301,6 +421,8 @@ export function firstPerson(editor: {
     render();
     last = time;
     if (
+      moving ||
+      respawn ||
       !player.grounded ||
       time < prizeUntil ||
       [...keys].some((k) => k !== "KeyC" && !k.startsWith("Shift"))
@@ -324,6 +446,8 @@ export function firstPerson(editor: {
   }
   function exit() {
     lifetime.abort();
+    void sound?.close();
+    hud.classList.remove("pulsed");
     onBeam(undefined, false);
     cancelAnimationFrame(pending);
     finish(true);
@@ -340,6 +464,7 @@ export function firstPerson(editor: {
   }
 
   function interact(adjust = false) {
+    if (physics || loading) return;
     if (held || tuning) return finish();
     render();
     if (prizeUntil > performance.now()) return;
@@ -377,9 +502,11 @@ export function firstPerson(editor: {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.code === "Escape") return exit();
       e.preventDefault();
-      if (reply && !e.code.startsWith("Arrow")) return;
+      if (respawn || (reply && !e.code.startsWith("Arrow"))) return;
       if (e.repeat && e.code !== "KeyQ" && e.code !== "KeyR") return;
       switch (e.code) {
+        case "KeyP":
+          return void switchLaser();
         case "KeyH":
           help.hidden = !help.hidden;
           return;
@@ -402,6 +529,13 @@ export function firstPerson(editor: {
           break;
         case "KeyQ":
         case "KeyR":
+          if (physics) {
+            if (e.code === "KeyR" && !e.repeat) {
+              equip(physics);
+              editor.notice("Setup restored.");
+            }
+            return;
+          }
           return turn(e.code === "KeyQ" ? 1 : -1, e.shiftKey);
         case "Space":
           jump(player);
@@ -428,7 +562,7 @@ export function firstPerson(editor: {
     (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (reply) return;
+      if (reply || physics) return;
       if (!held && !tuning && aim.knob) interact(true);
       turn(-Math.sign(e.deltaY || e.deltaX), e.shiftKey);
     },
@@ -440,13 +574,13 @@ export function firstPerson(editor: {
   function pointer(e: PointerEvent) {
     if (e.target !== canvas) return;
     e.stopPropagation();
-    if (reply && e.type !== "pointermove") return;
+    if (loading || respawn || (reply && e.type !== "pointermove")) return;
     if (e.type === "pointerdown") {
       if (!locked) canvas.setPointerCapture(e.pointerId);
       if (e.button === 2) rightDrag = 0;
       if (e.button === 0) {
         if (held) finish();
-        else {
+        else if (scene.ready) {
           firing = true;
           render();
         }

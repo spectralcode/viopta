@@ -623,7 +623,7 @@ function partColors(root: T.Group, a: Assembly) {
 }
 
 // The pointer's origin is the aperture. Its barrel extends toward the camera.
-export function makePointer(real: boolean) {
+export function makePointer(real: boolean, pulsed = false) {
   const root = new T.Group();
   const grip = finish(0x1c242c, 0.48, 0.52, real, "satin");
   const head = finish(0x384556, 0.66, 0.39, real);
@@ -634,19 +634,44 @@ export function makePointer(real: boolean) {
   mesh(root, ring(1.9, 0, 0.85), led, 0, 0, -3.4);
   mesh(root, ring(2.1, 0, 5, true), grip, 0, 0, -8.3);
   mesh(root, ring(2, 0, 16), head, 0, 0, -24);
+  if (pulsed) {
+    const black = finish(0x171b22, 0.46, 0.58, real);
+    const yellow = new T.MeshBasicMaterial({ color: 0xffbb25 });
+    for (let i = 0; i < 4; i++)
+      mesh(root, ring(2.55, 0, 0.62), black, 0, 0, -0.7 - i * 0.78);
+    mesh(root, ring(2.42, 0, 0.65), led, 0, 0, -3.95);
+    mesh(root, ring(2.38, 0, 4.2), black, 0, 0, -8.2);
+    mesh(root, ring(2.32, 0, 7, true), black, 0, 0, -15.3);
+    const label = new T.Group();
+    label.rotation.z = -Math.PI * 0.29;
+    root.add(label);
+    mesh(label, new T.BoxGeometry(2.8, 0.44, 2.77), black, 0, 2.18, -6.12);
+    mesh(label, new T.BoxGeometry(2.55, 0.05, 2.55), yellow, 0, 2.42, -6.12);
+    for (const z of [-6.83, -6.12, -5.41])
+      mesh(
+        label,
+        new T.BoxGeometry(2.22, 0.045, 0.34),
+        black,
+        0,
+        2.46,
+        z,
+      ).rotation.y = 0.22;
+  }
   root.traverse((part) => part.layers.set(1));
   function update(
     camera: T.Camera,
     tip: T.Vector3,
     scale: number,
     firing: boolean,
+    charge = 1,
   ) {
     // Only the ray converges on the reticle. Keep the barrel fixed in hand.
     root.position.copy(tip);
     root.quaternion.copy(camera.quaternion);
     root.rotateY(Math.PI);
     root.scale.setScalar(scale);
-    led.color.set(firing ? 0xff3d22 : 0x741717);
+    if (pulsed) led.color.set(0x51efff).multiplyScalar(0.04 + 0.96 * charge);
+    else led.color.set(firing ? 0xff3d22 : 0x741717);
   }
   return { root, update };
 }

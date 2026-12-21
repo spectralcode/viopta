@@ -1457,7 +1457,19 @@ function interact(
   }
 }
 
-function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
+export type SurfaceHit = {
+  hit?: Assembly;
+  kind: string;
+  point: V;
+  direction: V;
+  fraction: number;
+};
+
+function flight(
+  surfaces: ReturnType<typeof surface>[],
+  ray: Flight,
+  visit?: (step: ReturnType<typeof nextHit>) => void,
+) {
   const { p, d, beam, source, size } = ray;
   let previous: Assembly | undefined = source;
   const limit = source.optic === "Reference" ? 40 : 24;
@@ -1481,6 +1493,7 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
         return "Objective overlap";
       }
     }
+    visit?.(step);
     const stop = interact(ray, step);
     if (stop !== undefined) return stop;
     previous = step.hit;
@@ -1523,6 +1536,7 @@ export function traceFree(
   chiefOnly = false,
   choices = "",
   fork?: (choices: string, skip: number) => void,
+  onHit?: (hit: SurfaceHit) => void,
 ) {
   const p = center(source),
     light = lightFor(source),
@@ -1545,7 +1559,25 @@ export function traceFree(
   // Skip the emitting aperture only on departure. A return can hit its housing.
   const surfaces = items.map(surface);
   const initial = { n, light, size, source };
-  const stop = flight(surfaces, { ...initial, p, d: exit, beam, route, split });
+  const stop = flight(
+    surfaces,
+    { ...initial, p, d: exit, beam, route, split },
+    onHit &&
+      (({ hit, kind, distance }) => {
+        // A fork replays its incoming segments. Count each strike only once.
+        if (branch.length < choices.length || (!hit && kind !== "Table"))
+          return;
+        const fraction = throughput(beam);
+        if (fraction > 1e-8)
+          onHit({
+            hit,
+            kind,
+            point: p.clone().addScaledVector(exit, distance),
+            direction: exit.clone(),
+            fraction,
+          });
+      }),
+  );
   let clipped = 0;
   const diffuse = route.some((a) => a.optic === "Diffuser");
   const total = chiefOnly
@@ -1597,13 +1629,22 @@ export function traceBranches(
   items: Assembly[],
   size: Table,
   chiefOnly = false,
+  onHit?: (hit: SurfaceHit) => void,
 ): (Beam & { skip: number })[] {
   const pending = [{ choices: "", skip: 0 }];
   const fork = (choices: string, skip: number) =>
     pending.push({ choices, skip });
   const beams = [];
   for (const { choices, skip } of pending) {
-    const pump = traceFree(source, items, size, chiefOnly, choices, fork);
+    const pump = traceFree(
+      source,
+      items,
+      size,
+      chiefOnly,
+      choices,
+      fork,
+      onHit,
+    );
     beams.push({ ...pump, skip });
     if (pump.stop === "SPDC" && !source.pair)
       for (const partner of pairSources(pump))

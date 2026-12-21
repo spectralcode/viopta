@@ -21,6 +21,7 @@ import {
   mirrorPoint,
   nearest,
   traceBranches,
+  type SurfaceHit,
 } from "./interference.ts";
 import type { BeamPath } from "./simulation.ts";
 import { axis, emitAt } from "./source.ts";
@@ -29,7 +30,7 @@ import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
 export const floorZ = -800;
-const gravity = 560; // mm/s² at table scale
+export const gravity = 560; // mm/s² at table scale
 function onTable(p: V) {
   p.x = clamp(p.x, margin, table.width - margin);
   p.y = clamp(p.y, margin, table.depth - margin);
@@ -334,6 +335,7 @@ export function shine(
   { tip, aim }: ReturnType<typeof pointerRay>,
   items: Assembly[],
   metal?: Intersection,
+  onHit?: (hit: SurfaceHit) => void,
 ) {
   const source = {
     optic: "Source",
@@ -355,5 +357,5 @@ export function shine(
     ];
   }
   // The pointer needs the full optical paths, without a separate clipping report.
-  return traceBranches(source, items, table, true);
+  return traceBranches(source, items, table, true, onHit);
 }
