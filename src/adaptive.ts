@@ -175,8 +175,11 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
     out = new Float64Array(2 * pixels);
   const center = (columns - 1) / 2;
   const scale = powerMw / 2;
+  const phaseScale = k.map((w) => (2 * w * period) / tau);
   const chirp = k.map((w) =>
-    compensated ? 0 : 80 * ((w - (tau * 1e6) / wavelengthNm) / 1000) ** 2,
+    compensated
+      ? 0
+      : (80 * ((w - (tau * 1e6) / wavelengthNm) / 1000) ** 2 * period) / tau,
   );
   // A line camera acquires one spectrum per position. Approximate the fast
   // scan around the traced center with a 2.2 mm telecentric field.
@@ -195,7 +198,7 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
       const amplitude =
         2 * Math.sqrt(samplePower * refPower) * strength * coupling;
       for (let j = 0; j < pixels; j++) {
-        const index = Math.round(((2 * k[j] * z + chirp[j]) * period) / tau);
+        const index = Math.round(phaseScale[j] * z + chirp[j]);
         ac[j] += amplitude * cosine[index & (period - 1)];
         if (col === center)
           quad[j] += amplitude * cosine[(index - period / 4) & (period - 1)];

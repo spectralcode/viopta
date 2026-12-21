@@ -8,6 +8,10 @@ const size = 128,
 const fft = new FFT(size);
 const grid = () => new Float64Array(2 * size * size);
 
+// Shared scratch space for synchronous transforms. Only data leaves this module.
+const scratch = grid(),
+  spectrum = new Float64Array(2 * size);
+
 function phaseTable(angle: (i: number) => number) {
   const values = new Float64Array(2 * size);
   for (let i = 0; i < size; i++) {
@@ -31,8 +35,6 @@ function rotate(row: Float64Array, phase: Float64Array) {
 // Gaussian frame. Apply a phase, a convolution and a phase along each axis.
 // Transposing after each axis keeps all transforms contiguous.
 function propagate(data: Float64Array, horizontal: number, vertical: number) {
-  const scratch = grid(),
-    spectrum = new Float64Array(2 * size);
   function axis(src: Float64Array, dest: Float64Array, angle: number) {
     const turns = Math.round(angle / Math.PI);
     const a = angle - turns * Math.PI;

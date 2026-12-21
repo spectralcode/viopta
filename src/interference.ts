@@ -776,19 +776,20 @@ function nextHit(
     const x = s.x - p.x,
       y = s.y - p.y;
     const along = x * d.x + y * d.y;
+    const across = Math.abs(x * d.y - y * d.x);
     // Reject parts beside or beyond the current segment before solving for
     // the exact hit. A broad beam can also be clipped by an off-axis post.
     const reach = s.radius * speed;
     if (
       (!reference || a.optic || a.role) &&
-      (Math.abs(x * d.y - y * d.x) > reach ||
+      (across > reach ||
         along < -reach ||
         along > horizontal * distance + reach)
     )
       continue;
     const u = along / horizontal;
     const h = p.z + u * d.z,
-      r = Math.hypot(u * d.x - x, u * d.y - y);
+      r = across / speed;
     if (
       a.role === "Beam splitter" ||
       a.role === "Screen" ||
@@ -865,15 +866,10 @@ function nextHit(
       }
     }
     if (u <= 0.001 || u >= distance) continue;
-    const margin = reference ? 2.5 * reference.wave.radiusAt(u) : 0;
-    if (
-      reference &&
-      !a.optic &&
-      !a.role &&
-      r < holderRadiusMm + margin &&
-      h < a.heightMm + margin
-    ) {
-      select(a, u, "shadow");
+    if (reference && !a.optic && !a.role) {
+      const margin = 2.5 * reference.wave.radiusAt(u);
+      if (r < holderRadiusMm + margin && h < a.heightMm + margin)
+        select(a, u, "shadow");
     } else if (a.optic && r < 15 && Math.abs(h - a.heightMm) < 15) {
       select(a, u, a.optic === "Source" ? "Source housing" : "Housing");
     } else if (r < holderRadiusMm && h < a.heightMm - (a.optic ? 12 : 0)) {
@@ -1691,6 +1687,7 @@ export function fluorescence(
     emitter,
     items.filter((a) => a !== slide),
     beam.size,
+    beam.total === 0,
   );
   return {
     ...emission,
@@ -1755,7 +1752,7 @@ export function refocus(
 export function lensAlignment(items: Assembly[], size: Table) {
   const paths = items
     .filter((a) => a.optic === "Source")
-    .flatMap((a) => traceBranches(a, items, size))
+    .flatMap((a) => traceBranches(a, items, size, true))
     .concat(adaptivePaths(items, size))
     .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
   const lines = paths.flatMap((path) =>
