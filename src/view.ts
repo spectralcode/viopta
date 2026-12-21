@@ -136,6 +136,7 @@ function showPath(beam: BeamPath, group = beams) {
       const section = sections[i - 1];
       if (
         distance < 0.001 ||
+        section.endMm === sections[i - 2]?.endMm ||
         section.fraction < 1e-8 ||
         section.medium === "objective"
       )

@@ -81,6 +81,37 @@ test("a slit gives the expected single-slit minima on an ordinary screen", () =>
   }
 });
 
+test("a standalone pinhole resolves Gaussian power below the original sampling pitch", () => {
+  const source = { ...assemblyFor("Source", "direct"), xMm: 62.5 };
+  const stop = {
+    ...assemblyFor("Pinhole", "direct"),
+    xMm: 262.5,
+    yMm: source.yMm,
+    rotationRad: Math.PI / 2,
+  };
+  const read = () =>
+    simulate({ assemblies: [source, stop], table: defaultTable }).paths[0];
+  for (const pinholeUm of [1, 5, 15, 50, 100]) {
+    stop.pinholeUm = pinholeUm;
+    const beam = read();
+    const expected = -Math.expm1(-2 * (pinholeUm / 2000 / beam.radii[1]) ** 2);
+    const power = beam.sections.at(-1).incidentMw;
+    assert.ok(Math.abs(power / defaults.powerMw / expected - 1) < 0.01);
+  }
+  stop.pinholeUm = 5;
+  const centered = read();
+  stop.yMm += centered.radii[1] / 2;
+  const shifted = read();
+  assert.ok(
+    Math.abs(
+      shifted.sections.at(-1).incidentMw / centered.sections.at(-1).incidentMw -
+        Math.exp(-0.5),
+    ) < 1e-4,
+  );
+  near(shifted.sections[1].endMm, shifted.sections[0].endMm);
+  near(shifted.path[2].y, stop.yMm);
+});
+
 test("a cylindrical lens focuses only one axis on the screen", () => {
   const rig = michelson();
   const lens = {

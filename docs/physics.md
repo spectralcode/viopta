@@ -54,6 +54,8 @@ The sample reading includes estimated pupil loss and 78% objective transmission.
 
 [Wave propagation](../src/wave.ts) uses a scalar paraxial field sampled on a 128 × 128 grid when an aperture or source profile requires it. The interferogram combines up to two paths from the strongest incident source and suppresses unresolved fringes. Check sampling and aperture sensitivity before drawing quantitative conclusions.
 
+A small standalone pinhole in a nearly normally incident Gaussian beam uses a grid centered on the opening. The model preserves the local wavefront slope. Already sampled fields and tilted or line-shaped beams retain their existing grid, which can miss subpixel holes. The confocal scan integrates the emission separately for each specimen point.
+
 A vertical slit in a round Gaussian beam changes the horizontal sampling scale at the blades. Horizontal and vertical fields propagate with separate Gouy phases. For nearly uniform illumination, the [first dark bands](https://openstax.org/books/university-physics-volume-3/pages/4-2-intensity-in-single-slit-diffraction) in the far field lie about λL/w either side of center for distance L and slit width w. The fixed grid limits accuracy in the sidelobes. Previously sampled fields and line beams use the integrated slit transmission. The line spectrometer also accounts for the slit in its transfer function.
 
 [Confocal images](../src/microscope.ts) combine a depth-dependent excitation and pinhole response with a synthetic sample. The signal is relative. The [OCT](../src/oct.ts) sweep holds spatial modes and dispersion fixed at the center wavelength. Sample structure and scattering in the examples are illustrative.

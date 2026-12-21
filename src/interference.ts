@@ -291,6 +291,13 @@ export function beamPath(start: V, source: Emitter) {
     up,
     aperture,
     reflect,
+    // Record a new sampling grid in the same plane, with zero propagation.
+    rescale(point: V, ratio: number, horizontalOnly = false) {
+      wave.rescale(ratio);
+      if (horizontalOnly) beam.line = true;
+      else vertical.rescale(ratio);
+      add(point);
+    },
     thinLens(f: number) {
       wave.thinLens(f);
       vertical.thinLens(f);
@@ -308,9 +315,10 @@ export function beamPath(start: V, source: Emitter) {
     lensCount: 0,
   };
   function add(p: V, medium: Medium = "air", index = 1, remaining = 0) {
-    const length = p.distanceTo(path.at(-1)!);
+    const endMm = beam.length - remaining;
+    const length = endMm - (sections.at(-1)?.endMm ?? 0);
     sections.push({
-      endMm: beam.length - remaining,
+      endMm,
       opticalEndMm: beam.opticalLength - remaining * index,
       refractiveIndex: index,
       incidentMw: source.relativePower
@@ -1153,10 +1161,8 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
           half / span,
           (slit.x * Math.sign(side.dot(beam.right))) / span,
         );
-        beam.wave.rescale(span / radius);
-        beam.line = true;
         beam.weight *= slit.along;
-        beam.advance(p); // The incident and transmitted radii differ here.
+        beam.rescale(p, span / radius, true);
       } else beam.weight *= slit.transmission;
       return;
     }
@@ -1287,8 +1293,37 @@ function throughPinhole(ray: Flight, hit: Assembly, point: V, normal: V) {
     beam.onAxis = transmission(hole)(Math.hypot(hole.y, hole.z));
     return;
   }
-  beam?.aperture(p, d, point, normal, radius);
-  if (p.distanceTo(point) > radius && !beam?.transverse.power) return "Pinhole";
+  if (!beam) return p.distanceTo(point) > radius ? "Pinhole" : undefined;
+  const { wave, transverse, right, up } = beam;
+  if (
+    !beam.line &&
+    !transverse.samples &&
+    2 * radius < wave.radius &&
+    Math.abs(normal.dot(d)) > 0.99999
+  ) {
+    // Resolve a small circular hole on its own grid. Translate the Gaussian
+    // and its local wavefront slope to the center of the opening.
+    const delta = point.clone().sub(p);
+    const scale = radius / (2 * wave.radius);
+    const x = delta.dot(right) / wave.radius,
+      y = delta.dot(up) / wave.radius;
+    transverse.advance(wave.gouy);
+    transverse.sampleMask((u, v) => {
+      const r2 = u * u + v * v;
+      return r2 <= 4
+        ? scale * Math.exp(r2 - (scale * u + x) ** 2 - (scale * v + y) ** 2)
+        : 0;
+    });
+    if (transverse.power < 1e-10) return "Pinhole";
+    beam.opticalLength += (wave.curvature * delta.lengthSq()) / 2;
+    const turn = new Quaternion().setFromUnitVectors(
+      d,
+      d.clone().addScaledVector(delta, wave.curvature).normalize(),
+    );
+    for (const axis of [d, right, up]) axis.applyQuaternion(turn);
+    beam.rescale(p.copy(point), scale);
+  } else beam.aperture(p, d, point, normal, radius);
+  if (!transverse.power) return "Pinhole";
 }
 
 // Return a stop reason, or continue with the outgoing ray and wave.
@@ -1833,16 +1868,20 @@ export function lensAlignment(items: Assembly[], size: Table) {
   const paths = lightSources(items)
     .flatMap((a) => traceBranches(a, items, size, true))
     .concat(adaptivePaths(items, size))
-    .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
-  const lines = paths.flatMap((path) =>
-    path.slice(1).map((p, i) => new Line3(path[i], p)),
+    .flatMap((beam) => [beam, ...emissions(beam, items)]);
+  const lines = paths.flatMap(({ path, sections, light }) =>
+    sections.flatMap((s, i) =>
+      s.endMm === sections[i - 1]?.endMm
+        ? []
+        : [{ line: new Line3(path[i], path[i + 1]), light }],
+    ),
   );
   return (a: Assembly) => {
     const c = center(a),
       q = new V();
     let best = lensMount.clearRadiusMm,
       rotationRad = a.rotationRad;
-    for (const line of lines) {
+    for (const { line, light } of lines) {
       const separation = line.closestPointToPoint(c, true, q).distanceTo(c);
       const gap = Math.abs(separation - receiverFor(a).spacingMm / 2);
       if (gap >= best - 1e-6) continue;
@@ -1864,14 +1903,11 @@ export function lensAlignment(items: Assembly[], size: Table) {
       if (a.optic === "Channel") rotationRad += Math.PI / 4;
       if (a.optic === "Knife") rotationRad += Math.PI / 2;
       if (a.optic === "Galvo") rotationRad += Math.PI / 4;
-      if (a.optic === "Grating") {
-        const source = items.find((b) => b.optic === "Source");
-        if (source)
-          rotationRad += gratingAngle(
-            lightFor(source).wavelengthNm,
-            a.grooves ?? spectralDefaults.grooves,
-          );
-      }
+      if (a.optic === "Grating")
+        rotationRad += gratingAngle(
+          light.wavelengthNm,
+          a.grooves ?? spectralDefaults.grooves,
+        );
       if (rotationRad > Math.PI) rotationRad -= 2 * Math.PI;
       if (rotationRad < -Math.PI) rotationRad += 2 * Math.PI;
       if (
