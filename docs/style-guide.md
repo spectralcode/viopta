@@ -1,6 +1,6 @@
 # viopta style guide
 
-[Product plan](product-plan.md) · [Engineering plan](engineering-plan.md)
+[Project plan](engineering-plan.md)
 
 Choose the shortest clear solution that preserves correctness. Apply this guide to the interface, code, tests, examples and documentation.
 

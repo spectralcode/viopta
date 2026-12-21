@@ -1,10 +1,18 @@
-# viopta engineering plan
+# viopta project plan
 
-[Product plan](product-plan.md) · [Style guide and glossary](style-guide.md)
+[User guide](../README.md) · [Style guide and glossary](style-guide.md)
 
-## 1. Reference experiment
+**Design goal** — A first-time user can build a Michelson interferometer in five minutes. Moving a mounted mirror takes one gesture. Every part remains editable.
 
-Keep two Michelson projects. The ideal one tests the optics independently of catalog revisions. The physical one tests fit and alignment with actual parts.
+## Usability test
+
+Give five people familiar with optical tables a blank table, a target arm length and a diagram. Offer no instructions about controls. Aim for at least four to place a mounted optic on a beam in 30 seconds and get both returns on the screen in five minutes.
+
+Ask them to identify occupied holes, explain the beam height, fix a collision, replace a post, recover a missed return and export the layout. Resolve common stumbling blocks before expanding the catalog.
+
+## Michelson reference
+
+Use this ideal geometry to test the optics independently of the mounted example. Check fit and alignment separately.
 
 Use a 600 × 450 mm table. The origin is the front left corner of the top surface. X points right, Y toward the back and Z up. These targets share a beam height. Calculate base positions separately.
 
@@ -32,72 +40,30 @@ Use the former Michelson kit (Ref. EDU-MINT1) for comparison. Check each interfa
 | Observation | Virtual screen with a finite active area, then EDU-VS1/M or a checked alternative | Plane, orientation, usable area, supporting hardware and physical thickness. A virtual plane has no physical footprint or procurement entry. |
 | Focusing example | LB1471 and LMR1/M | Lens mounting, retaining ring, thickness and lens orientation. Separate nominal focal length from the full prescription. |
 
-**First check** — Start with the mirror face and work down to the table. The KM100 has a counterbored interface. Account for stud removal and a cap screw where required. Check thread, length, head clearance, engagement and adjuster access. Repeat for the beam splitter, source and screen. Choose a beam height all assemblies can reach. Change supports if their ranges do not overlap.
+The KM100 has a counterbored interface. Check stud removal, cap screw engagement, head clearance and adjuster access. Choose a beam height within the common range of the assemblies.
 
-## 2. Catalog
-
-Start with only the fields needed by the first real assembly. Add the rest as the experiments require them.
-
-| Data | Record |
-| --- | --- |
-| Identity | Stable ID, revision, optional comparison code, aliases, drawing reference, review status and asset rights. |
-| Display | Original geometry in a common scale, local axes, material and optional licensed detail. Generate thumbnails from the same model. |
-| Mechanics | Contact surfaces, hole patterns, slots, threads, bores, seats, connection points, joint limits, pivots, locks and required fasteners. |
-| Space | Bounding box, tighter solids where needed, intended contacts and access space for tools, fingers and cables. |
-| Optics | Surface positions, normals, clear apertures, port roles, supported models, wavelength data, valid ranges and assumptions. |
-| Assembly | Editable parts, connections, included hardware, quantities and alternatives. |
+## Placement
 
 Match parts by interfaces and dimensions. Never assume a fit from a name, suffix or visible contact. Adding an equivalent post should require only catalog data.
 
 Source critical dimensions from drawings and cross-check samples when available. Mark each as checked, approximate or unknown. Bundle vendor assets only with redistribution rights. Future local imports need separate mechanical and optical definitions.
 
-## 3. Placement
-
 Derive part positions, surfaces and clearances from the assembly's position, connections and joint values. Keep the intended alignment target separate so a misplaced optic can miss it.
 
-1. **Target.** A table drop positions the support. A beam drop positions the optical center or mirror face. A part drop targets a compatible connection. Show the target and let the user cycle through nearby choices.
-2. **Fit.** Work back from the target. Try allowed orientations, free holes and mounting patterns. Solve slot travel, post insertion and rotations within their ranges. Start with direct geometry for the first assembly.
-3. **Check.** Check all fasteners together, hole occupancy, threads, seating, insertion, travel, locks and collisions. Leave fit unchecked if a required dimension is missing.
-4. **Rank.** Honor locks and constraints. Minimize beam offset and angular error for a beam drop or base error for a table drop. Break ties by retaining hardware and minimizing movement. Keep the preview stable.
-5. **Preview.** Highlight holes, distances and angular error. If needed, offer the nearest fit, alternate hardware or a marked draft. Apply as one edit. Escape cancels.
+- Position a support on the table or an optical surface on a beam. Check all fasteners together, hole occupancy, threads, seating, insertion, travel and collisions. Allow intended contacts such as a post entering its holder.
+- Prefer compatible hardware that preserves alignment. Preview errors and alternatives before applying a change. One edit takes one undo step. Escape cancels.
+- If the nearest fit gives a 153 mm arm instead of 150 mm, show the 3 mm error and the ideal 6 mm round-trip difference. Leave the beam splitter and other arm in place until explicitly edited.
 
-If the nearest fit gives a 153 mm arm instead of 150 mm, show the 3 mm error and the ideal 6 mm round-trip difference. Leave the beam splitter and other arm in place until explicitly edited.
+## Optical acceptance tests
 
-Check bounding boxes first, then tighter solids. Allow only intended contacts such as a post entering its post holder. Distinguish confirmed collisions, possible overlaps, blocked access, overhangs and unknowns. Report occupied width, depth, height, edge margins and selected clearances. Show bases and access space in the top view.
+- **Beam paths** — The reference returns coincide. Moving mirror B away by 5 mm adds 10 mm to its round trip. A 1 mrad tilt deflects its return by 2 mrad in the tilt plane. Blocking one arm leaves one contribution. A smaller aperture can clip the edge while passing the center.
+- **Interference** — In the ideal air model, [axial mirror motion doubles the round-trip change](https://web.mit.edu/2.710/OldFiles/Fall06/2.710-wk7-b-sl.pdf#page=65). At 532 nm, moving 133 nm takes a maximum to a minimum and 266 nm restores it. Check conservation across both outputs and loss of modulation with one arm blocked. Label virtual scans independently of mount travel and resolution.
+- **Gaussian beams** — At one Rayleigh range, expect √2 times the waist radius. Check thin-lens focus independently. Equal collinear plane waves give uniform intensity. Check fringe spacing for a small crossing angle.
+- **Ray bundles** — Check normal incidence, an oblique ray through a parallel plate, the critical angle and independent singlet intercepts. Increase sampling until spot size converges within a documented tolerance.
 
-## 4. Simulation and acceptance tests
+Check the [beam splitter phase convention](https://www.pas.rochester.edu/~howell/mysite2/Tutorials/Beamsplitter2.pdf) and distinguish [geometric blur](https://wp.optics.arizona.edu/jgreivenkamp/wp-content/uploads/sites/11/2018/12/201-202-25-Aberrations.pdf#page=11) from diffraction and coherent intensity.
 
-### Live beam paths
-
-Trace to the nearest forward optical surface or obstruction. Start with an ideal splitting plane, finite apertures and plane mirrors. Keep source, branch history, direction, distance and termination reason. Trace both outputs on each pass through the beam splitter. Ignore immediate numerical self-hits while allowing real returns. Limit depth and branch count and report truncation.
-
-Sample the beam center, edge and interior to flag possible clipping. Highlight the limiting aperture or obstruction. Continue tracing a missed target without redirecting the ray. Show the two screen positions, separation, relative angle and paths even when the hits coincide.
-
-**Tests** — The reference returns coincide. Moving mirror B away by 5 mm adds 10 mm to its round trip. A 1 mrad tilt deflects its return by 2 mrad in the tilt plane. Blocking one arm leaves one contribution. A smaller aperture can clip the edge while passing the center.
-
-### Ideal coherent signal
-
-Calculate optical path length per branch. Document medium, wavelength and phase conventions. Combine complex amplitudes with a consistent [lossless beam splitter model](https://www.pas.rochester.edu/~howell/mysite2/Tutorials/Beamsplitter2.pdf) and mirror phases. Report normalized intensity only for overlapping monochromatic beams of equal polarization until other cases are supported.
-
-**Tests** — In the ideal air model, [axial mirror motion doubles the round-trip change](https://web.mit.edu/2.710/OldFiles/Fall06/2.710-wk7-b-sl.pdf#page=65). At 532 nm, moving 133 nm takes a maximum to a minimum and 266 nm restores it. Check conservation across both outputs and loss of modulation with one arm blocked. Label virtual scans independently of mount travel and resolution.
-
-### Gaussian propagation and spatial interference
-
-Propagate a circular fundamental Gaussian with specified wavelength, waist radius and position using ABCD matrices. Show the 1/e² intensity radius, waist position and Rayleigh range. Flag visual exaggeration, truncation and unsupported off-axis or astigmatic cases. Account for amplitude, relative phase, tilt, curvature and Gouy phase in spatial fringes.
-
-**Tests** — At one Rayleigh range, expect √2 times the waist radius. Check thin-lens focus independently. Equal collinear plane waves give uniform intensity. Check fringe spacing for a small crossing angle.
-
-### Ray bundles and real lenses
-
-Use surface prescriptions and dispersion. Trace refraction, total internal reflection and apertures. Show intercepts, centroid and RMS spot radius at a named detector plane. Keep [geometric blur](https://wp.optics.arizona.edu/jgreivenkamp/wp-content/uploads/sites/11/2018/12/201-202-25-Aberrations.pdf#page=11) separate from diffraction and coherent intensity.
-
-**Tests** — Check normal incidence, an oblique ray through a parallel plate, the critical angle and independent singlet intercepts. Increase sampling until spot size converges within a documented tolerance.
-
-## 5. Browser and rendering
-
-Start with TypeScript, Vite, native HTML controls, CSS and one Three.js [WebGL 2 renderer](https://threejs.org/docs/pages/WebGLRenderer.html). Explain how to enable WebGL 2 if unavailable. Both modes require it. Add a UI framework only if it simplifies the actual interface.
-
-Use one project, one scene and one camera. Apply two small sets of rendering options to the same parts. Keep the simulation and fit calculations in plain functions using full precision. Use the same selection geometry in both modes. Keep preview state separate from committed edits. Move expensive ray calculations to a worker only if measured latency warrants it. Discard stale results.
+## Rendering
 
 | Setting | Realistic | Fast |
 | --- | --- | --- |
@@ -106,10 +72,6 @@ Use one project, one scene and one camera. Apply two small sets of rendering opt
 | Detail | Beveled edges, machined recesses, readable adjusters and subtle surface texture. | Keep outlines, mounting holes and clear apertures. Omit cosmetic detail. |
 | Resolution | Match the canvas to device pixels with antialiasing and a [cap on total pixels](https://threejs.org/manual/pages/responsive.html) of 3840 × 2160. | Match device pixels up to a total of 2560 × 1440. Keep text at native resolution. |
 
-Share repeated meshes and [instance table holes](https://threejs.org/docs/pages/InstancedMesh.html). [Render on demand](https://threejs.org/manual/pages/rendering-on-demand.html). Read the browser preference before requesting detailed assets. Skip those downloads in Fast and release unused GPU resources on a switch. Use Fast if detailed assets fail to load. Keep the control visible.
-
-Use environmental reflections first. They approximate the room. A mirror needs a separate [reflection pass](https://threejs.org/docs/pages/Reflector.html) to show nearby parts accurately. Evaluate that cost on the first mirror before extending it. Visual reflections never drive optical calculations. Export the current view as PNG without editor controls. Let the user hide beam and measurement overlays.
-
 ### Rendering checks
 
 - **Appearance** — Compare a fixed close-up of the first assembly with a reference photo at a similar angle. Check steel highlights, black mount detail, glass edges and contact shadows. In a full-table view check silhouettes, holes and beam readability.
@@ -117,10 +79,14 @@ Use environmental reflections first. They approximate the room. A mirror needs a
 - **Speed** — Test both modes on the same integrated GPU at 1920 × 1080 with 50 mounted optics and live paths. Record the device and browser. Aim for at least 30 frames/s during a drag in Fast and a path update within 100 ms. Verify a fresh Fast load skips detailed assets and an idle view stops drawing.
 - **Add** — In each mode, open the confocal example on a fresh page. The first click on **Add** should show searchable previews without a WebGL draw. Start placing a post assembly and click **Add** again. Verify that only the pending assembly disappears and the original scan returns.
 
-## 6. Files and release
+## Release checks
 
-- Save versioned `.viopta.json` files with table, part revisions, instance IDs, dimensions, joints, connections, locks, optical inputs, annotations and custom definitions. Validate before replacing a project. Flag missing parts or changed dimensions. Autosave locally with [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology) and report failures.
-- Group parts CSV by model and comparison code. Distinguish included hardware, unresolved fittings and virtual items. Annotate the top view with scale, axes, holes and units. Include assumptions and skipped checks in layout reports.
-- Test the optics above, incompatible threads, hole occupancy, slot and insertion limits, locks, allowed contact, collisions and catalog revisions. Test the Michelson workflow, undo/redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
-- Build a static site. Use [relative asset paths](https://vite.dev/guide/static-deploy) for deployment in a subdirectory. Bundle the catalog locally. Use URL fragments for examples. Keep runtime free of backend services, vendor requests and secrets.
-- Run type checks, tests, catalog validation and a production build. Check cold load, asset size, examples, workers and reload under the repository path. Publish the tested build through the deployment workflow when ready.
+- Test the Michelson workflow, undo, redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
+- Run the tests and production build. Check cold load, file size, all examples, [subdirectory deployment](https://vite.dev/guide/static-deploy) and the offline build.
+
+## Future work
+
+- Match arm lengths at the mirror faces while respecting locked parts. Preview changes to multiple assemblies before changing their beam height together.
+- Add custom boxes and cylinders with connector clearance. Flag unknown mounting details.
+- Export a dimensioned top view and a parts list that distinguishes included hardware, unresolved fittings and virtual items.
+- Evaluate local CAD import and browser autosave. Validate polarization, partial coherence and tolerances separately.

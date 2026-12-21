@@ -1,27 +1,25 @@
 # viopta — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. Try a Michelson interferometer, swept-source or line-field OCT, a confocal fluorescence microscope or optical tweezers. Open `dist/viopta.html` after building for a standalone version that runs locally with WebGL 2.
+Arrange optical assemblies on a metric table in your browser. The [standalone build](#run-locally) runs offline with WebGL 2.
 
 **Independent models.** All components are viopta simulations for planning. “Ref.” and part numbers in project files identify nominal sizes or functions for comparison. No manufacturer supplies, certifies or endorses these models. Verify fit and optical performance against the hardware you intend to use.
 
 ## Try it
 
 1. Drag the mounted mirror to another grid position. Drag the height label or edit **Center height**. Select the post under **Parts** to compare replacements.
-2. Set **Beam height** for new optics, then choose **Add** and select a mirror or lens. Pick a support and click on the table. Existing optics keep their height. To adjust one, select it and choose **Match beam height** in the sidebar. You can also place a base or post assembly first and use **Add optic to this assembly**.
-3. Click a component in 3D or Top view to show red arrows at the table. Drag them to rotate the assembly. Select the exposed metal post to raise the arrows and turn only the post and mount. Hold **Shift** during a drag for one-tenth speed. The rotation slider supports the same fine adjustment.
-4. Choose **Add → Light source**. Click a wavelength preset or enter one from 350 to 2000 nm. Adjust power, profile, diameter and beam half-angle. Open **Direction and spectrum** for elevation, spectral bandwidth and linear polarization. **Beam path** hides or shows the light in air while keeping the spots.
-5. Open **Michelson**. A 50 mm biconvex lens (Ref. LB1471) focuses the beam before the splitter. The unequal arms return waves with different curvatures, creating concentric fringes. Drag a mirror knob in the inspector or on the back of the mount. Hold Shift for finer motion. Set the mirror without a stage to a Y position of 337.5 mm with zero tilt to compare equal arms.
-6. Increase **Beam diameter** beside the detector to see where clipping starts. Try **Edit source** to change color and fringe spacing. Select the screen to add a linear analyzer. **Reset demo** restores the example. **Exit demo** returns to the previous table.
-7. Drop a lens on the beam to align its axis automatically. For a lens already on the table, select **Align lens to beam**. Scroll or pinch over the Michelson detector to zoom and drag to pan. Double-click or double-tap to reset to **1.5×**. Zoom out to **1×** to see the full 25.4 mm screen. With the detector focused, use **+**, **−** and **0** to zoom in, zoom out and reset.
-8. Select **Mirror · Stage** in the detector. The micrometer faces the right table edge, away from the beam splitter. Drag the drum, use the slider or enter a displacement in µm. Hold Shift while dragging for fine motion. **Center stage** returns to mid-travel. Positive travel lengthens the first path, reducing the displayed path difference.
+2. Set **Beam height** for new optics. Choose **Add**, pick a mounted optic and click on the table. Use **Match beam height** to adjust an existing assembly, or **Add optic to this assembly** to complete a support.
+3. Choose **Add → Light source**. Set the wavelength (350–2000 nm), power, profile, diameter and half-angle. Open **Direction and spectrum** for elevation, bandwidth and polarization. **Beam path** toggles the light in air while keeping the spots.
+4. Drop a lens on a beam to align its axis. For a lens already on the table, select **Align lens to beam**.
+
+Open the **ⓘ** beside an example's name to see how it works. On smaller screens, choose the setup from **Examples**. Each example is editable. **Reset demo** restores the example. **Exit demo** returns to the previous table.
+
+## Position and alignment
 
 Search **Add** by part number or name. Choose **Generic lens** to enter a nonzero focal length in mm, then edit it in the inspector. Positive values converge and negative values diverge. This is an ideal thin lens with illustrative glass. **Flip lens** reverses a plano-convex or plano-concave singlet.
 
-Select a base or optic in 3D or Top view. Drag a **blue arrow** to move the assembly along one row of table holes. The other coordinate stays fixed, even when the base is rotated. Click an arrow to move 25 mm in its direction, or **Shift+click** to move 1 µm. The keyboard arrows use the same steps. Drag the assembly itself to move along both axes.
-
-Hold **Shift** while placing a new assembly to put it between holes. **Shift+drag** moves an existing assembly at one-tenth speed. You can press or release Shift mid-drag. For a known position, enter X and Y in millimeters with up to three decimal places. Ordinary moves preserve any fine offset.
-
-Click a red arrow to turn the assembly 90° or the post 45°. **Shift+click** moves either by 0.1°. Press **R** or **Shift+R** for a quarter turn of the assembly, including during placement. You can also enter a precise angle under **Mount rotation**.
+- Drag a **blue arrow** along a row of holes or drag the assembly freely. Click an arrow or use the keyboard arrows for 25 mm steps. Hold **Shift** for 1 µm steps.
+- Drag a **red arrow** to rotate the assembly. Select the post to turn only the post and mount. Click an arrow for a 90° assembly turn or a 45° post turn. **Shift+click** turns either by 0.1°. **R** and **Shift+R** turn the assembly by a quarter turn, including during placement.
+- Hold **Shift** to place between holes or drag at one-tenth speed. Enter precise X and Y coordinates in mm (three decimal places) or an angle under **Mount rotation**. Ordinary moves preserve fine offsets.
 
 Select a mirror knob, a linear or XYZ stage micrometer, or either pinhole offset knob. Drag the circular arrows to turn that knob, or click the right arrow to increase the setting and the left to decrease it. Hold **Shift** for fine adjustment. The arrows turn dashed while Shift is down. You can still drag the knob directly. If a knob is hard to reach, select its dial or rotation icon in the sidebar.
 
@@ -29,15 +27,20 @@ One full turn moves the linear stage (Ref. PT1) by 635 µm. The simulated XYZ dr
 
 An **Off grid** position lets you simulate alignment between holes. Table screws stay centered on reachable holes as the base moves or rotates. When a screw no longer fits, it and its washer disappear from the 3D view. **Parts** still lists the supplied hardware. **Align to grid** restores the nearest grid position and corrects the base angle if needed.
 
-At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores the bright center. The simulation permits finer steps than the physical micrometer graduations.
-
 Drag empty space to orbit and right drag to pan. Scroll to zoom in or out around the pointer in 3D, Top and Side views. **F** frames the selection. Escape cancels placement or a drag.
 
 Click the table dimensions at the bottom left or choose **File → Table and background**. Pick a background color or choose **Auto** to follow the theme. The moon button switches between light and dark themes. Your browser remembers the theme, background and rendering mode independently.
 
 Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viopta shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
 
-Open the **ⓘ** beside an example's name to see how it works and what to try. On smaller screens, choose the setup from **Examples**.
+## Michelson interferometer
+
+The 50 mm biconvex lens (Ref. LB1471) and unequal arms produce concentric fringes. Drag a mirror knob to tilt the fringes. For equal arms, set the mirror without a stage to Y = 337.5 mm with zero tilt.
+
+- Increase **Beam diameter** to see clipping. **Edit source** changes color and fringe spacing. Select the screen to add a linear analyzer.
+- Scroll or pinch over the detector to zoom and drag to pan. Double-click or double-tap to reset to **1.5×**. At **1×** the full 25.4 mm screen is visible. Keyboard equivalents are **+**, **−** and **0**.
+- Select **Mirror · Stage**. Drag the drum, use the slider or enter a displacement in µm. Positive travel lengthens the first path, reducing the path difference. **Center stage** returns to mid-travel.
+- At 532 nm, **+λ/4** moves the mirror 0.133 µm and adds 0.266 µm to its round trip. With aligned equal arms the center switches from bright to dark. A second step restores it. These steps are finer than the physical micrometer graduations.
 
 ## First-person view
 
@@ -60,13 +63,14 @@ Open **… → First-person view** in the top bar. Aim at a mirror and hold the 
 | **Line-field OCT** | Follow the 18 suggested placements to build a line illuminator, interferometer and imaging spectrometer. Search **Add** for “spectral” to find the individual optics. |
 | **Confocal image** | Use a 488 nm source, excitation filter, dichroic mirror, focusing optic and fluorescent sample. Route the return through an emission filter, tube lens and pinhole to a photodetector. Removing the pinhole opens the detection path. |
 | **Trap camera** | Follow the 18 steps for the portable optical tweezers. Search **Add** for “tweezers” or a part number to place individual assemblies. |
+| [**Ghost image**](#quantum-ghost-imaging) | Follow the suggestions to place the photon-pair source, leaf, bucket detector and time-tagging camera. |
 | **Live plot** | Add a sensor and use **Plot** beside its reading to select the traces. |
 
 **Add → Silver mirror** and **Gold mirror** include a micrometer stage option. The same cube splits or recombines beams. Rotate it 90° to switch the reflected direction. When placing a mirror or detector on a beam, viopta turns its face toward the incoming light. Press **R** to override automatic alignment.
 
 Drag a measurement title to move its panel. Click to collapse it. Select a screen to see its interferogram. One measurement panel and the live plot can be open together. **Measure → Hide measurement** leaves the hardware and readings in place.
 
-Every example opens with the full **Add** catalog. Select an assembly to move, replace, duplicate or delete it. Use **Measure** to change the readout without changing the layout. **File → Save project** saves the current setup as an ordinary editable project. **Exit demo** returns to the previous table.
+Use **Add** to extend any example and **Measure** to change its readout without changing the layout. **File → Save project** saves the current setup as an editable project.
 
 ## Save and open projects
 
@@ -90,7 +94,7 @@ The horizontal axis shows elapsed time while you work. A steady beam gives a fla
 
 ## Optical tweezers
 
-Open **Optical tweezers** or build it with **File → New project → Measure → Trap camera**. The portable layout (Ref. EDU-OT3/M) uses a 600 × 300 mm breadboard. A 20 mm and a 100 mm lens expand the 658 nm beam fivefold. Two turning mirrors and a dichroic route it down the 63×, NA 0.8 objective. A white LED illuminates the slide from below. The camera looks through the rejection filter and a 100 mm tube lens.
+The portable layout (Ref. EDU-OT3/M) uses a 600 × 300 mm breadboard. A 20 mm and a 100 mm lens expand the 658 nm beam fivefold. Two turning mirrors and a dichroic route it down the 63×, NA 0.8 objective. A white LED illuminates the slide from below. The camera looks through the rejection filter and a 100 mm tube lens.
 
 - **Move the sample.** The laser stays fixed. Drag the camera image or click a particle to bring it to the focus. The blue ring marks the tracked particle. The arrows move XY by 5 µm and Z by 1 µm. Hold **Shift** for one-tenth steps. The inspector shows the target and the camera shows the current position.
 - **Test capture.** Start with 3 µm silica beads and 40 mW. Choose **Run 50 µm** at 20 µm/s, then try 300 µm/s. Raise viscosity or lower laser power and repeat. **New beads** starts a fresh sample with one particle at the center.
@@ -100,8 +104,6 @@ Open **Optical tweezers** or build it with **File → New project → Measure �
 The model follows the kit’s cage path through its actual assembly positions. It uses paraxial lenses, a synthetic 130 × 98 µm field, Brownian motion, Stokes drag and a finite spring near focus. Force, stiffness, brightness and escape speed are illustrative estimates. Mechanical envelopes and mount locations are approximate. One kit fits per project. The simulation omits wiring, separate fasteners, wall corrections, particle collisions and high-NA electromagnetic fields.
 
 ## Confocal fluorescence microscope
-
-Open **Confocal microscope** in the header or under **Examples** on a phone. **Reset demo** restores the microscope. **Exit demo** brings back your table. The individual optics and the sample with its XYZ stage are available under **Add**.
 
 The 488 nm source illuminates a test slide through an excitation filter, a dichroic mirror and a 20× objective. The 520 nm return passes back through the objective and dichroic mirror, then through an emission filter, a 100 mm generic tube lens and a 15 µm pinhole to a photodiode.
 
@@ -123,7 +125,7 @@ Try **Point targets** to compare resolution. The 50× objective clips the defaul
 
 ### Optional second detection channel
 
-The confocal example opens with one photodetector and one 520 nm scan. **Reset demo** restores this single channel. To build a second path yourself, use **Add** to place a **Channel splitter**, **Generic lens**, **Emission filter**, **Pinhole** and **Photodetector**. You can also add a preassembled channel with the following steps.
+The confocal example opens with one photodetector and one 520 nm scan. To build a second path yourself, use **Add** to place a **Channel splitter**, **Generic lens**, **Emission filter**, **Pinhole** and **Photodetector**.
 
 1. Choose **Add second channel**, then **Add 680 nm channel**. The sample, stage position and scan width stay the same. With the default slide, the first detector still shows the root tip. The second stays dark because the model treats chlorophyll at the tip as negligible.
 2. The channel splitter replaces the emission filter before the tube lens. The original filter moves between its lens and pinhole. The splitter transmits the label signal and reflects the longer wavelength into a second 100 mm lens, 660–710 nm emission filter, 20 µm pinhole and photodetector. Each assembly is editable.
@@ -168,7 +170,7 @@ Select **Swept-source OCT** (or **OCT** on a narrow screen). The first 50/50 cub
 
 ### Leaf OCT
 
-Select **Leaf OCT** or open **Examples → Leaf OCT** on a phone. To assemble it yourself, start with **File → New project → Measure → OCT signal → Start Leaf OCT with receiver**. Follow the individual placement suggestions. All 23 assemblies remain editable.
+For the 23-part guided build, choose **File → New project → Measure → OCT signal → Start Leaf OCT with receiver**.
 
 - Two mirrors steer the 2.5 mW swept source through an ideal isolator to the first cube. A folding mirror and a 75 mm lens direct the sample beam onto the leaf. The stage starts at about +8.055 mm to compensate for the second trip through the first cube, both sample lens passes and the reference filter. The cubes and filter use nominal crown glass delay at normal incidence. The **Include glass delay** setting is available on editable cubes.
 - Two steering mirrors aim the reference beam through the ND filter onto the reference mirror pair. Two more steer the return into the recombiner. Select a steering mirror and adjust **Pitch** or **Yaw**. Hold **Shift** for fine adjustment. Minimize the spot separation shown at each input and maximize the A-scan peak.
@@ -178,7 +180,7 @@ Select **Leaf OCT** or open **Examples → Leaf OCT** on a phone. To assemble it
 
 ## Line-field spectral-domain OCT
 
-Open **Line-field OCT** or choose it under **Examples** on smaller screens. For a guided build use **File → New project → Measure → Line-field OCT**. Each assembly is editable. Click either camera image to enlarge the display.
+Click either camera image to enlarge the display.
 
 - A broadband source emits at 850 nm with 35 nm FWHM directly into a 175 mm cylindrical lens. It focuses the vertical axis onto the scanner. The 75 mm sample lens forms a vertical line on the leaf.
 - Select **Galvo**. Drag the angle slider to move across the leaf or choose **Run scan** to preview a ±1° sweep. **Hold scan** keeps the displayed angle. The reflected beam turns by twice the mirror angle. **Center scan** returns to zero.
@@ -193,8 +195,6 @@ Both OCT examples use a synthetic broadleaf inspired by [the Arabidopsis section
 The simulation traces the center wavelength through the placed parts. Blue and red paths after the grating mark the half-maximum wavelengths in false color. The spectrometer uses an ideal first-order grating, paraxial imaging and a Gaussian approximation for spectral blur. Each camera row is background-subtracted, resampled uniformly in wavenumber, windowed and Fourier transformed. The B-scan uses a 50 dB display window relative to the raw frame. Tissue dimensions, scattering, scanner timing and mounts are illustrative. The model omits multiple scattering, detector noise, polarization, higher orders, off-axis aberrations and motor dynamics.
 
 ## Quantum ghost imaging
-
-Open **Ghost imaging** or start with **File → New project → Measure → Ghost image** and follow the individual placement suggestions. All the components are available through **Add**.
 
 A 401 nm continuous-wave pump illuminates a periodically poled KTP crystal. Spontaneous parametric down-conversion (SPDC) produces position-correlated photon pairs. A dichroic separates the 543 nm signal from the 1527 nm idler. The infrared idler probes a fern leaf and reaches a single-pixel bucket detector. The visible signal goes to a time-tagging camera. Only the camera provides positions. The 3D view exaggerates the brightness of both paths and shows infrared in false color.
 
@@ -231,6 +231,6 @@ Use Node.js 22.16 or later in the 22.x line and npm. Run `npm ci`, then `npm run
 
 ## Project
 
-See the [product plan](docs/product-plan.md), [engineering plan](docs/engineering-plan.md), [style guide and glossary](docs/style-guide.md) and [commit conventions](docs/style-guide.md#commits).
+See the [project plan](docs/engineering-plan.md), [style guide and glossary](docs/style-guide.md) and [commit conventions](docs/style-guide.md#commits).
 
 Original work is available under the [MIT license](LICENSE). See the [third-party inventory](thirdparty/README.md) for dependencies, data sources and distribution notes. Publish the contents of `dist/` together, or share `dist/viopta.html` with its embedded notices intact.
