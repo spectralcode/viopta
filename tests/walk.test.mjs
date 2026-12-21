@@ -89,7 +89,7 @@ test("an external ray follows both turning mirrors and the dichroic down to the 
 
 test("the eye can sprint through a thin beam, duck under it or pass beyond its end", () => {
   const items = michelson();
-  const [beam] = traceBranches(items[2], items);
+  const [beam] = traceBranches(items[2], items, table);
   const segments = [{ beam, index: 1 }];
   const eye = (y, z = 105, x = 150) => new V(x, y, z);
   assert.ok(entersBeam(eye(182), eye(192.5), segments));

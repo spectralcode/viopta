@@ -82,6 +82,21 @@ test("a free beam ends at its own table edge, independently of other projects", 
   assert.deepEqual(simulate(input).readings, []);
 });
 
+test("both photons use the project table when a detector is removed", () => {
+  const assemblies = exampleLayout("Quantum ghost imaging").filter(
+    (a) => a.optic !== "TimeCamera",
+  );
+  for (const depth of [600, 450]) {
+    const { readings } = simulate({
+      assemblies,
+      table: { ...defaultTable, depth },
+    });
+    const open = readings.find((r) => r.stop === "Table edge");
+    // 150 mm to the fold, then from y = 62.5 mm to the far edge.
+    assert.equal(open.lengthMm, 150 + depth - 62.5);
+  }
+});
+
 test("relative emission and retinal returns have no incident power in mW", () => {
   for (const [name, source] of [
     ["Confocal microscope", "Fluorescence"],

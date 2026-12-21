@@ -261,7 +261,7 @@ function refresh(moved?: Assembly) {
   for (const reset of resets)
     reset.hidden = !project.example || active !== examples[project.example];
   byId("lineDisplay").hidden = !line;
-  const diffuser = line && alignmentDiffuser(items);
+  const diffuser = line && alignmentDiffuser(items, project.table);
   button("insertDiffuser").hidden =
     !diffuser || !!placementProblem(diffuser, items) || !travel(diffuser).fits;
   button("insertDiffuser").onclick = () => {
@@ -400,7 +400,10 @@ function updatePart(part: Assembly, next: Assembly, moved = false) {
     (isLens(part) || isLens(next)) &&
     part === beam.lens
   ) {
-    commit({ ...project, assemblies: refocus(beam, assemblies) });
+    commit({
+      ...project,
+      assemblies: refocus(beam, assemblies, project.table),
+    });
     return;
   }
   commit({ ...project, assemblies }, moved ? next : undefined);
@@ -417,7 +420,7 @@ select("objective").onchange = () => {
 button("refocus").onclick = () => {
   const beam = view.sampleBeam;
   if (!beam) return;
-  const assemblies = refocus(beam, project.assemblies);
+  const assemblies = refocus(beam, project.assemblies, project.table);
   if (assemblies === project.assemblies)
     return notice(
       "Focus is beyond the stage travel. Move the lens or the stage base.",
@@ -604,7 +607,7 @@ function showStep() {
   if (!suggestions || !measurement || measurement === "Off") return;
   const step =
     measurementPanel(measurement).querySelector<HTMLElement>(".buildStep")!;
-  const next = nextPart(measurement, assemblies, beamHeightMm);
+  const next = nextPart(measurement, assemblies, beamHeightMm, project.table);
   if (!next) return;
   step.hidden = false;
   const { fits, min, max } = travel(next);
@@ -858,7 +861,11 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
             if (attach) {
               const { xMm, yMm, rotationRad, baseRotationRad } = current();
               const next = { ...a, xMm, yMm, rotationRad, baseRotationRad };
-              edit(alignToBeam(next) ? lensAlignment(others())(next) : next);
+              edit(
+                alignToBeam(next)
+                  ? lensAlignment(others(), project.table)(next)
+                  : next,
+              );
               view.frame();
             } else place(a);
           }
@@ -967,7 +974,9 @@ function place(a: Assembly) {
   }
   notice();
   placementPointer = undefined;
-  alignLens = alignToBeam(a) ? lensAlignment(project.assemblies) : undefined;
+  alignLens = alignToBeam(a)
+    ? lensAlignment(project.assemblies, project.table)
+    : undefined;
   placing = alignLens?.(a) ?? a;
   const scan = measurement() === "Confocal image" && !byId("slideScan").hidden;
   byId("detector").hidden = true;
@@ -1556,7 +1565,7 @@ function opticControls(a: Assembly) {
     button("flipLens").onclick = () => edit(rotate(a, Math.PI, true));
 
   button("aimLens").onclick = () => {
-    const next = lensAlignment(others())(a);
+    const next = lensAlignment(others(), project.table)(a);
     if (Math.abs(next.rotationRad - a.rotationRad) < 1e-8)
       notice("No change. Place the optic center on a beam to align it.");
     else edit(next);

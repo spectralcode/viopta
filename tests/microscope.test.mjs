@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Vector3 } from "three";
 import {
+  defaultTable,
   fitsTable,
   labels,
   overlaps,
@@ -26,12 +27,12 @@ import { rootPlane, scanPixels, volumeScan } from "../src/samples.ts";
 import { response, transmission } from "../src/pinhole.ts";
 
 function scan(items) {
-  const beam = traceFree(items[0], items);
+  const beam = traceFree(items[0], items, defaultTable);
   return microscope(beam, fluorescence(beam, items));
 }
 function readings(items) {
   const source = items.find((a) => a.optic === "Source");
-  return detectorScans(traceFree(source, items), items).scans;
+  return detectorScans(traceFree(source, items, defaultTable), items).scans;
 }
 function matureRoot() {
   const items = confocal();
@@ -57,7 +58,10 @@ test("the source, excitation filter, dichroic and label have independent spectra
 
 test("the confocal example starts with one detector and one return path", () => {
   const items = confocal();
-  const { paths, scans } = detectorScans(traceFree(items[0], items), items);
+  const { paths, scans } = detectorScans(
+    traceFree(items[0], items, defaultTable),
+    items,
+  );
   assert.equal(items.filter((a) => a.optic === "Photodiode").length, 1);
   assert(!items.some((a) => a.optic === "Channel" || a.chlorophyll));
   assert.equal(paths.length, 1);
@@ -185,10 +189,12 @@ test("a confocal microscope assembles from standard supports aligned to the two 
     assert.deepEqual(snap(a, a.xMm, a.yMm), a);
     assert(!overlaps(a, items));
     items.push(
-      a.optic === "Source" ? a : lensAlignment(items)({ ...a, rotationRad: 0 }),
+      a.optic === "Source"
+        ? a
+        : lensAlignment(items, defaultTable)({ ...a, rotationRad: 0 }),
     );
   }
-  const beam = traceFree(items[0], items);
+  const beam = traceFree(items[0], items, defaultTable);
   assert.equal(beam.stop, "Fluorescent sample");
   const emission = fluorescence(beam, items);
   assert.deepEqual(
@@ -203,7 +209,7 @@ test("a confocal microscope assembles from standard supports aligned to the two 
 
 test("both confocal cones span the full gap between the objective face and sample", () => {
   const items = confocal();
-  const excitation = traceFree(items[0], items);
+  const excitation = traceFree(items[0], items, defaultTable);
   const emission = fluorescence(excitation, items);
   const { root } = makeAssembly(items[3], false);
   root.updateMatrixWorld();
@@ -250,7 +256,7 @@ test("swapping objectives keeps focus and changes the working distance, spot and
     assert(Math.abs(slide.xMm - barrel.min.x - 95) < 1e-6);
     dispose(root);
 
-    const beam = traceFree(source, items);
+    const beam = traceFree(source, items, defaultTable);
     const emission = fluorescence(beam, items);
     assert(Math.abs(beam.wave.focus) < 0.001);
     assert(Math.abs(beam.path.at(-2).x - barrel.max.x) < 1e-6);
@@ -274,7 +280,7 @@ test("a positive lens focuses and collects in either orientation at its actual w
     Object.assign(lens, { optic: "Generic", focalLengthMm: f });
     slide.xMm = lens.xMm + f;
     lens.rotationRad *= -1;
-    const beam = traceFree(source, items);
+    const beam = traceFree(source, items, defaultTable);
     const emission = fluorescence(beam, items);
     const result = microscope(beam, emission);
     assert.equal(emission.route[0], lens);
@@ -318,11 +324,15 @@ test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm"
     const items = confocal();
     items[3] = focusingChoices(items[3]).find((a) => a.optic === id);
     const initial = scan(items);
-    const aligned = refocus(traceFree(items[0], items), items);
+    const aligned = refocus(
+      traceFree(items[0], items, defaultTable),
+      items,
+      defaultTable,
+    );
     assert.equal(items[4].focusUm, undefined);
     assert(Math.abs(aligned[4].focusUm - focus) < 0.02);
     assert(Math.abs(aligned[7].axialUm - pinhole) < 0.2);
-    const beam = traceFree(aligned[0], aligned);
+    const beam = traceFree(aligned[0], aligned, defaultTable);
     const emission = fluorescence(beam, aligned);
     assert(Math.abs(beam.wave.focus) < 0.00001);
     assert(Math.abs(emission.pinhole.defocus) < 0.02);
@@ -337,10 +347,17 @@ test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm"
 test("refocusing respects the stage and pinhole travel limits", () => {
   const items = confocal();
   items[3].optic = "LB1676";
-  assert.equal(refocus(traceFree(items[0], items), items), items);
+  assert.equal(
+    refocus(traceFree(items[0], items, defaultTable), items, defaultTable),
+    items,
+  );
   items[3].optic = "LB1471";
   items[6].focalLengthMm = 125;
-  const moved = refocus(traceFree(items[0], items), items);
+  const moved = refocus(
+    traceFree(items[0], items, defaultTable),
+    items,
+    defaultTable,
+  );
   assert(moved[4].focusUm > 0);
   assert.equal(moved[7], items[7]);
   assert.match(
@@ -352,7 +369,7 @@ test("refocusing respects the stage and pinhole travel limits", () => {
 test("the 50× pupil limits the excitation cone and a narrower beam clears it", () => {
   const items = matureRoot();
   items[3].optic = "MY50X-805";
-  const beam = traceFree(items[0], items);
+  const beam = traceFree(items[0], items, defaultTable);
   const emission = fluorescence(beam, items);
   assert(beam.clipped > 0);
   assert.match(microscope(beam, emission).detail, /overfills.*4\.4 mm/);
@@ -362,7 +379,7 @@ test("the 50× pupil limits the excitation cone and a narrower beam clears it", 
     ) < 1e-10,
   );
   items[0].light.diameterMm = 4;
-  assert.equal(traceFree(items[0], items).clipped, 0);
+  assert.equal(traceFree(items[0], items, defaultTable).clipped, 0);
   assert.doesNotMatch(scan(items).detail, /overfills/);
   const [green, red] = readings(secondChannel(items));
   assert(green.signal > 0 && red.signal > 0);
@@ -375,14 +392,14 @@ test("moving the slide leaves the focus fixed and the objective still clips an o
   const slide = items[4];
   for (const focusUm of [-500, 500]) {
     slide.focusUm = focusUm;
-    const beam = traceFree(items[0], items);
+    const beam = traceFree(items[0], items, defaultTable);
     assert.equal(beam.stop, "Fluorescent sample");
     assert(Math.abs(beam.path.at(-1).x + beam.wave.focus - slide.xMm) < 0.0001);
     assert(Math.abs(beam.wave.radius - 0.15) < 0.001);
     assert.equal(beam.clipped, 0);
   }
   items[0].light.diameterMm = 10;
-  const wide = traceFree(items[0], items);
+  const wide = traceFree(items[0], items, defaultTable);
   assert(wide.clipped > 0 && wide.clipped < wide.total);
   assert(wide.transverse.power > 0 && wide.transverse.power < 1);
 });
@@ -504,12 +521,12 @@ test("switching samples replaces cached slices and limits chlorophyll to mature 
   slide.chlorophyll = true;
   assert.notEqual(scan(items).signal, root.signal);
   assert.equal(
-    fluorescence(traceFree(items[0], items), items, true),
+    fluorescence(traceFree(items[0], items, defaultTable), items, true),
     undefined,
   );
   slide.specimen = "root";
   assert.equal(
-    fluorescence(traceFree(items[0], items), items, true),
+    fluorescence(traceFree(items[0], items, defaultTable), items, true),
     undefined,
   );
   assert.deepEqual(scan(items).image, root.image);
@@ -670,10 +687,13 @@ test("a blocked beam, disabled source or missing required component gives no sig
   assert.equal(scan(items).signal, 0);
   source.light.enabled = true;
   source.light.wavelengthNm = 532;
-  assert.equal(traceFree(source, items).stop, "Excitation filter");
+  assert.equal(
+    traceFree(source, items, defaultTable).stop,
+    "Excitation filter",
+  );
   assert.equal(scan(items).signal, 0);
   source.light.wavelengthNm = 490;
-  assert.equal(traceFree(source, items).stop, "Dichroic mirror");
+  assert.equal(traceFree(source, items, defaultTable).stop, "Dichroic mirror");
 });
 
 test("a one Airy unit stop transmits the first diffraction disk and rejects defocused emission", () => {

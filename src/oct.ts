@@ -4,6 +4,8 @@ import {
   balancedReceiver,
   receiverFor,
   type Assembly,
+  type Table,
+  defaultTable,
   type DetectorPort,
 } from "./catalog.ts";
 import {
@@ -123,10 +125,10 @@ function diode(
   };
 }
 
-export function scan(items: Assembly[]) {
+export function scan(items: Assembly[], size: Table = defaultTable) {
   const source = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
   if (!source) return;
-  const beams = traceBranches(source, items);
+  const beams = traceBranches(source, items, size);
   const { plus, minus } = receiverChannels(items, beams, source);
   if (!plus || !minus) return;
   return { beams, plus, minus, ...balanced(plus, minus) };

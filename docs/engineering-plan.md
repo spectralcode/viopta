@@ -8,7 +8,7 @@
 
 The project owns the layout and settings. Catalog data defines part dimensions. Derive geometry from both. Examples are editable projects that use the same [simulation](../src/simulation.ts) as a blank table.
 
-Measurements use the tracer, which uses component data. Keep browser controls and rendering outside that chain. The [dependency test](../tests/layers.test.mjs) checks runtime imports. Return data that can be copied to a local worker and use it for the 3D view, readings and exports.
+Measurements pass the project’s table size to the tracer. Every branch, including secondary sources, uses that size. Keep browser controls and rendering outside that chain. The [dependency test](../tests/layers.test.mjs) checks runtime imports. Return data that can be copied to a local worker and use it for the 3D view, readings and exports.
 
 Keep `viopta.html` self-contained. Measure an interaction before adding acceleration. Run the same calculation when workers are unavailable. Document assumptions in [Optical models](physics.md) as models change and add a reference test for each new prediction.
 

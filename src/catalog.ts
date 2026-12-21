@@ -65,7 +65,7 @@ export function validDimension(mm: unknown): mm is number {
     mm % defaultTable.pitch === 0
   );
 }
-// Placement, rendering and tracing share the active project's immutable table.
+// Placement and rendering use the active table. The tracer receives each project’s size directly.
 export let table: Table = defaultTable;
 export function useTable(size: Table) {
   table = size;

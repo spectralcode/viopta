@@ -1,7 +1,7 @@
 import FFT from "fft.js";
 import { modelEye, type Assembly } from "./catalog.ts";
 import { throughput } from "./source.ts";
-import { adaptivePaths, laserSelected } from "./interference.ts";
+import { type Beam, laserSelected } from "./interference.ts";
 import { cosine, octSpectrum, period } from "./spectral.ts";
 import { texture } from "./leaf.ts";
 
@@ -88,7 +88,7 @@ function axialWidth(spectrum: ReturnType<typeof octSpectrum>) {
   return 0;
 }
 
-export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
+export function adaptiveImage(items: Assembly[], paths: Beam[]) {
   const laser = laserSelected(items);
   const probe = paths.find((b) => b.stop === "Retinal phantom");
   const back = paths.find((b) => b.source.optic === "Eye");

@@ -25,7 +25,8 @@ import {
 import { band, chlorophyllNm, inBand } from "./channels.ts";
 import { transmission, type Aperture } from "./pinhole.ts";
 import {
-  table,
+  type Table,
+  defaultTable,
   clamp,
   round,
   carriage,
@@ -836,7 +837,7 @@ type Flight = {
   n: number;
   polarization: number;
   beam?: Path;
-  size: typeof table;
+  size: Table;
   route: Assembly[];
   source: Emitter;
   scatter?: V;
@@ -1326,10 +1327,10 @@ function sample(
 export function traceFree(
   source: Emitter,
   items: Assembly[],
+  size: Table,
+  chiefOnly = false,
   choices = "",
   fork?: (choices: string, skip: number) => void,
-  chiefOnly = false,
-  size = table,
 ) {
   const p = center(source),
     light = lightFor(source),
@@ -1396,19 +1397,19 @@ export function traceFree(
 export function traceBranches(
   source: Emitter,
   items: Assembly[],
+  size: Table,
   chiefOnly = false,
-  size = table,
 ): (Beam & { skip: number })[] {
   const pending = [{ choices: "", skip: 0 }];
   const fork = (choices: string, skip: number) =>
     pending.push({ choices, skip });
   const beams = [];
   for (const { choices, skip } of pending) {
-    const pump = traceFree(source, items, choices, fork, chiefOnly, size);
+    const pump = traceFree(source, items, size, chiefOnly, choices, fork);
     beams.push({ ...pump, skip });
     if (pump.stop === "SPDC" && !source.pair)
       for (const partner of pairSources(pump))
-        beams.push(...traceBranches(partner, items, true));
+        beams.push(...traceBranches(partner, items, size, true));
   }
   return beams;
 }
@@ -1418,7 +1419,7 @@ export const laserSelected = (items: Assembly[]) =>
 
 // One single-mode circuit. The flip mirror interlocks the two sources.
 // Launch from the two fiber ends and trace the collected field back from the pupil.
-export function adaptivePaths(items: Assembly[], size = table) {
+export function adaptivePaths(items: Assembly[], size: Table) {
   const part = (id: Optic) => items.find((a) => a.optic === id);
   const laser = laserSelected(items);
   const source = part(laser ? "FsLaser" : "SLD");
@@ -1438,8 +1439,8 @@ export function adaptivePaths(items: Assembly[], size = table) {
             light: { ...light, powerMw: light.powerMw / 2 },
           },
       items,
-      true,
       size,
+      true,
     );
   if (!laser && ref) paths.push(...launch(ref));
   if (!sample) return paths;
@@ -1464,10 +1465,9 @@ export function adaptivePaths(items: Assembly[], size = table) {
         },
       },
       items,
-      "T",
-      undefined,
-      true,
       size,
+      true,
+      "T",
     );
     paths.push({ ...back, skip: 0 });
   }
@@ -1597,9 +1597,6 @@ export function fluorescence(
   const emission = traceFree(
     emitter,
     items.filter((a) => a !== slide),
-    undefined,
-    undefined,
-    false,
     beam.size,
   );
   return {
@@ -1634,9 +1631,10 @@ function focusShift(beam: Beam, slide: Assembly) {
 export function refocus(
   { source, branch }: Pick<Beam, "source" | "branch">,
   items: Assembly[],
+  size: Table,
 ) {
   const trace = (parts: Assembly[]) =>
-    traceFree(source, parts, branch, undefined, true);
+    traceFree(source, parts, size, true, branch);
   const beam = trace(items);
   const slide = beam.route.at(-1);
   if (
@@ -1661,11 +1659,11 @@ export function refocus(
 }
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
-export function lensAlignment(items: Assembly[]) {
+export function lensAlignment(items: Assembly[], size: Table) {
   const paths = items
     .filter((a) => a.optic === "Source")
-    .flatMap((a) => traceBranches(a, items))
-    .concat(adaptivePaths(items))
+    .flatMap((a) => traceBranches(a, items, size))
+    .concat(adaptivePaths(items, size))
     .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
   const lines = paths.flatMap((path) =>
     path.slice(1).map((p, i) => new Line3(path[i], p)),
@@ -1839,14 +1837,14 @@ export function incident(
 }
 
 // A single readout uses the same physical paths as the interactive table.
-export function trace(items: Assembly[]) {
+export function trace(items: Assembly[], size: Table = defaultTable) {
   const detector = items.find((a) => a.role === "Screen");
   if (!detector) return;
   return incident(
     detector,
     items
       .filter((a) => a.optic === "Source")
-      .flatMap((a) => traceBranches(a, items)),
+      .flatMap((a) => traceBranches(a, items, size)),
   );
 }
 

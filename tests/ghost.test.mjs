@@ -5,7 +5,7 @@ import {
   ghostImaging,
   nextPart,
 } from "../src/builder.ts";
-import { fitsTable, overlaps, travel } from "../src/catalog.ts";
+import { defaultTable, fitsTable, overlaps, travel } from "../src/catalog.ts";
 import { bins, ghostImage, ghostPixels } from "../src/ghost.ts";
 import { traceBranches } from "../src/interference.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
@@ -14,6 +14,7 @@ function paths(items) {
   return traceBranches(
     items.find((a) => a.optic === "Source"),
     items,
+    defaultTable,
   );
 }
 const expose = (items) => ghostImage(items, paths(items));

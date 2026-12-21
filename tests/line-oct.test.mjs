@@ -13,13 +13,13 @@ import { lineImage, cameraPower } from "../src/line-oct.ts";
 import { leafSection } from "../src/leaf.ts";
 import { makeAssembly, dispose } from "../src/hardware.ts";
 import { sensor } from "../src/spectral.ts";
-import { standardAssembly } from "../src/catalog.ts";
+import { defaultTable, standardAssembly } from "../src/catalog.ts";
 
 const near = (a, b, tolerance = 1e-7) =>
   assert.ok(Math.abs(a - b) < tolerance, `${a} vs ${b}`);
 const optic = (items, id) => items.find((a) => a.optic === id);
 const capture = (items, section) => {
-  const beams = traceBranches(optic(items, "Source"), items);
+  const beams = traceBranches(optic(items, "Source"), items, defaultTable);
   const camera = optic(items, "Camera");
   return {
     beams,
@@ -44,7 +44,11 @@ test("a centered beam splits at the knife edge and retraces from a hollow roof",
     rotationRad: Math.PI / 2,
   };
   const send = (id) =>
-    traceBranches(source, [source, standardAssembly("direct", id, 105)]);
+    traceBranches(
+      source,
+      [source, standardAssembly("direct", id, 105)],
+      defaultTable,
+    );
   const [left, right] = send("Knife");
   near(left.exit.x, -1);
   near(right.exit.x, 1);
@@ -316,7 +320,7 @@ test("the galvo reflects rays near each edge and clips the chamfered corner", ()
       yMm: a.yMm + x / Math.SQRT2,
       rotationRad: 0,
     };
-    return traceFree(source, [source, a], "", undefined, true);
+    return traceFree(source, [source, a], defaultTable, true);
   };
   near(ray(8, 0).exit.y, -1);
   near(ray(0, 6).exit.y, -1);
@@ -333,7 +337,7 @@ test("the galvo scans twice its mechanical angle and the return is descanned", (
   near(moved.spanMm, start.spanMm);
   assert.notDeepEqual(moved.depth, start.depth);
   assert.equal(moved.status, "");
-  const diffuser = alignmentDiffuser(items);
+  const diffuser = alignmentDiffuser(items, defaultTable);
   const diffuse = capture([...items, diffuser]);
   near(diffuse.spanMm, start.spanMm);
   assert.ok(diffuse.beams.some((b) => b.receiver && b.route[0] === diffuser));
@@ -406,9 +410,9 @@ test("wavelength shifts the spot across the camera and a blocked slit cannot giv
     const beam = traceFree(
       { ...source, light: { ...source.light, wavelengthNm } },
       items,
-      "TR",
-      undefined,
+      defaultTable,
       true,
+      "TR",
     );
     assert.equal(beam.receiver, camera);
     return beam.spot;

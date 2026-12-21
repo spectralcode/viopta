@@ -339,5 +339,5 @@ export function shine(
     ];
   }
   // The pointer needs the full optical paths, without a separate clipping report.
-  return traceBranches(source, items, true);
+  return traceBranches(source, items, table, true);
 }

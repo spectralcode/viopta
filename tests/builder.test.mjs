@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mirrorOffsetMm, standardAssembly } from "../src/catalog.ts";
+import {
+  defaultTable,
+  mirrorOffsetMm,
+  standardAssembly,
+} from "../src/catalog.ts";
 import {
   michelson,
   oct,
@@ -50,6 +54,7 @@ const paths = (items) =>
   traceBranches(
     items.find((a) => a.optic === "Source"),
     items,
+    defaultTable,
   );
 function image(fields) {
   const pixels = new Uint8ClampedArray(128 * 128 * 4);

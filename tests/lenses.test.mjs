@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { optics, standardAssembly } from "../src/catalog.ts";
+import { defaultTable, optics, standardAssembly } from "../src/catalog.ts";
 import { throughLens, traceFree } from "../src/interference.ts";
 import { glassIndex } from "../src/source.ts";
 
@@ -59,7 +59,7 @@ test("the generic lens focuses parallel rays at the entered distance in mm", () 
       d = new Vector3(1, 0, 0);
     assert(throughLens(p, d, lens));
     assert(Math.abs(p.y + (f * d.y) / d.x - source.yMm) < 1e-9);
-    const beam = traceFree(source, [source, lens]);
+    const beam = traceFree(source, [source, lens], defaultTable);
     assert.equal(beam.lensCount, 1);
     if (f > 0) assert(Math.abs(beam.path[2].x - lens.xMm - f) < 0.2);
     else assert(beam.radii.at(-1) > beam.radii[1]);

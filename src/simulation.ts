@@ -172,9 +172,7 @@ export function simulate(
       { ...trap.beam, light: trap.light, stop: trap.issue || "Sample" },
       title(kit),
     );
-  const launches = sources.map((source) =>
-    traceBranches(source, items, false, table),
-  );
+  const launches = sources.map((source) => traceBranches(source, items, table));
   const direct = launches.flat();
   const adaptive = ao ? adaptivePaths(items, table) : [];
   direct.push(...adaptive);
@@ -208,10 +206,9 @@ export function simulate(
               },
             },
             items,
-            branch,
-            undefined,
-            true,
             table,
+            true,
+            branch,
           );
           if (ray.gratingIndex && output(ray.light))
             paths.push(pathData(ray, table, sign < 0 ? 475 : 640));

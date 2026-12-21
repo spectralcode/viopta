@@ -222,7 +222,7 @@ test("the hole grid, snap limits and ray endpoints follow a resized table", (t) 
   const edge = snap(source, 3000, 900);
   assert.equal(edge.xMm, 2362.5);
   assert.equal(edge.yMm, 287.5);
-  assert.equal(traceFree(source, [source]).spot.x, table.width);
+  assert.equal(traceFree(source, [source], table).spot.x, table.width);
   const { root, screw } = makeTable(false);
   assert.equal(root.children.find((o) => o.isInstancedMesh).count, 96 * 12);
   assert.ok(screw.position.x > 2300);
@@ -404,7 +404,7 @@ test("the photodetector integrates the front aperture even when the beam center 
     light: { ...defaults, diameterMm: 6 },
   };
   const sensor = rotate(standardAssembly("direct", "Photodiode"), Math.PI / 2);
-  const beam = () => traceFree(source, [source, sensor]);
+  const beam = () => traceFree(source, [source, sensor], table);
   const read = () => collectedPower(sensor, [beam()]).powerMw;
   const expected =
     defaults.powerMw *
@@ -431,11 +431,11 @@ test("power follows each detector, filter and enabled source independently", () 
     rotationRad: Math.PI / 2,
   };
   const beam = (wavelengthNm, enabled = true) =>
-    traceFree({ ...source, light: { ...defaults, wavelengthNm, enabled } }, [
-      filter,
-      sensor,
-      other,
-    ]);
+    traceFree(
+      { ...source, light: { ...defaults, wavelengthNm, enabled } },
+      [filter, sensor, other],
+      table,
+    );
   const beams = [beam(488), beam(480), beam(532), beam(485, false)];
   const reading = collectedPower(sensor, beams);
   assert.deepEqual(reading.wavelengths, [488, 480]);
@@ -636,12 +636,12 @@ test("the PT1 moves mirror A along the beam and changes only its round trip", ()
 test("moving the PT1 clear leaves the same open arm as removing it", () => {
   const rig = michelson();
   const [stage, fixed, source] = rig;
-  const open = traceFree(source, rig.slice(1));
+  const open = traceFree(source, rig.slice(1), table);
   assert.equal(open.stop, "");
   assert.equal(open.spot.x, table.width);
   for (const shift of [20, table.pitch, -table.pitch]) {
     stage.yMm = source.yMm + shift;
-    const beam = traceFree(source, rig);
+    const beam = traceFree(source, rig, table);
     assert.deepEqual(beam.path, open.path);
     assert.deepEqual(beam.spots, open.spots);
     assert.equal(trace(rig).count, 1);
@@ -656,7 +656,7 @@ test("moving the PT1 clear leaves the same open arm as removing it", () => {
     baseRotationRad: Math.PI / 2,
   };
   rig.push(mirror);
-  const beam = traceFree(source, rig);
+  const beam = traceFree(source, rig, table);
   assert.ok(!beam.route.includes(stage));
   assert.ok(beam.route.includes(mirror));
   assert.equal(trace(rig).count, 2);
@@ -674,7 +674,7 @@ test("the PT1 mount stops the beam at the visible front or back plate", () => {
     model.update(stage);
     model.root.updateMatrixWorld();
     const [surface] = ray.intersectObject(model.root);
-    const beam = traceFree(source, rig);
+    const beam = traceFree(source, rig, table);
     assert.equal(beam.stop, "Mirror mount");
     assert.ok(beam.spot.distanceTo(surface.point) < 1e-5);
     assert.ok(beam.spots.every((s) => s.point.x <= splitter.xMm));
@@ -731,7 +731,7 @@ test("clipping can affect the edge while passing the center", () => {
   assert.equal(a.route.filter((p) => p === rig[3]).length, 2);
   rig[0].heightMm += 30;
   assert.equal(trace(rig).count, 1);
-  assert.equal(traceFree(rig[2], rig).stop, "Post in path");
+  assert.equal(traceFree(rig[2], rig, table).stop, "Post in path");
 });
 test("a distant off-axis post still clips the edge of a diverging beam", () => {
   const source = michelson()[2];
@@ -741,12 +741,12 @@ test("a distant off-axis post still clips the edge of a diverging beam", () => {
     xMm: source.xMm + 350,
     yMm: source.yMm + 40,
   };
-  const beam = traceFree(source, [source, post]);
+  const beam = traceFree(source, [source, post], table);
   assert.equal(beam.spot.x, table.width);
   assert.ok(beam.clipped > 0 && beam.clipped < beam.total);
   assert.ok(beam.transverse.power > 0 && beam.transverse.power < 1);
   post.yMm += 70;
-  assert.equal(traceFree(source, [source, post]).transverse.power, 1);
+  assert.equal(traceFree(source, [source, post], table).transverse.power, 1);
 });
 test("an opaque post before the beam splitter removes both contributions", () => {
   const rig = michelson();
@@ -755,7 +755,7 @@ test("an opaque post before the beam splitter removes both contributions", () =>
     xMm: 212.5,
     yMm: 187.5,
   });
-  const beam = traceFree(rig[2], rig);
+  const beam = traceFree(rig[2], rig, table);
   assert.equal(beam.stop, "Post in path");
   assert.equal(beam.transverse.power, 0);
   const result = trace(rig);
@@ -836,19 +836,19 @@ test("light settings control wavelength, refraction, power and fringe visibility
 
 test("the free table follows a return to the source and samples the lens rim", () => {
   const [mirror, , source, , , lens] = michelson();
-  const beam = traceFree(source, [source, lens, mirror]);
+  const beam = traceFree(source, [source, lens, mirror], table);
   assert.equal(beam.stop, "Source housing");
   assert.equal(beam.lensCount, 2);
   assert.equal(beam.clipped, 0);
   assert.ok(beam.path.at(-1).distanceTo(beam.path[0]) < 1e-8);
-  const edge = traceFree(source, [source, { ...lens, heightMm: 116.2 }]);
+  const edge = traceFree(source, [source, { ...lens, heightMm: 116.2 }], table);
   assert.ok(edge.clipped > 0 && edge.clipped < edge.total);
   const turned = turnAssembly(source, 1);
-  const end = traceFree(turned, [turned, lens]).path.at(-1);
+  const end = traceFree(turned, [turned, lens], table).path.at(-1);
   assert.ok(Math.abs(end.x - source.xMm) < 1e-8);
   assert.equal(end.y, 450);
   source.light = { ...defaults, elevationDeg: -25 };
-  assert.equal(traceFree(source, [source]).stop, "Table");
+  assert.equal(traceFree(source, [source], table).stop, "Table");
 });
 test("turning the source or screen breaks the path and turning the cube sends light directly to the screen", () => {
   for (const i of [2, 4]) {
@@ -892,7 +892,10 @@ test("extra input, arm and detector lenses preserve interference and respond to 
     [287.5, 112.5, 2],
   ]) {
     const rig = michelson();
-    const lens = lensAlignment(rig)({
+    const lens = lensAlignment(
+      rig,
+      table,
+    )({
       ...standardAssembly("direct", "LB1676", 105),
       xMm,
       yMm,

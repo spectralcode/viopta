@@ -20,6 +20,7 @@ import {
   standardAssembly,
   title,
   type Assembly,
+  type Table,
   type Base,
   type Optic,
 } from "./catalog.ts";
@@ -509,12 +510,12 @@ export function lineOct(heightMm = defaultHeightMm): Assembly[] {
   ];
 }
 
-export function alignmentDiffuser(items: Assembly[]) {
+export function alignmentDiffuser(items: Assembly[], size: Table) {
   const source = items.find(
     (a) => a.optic === "Source" && a.light?.bandwidthNm && !a.light.sweepNm,
   );
   if (!source || items.some((a) => a.optic === "Diffuser")) return;
-  const first = traceFree(source, items, "", undefined, true).route[0];
+  const first = traceFree(source, items, size, true).route[0];
   if (first?.optic !== "Cylinder") return;
   return {
     ...standardAssembly("BA1/M", "Diffuser", source.heightMm),
@@ -549,6 +550,7 @@ export function nextPart(
   measurement: Measurement,
   items: Assembly[],
   heightMm: number,
+  size: Table = defaultTable,
 ) {
   if (measurement === "Off") return;
   const plan =
@@ -564,9 +566,7 @@ export function nextPart(
     let index = remaining.findIndex((a) => kind(a) === kind(part));
     if (index < 0 && isObjective(part.optic) && remaining.some(isLens)) {
       const source = items.find((a) => a.optic === "Source")!;
-      const lens = focusingOptic(
-        traceFree(source, items, "", undefined, true).route,
-      );
+      const lens = focusingOptic(traceFree(source, items, size, true).route);
       if (lens) index = remaining.indexOf(lens);
     }
     if (index < 0) return part.kit ? seatPlate(part, items) : part;

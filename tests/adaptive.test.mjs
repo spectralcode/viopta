@@ -7,19 +7,20 @@ import { adaptivePaths } from "../src/interference.ts";
 import { sld } from "../src/source.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 
+const capture = (items) => adaptiveImage(items, adaptivePaths(items, aoTable));
 function setup(t) {
   useTable(aoTable);
   t.after(() => useTable(defaultTable));
   const items = adaptiveOct();
   const part = (id) => items.find((a) => a.optic === id);
-  return { items, part, read: () => adaptiveImage(items) };
+  return { items, part, read: () => capture(items) };
 }
 
 test("AO OCT builds from individual assemblies on the metric grid and reopens without the example", (t) => {
   const { items, read } = setup(t);
   const assemblies = [];
   for (let i = 0; i < items.length; i++) {
-    const a = nextPart("AO spectral OCT", assemblies, 105);
+    const a = nextPart("AO spectral OCT", assemblies, 105, aoTable);
     if (!a) break;
     assemblies.push(...placement(a));
   }
@@ -37,15 +38,12 @@ test("AO OCT builds from individual assemblies on the metric grid and reopens wi
   });
   const project = parseProject(file);
   assert(!project.example);
-  assert.deepEqual(
-    adaptiveImage(project.assemblies.reverse()).depth,
-    read().depth,
-  );
+  assert.deepEqual(capture(project.assemblies.reverse()).depth, read().depth);
 });
 
 test("folded OCT reference returns through the same fiber and a 100 µm stage motion moves the peak by 200 µm", (t) => {
   const { items, read, part } = setup(t);
-  const paths = adaptivePaths(items);
+  const paths = adaptivePaths(items, aoTable);
   const ref = paths.find((b) => b.receiver === part("Reference"));
   assert.equal(ref.route.filter((a) => a.optic === "DelayMirror").length, 12);
   assert(paths.some((b) => b.receiver === part("Probe")));
@@ -145,7 +143,7 @@ test("the flip mirror selects one source and the wavefront sensor requires a rea
   part("Flip").flipOut = false;
   assert.deepEqual(read().depth, corrected.depth);
   assert.equal(
-    adaptiveImage(items.filter((a) => a.optic !== "Spectrometer")).peak,
+    capture(items.filter((a) => a.optic !== "Spectrometer")).peak,
     0,
   );
 });
