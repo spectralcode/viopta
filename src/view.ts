@@ -44,7 +44,7 @@ import {
   type Beam,
 } from "./interference";
 import { detectorScans, drawSlide, microscope } from "./microscope";
-import { focusingChoices, previewId } from "./parts";
+import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
 import {
   collectedPower,
@@ -1005,7 +1005,7 @@ let real = false,
   environment: T.WebGLRenderTarget | undefined;
 let items: Assembly[] = [],
   selected = -1,
-  highlighted = "",
+  highlighted: T.Color | undefined,
   models: ReturnType<typeof makeAssembly>[] = [];
 let width = 1,
   height = 1,
@@ -1282,6 +1282,7 @@ export function select(
   index: number,
   target: typeof rotationTarget = "assembly",
 ) {
+  if (index !== selected) highlight("");
   selected = index;
   if (items[index]?.role === "Screen") {
     const screen = items
@@ -1298,10 +1299,7 @@ export function select(
         String(Number(row.dataset.sensor) === index),
       ),
     );
-  const owner =
-    target === "stageMm" && items[index]?.role === "Reference 2"
-      ? items.findIndex((a) => a.role === "Reference 1")
-      : index;
+  const owner = partOwner(items, index, target);
   activeKnob = models[owner]?.knobs.find(({ key }) => key === target);
   rotationTarget =
     (target === "post" && !items[index]?.post) ||
@@ -1344,14 +1342,11 @@ export function previewLight(i: number, light: Light) {
   draw();
 }
 export function highlight(name: string) {
-  if (name === highlighted) return;
-  highlighted = name;
-  models[selected]?.root.children.forEach((group) =>
-    group.traverse((o) => {
-      if (o instanceof T.Mesh && o.material.emissive)
-        o.material.emissive.set(group.name === name ? 0x0e639c : 0);
-    }),
-  );
+  const next = models[partOwner(items, selected, name)]?.colors?.get(name);
+  if (next === highlighted) return;
+  highlighted?.set(0);
+  highlighted = next;
+  highlighted?.set(0x0e639c);
   draw();
 }
 

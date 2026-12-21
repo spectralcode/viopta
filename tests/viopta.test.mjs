@@ -46,7 +46,7 @@ import {
   michelson,
   instruments,
 } from "../src/builder.ts";
-import { partList, previewId, previewPart } from "../src/parts.ts";
+import { partList, partOwner, previewId, previewPart } from "../src/parts.ts";
 import { secondChannel } from "../src/channels.ts";
 import { kitIds } from "../src/kit.ts";
 
@@ -68,6 +68,35 @@ test("the catalog and example inspectors have offline previews for every part", 
       ids.push(a.kit ?? previewId(a, previewPart(a, key)));
   for (const id of ids)
     assert.match(thumbnails[id], /^data:image\/webp;base64,UklGR/, id);
+});
+
+test("each sidebar part lights only its own meshes, including shared OCT hardware", () => {
+  for (const example of Object.keys(examples)) {
+    const items = exampleLayout(example);
+    const models = items.map((a) => makeAssembly(a, false));
+    for (const [i, a] of items.entries()) {
+      for (const { key } of partList(a)) {
+        const owner = partOwner(items, i, key);
+        const { root, colors } = models[owner];
+        const glow = colors.get(key);
+        assert.ok(glow, `${example} · ${a.optic ?? a.role ?? a.kit} · ${key}`);
+        glow.set(0x0e639c);
+        for (const group of root.children) {
+          const lit =
+            group.name === key ||
+            key === "kit" ||
+            (key === "head" && ["mount", "optic"].includes(group.name));
+          group.traverse((mesh) => {
+            const color = mesh.material?.emissive;
+            if (color)
+              assert.equal(color.getHex() !== 0, lit, `${key} → ${group.name}`);
+          });
+        }
+        glow.set(0);
+      }
+    }
+    for (const { root } of models) dispose(root);
+  }
 });
 
 test("the M4 setscrew leans in one bore and rests just above its floor", () => {

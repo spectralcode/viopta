@@ -509,6 +509,33 @@ function tableHole(a: Assembly, x: number, y: number) {
   return { x: u, y: v };
 }
 
+// Keep shared finishes within a sidebar part. Each part gets one glow color
+// so hovering a washer cannot also tint every steel screw on the assembly.
+function partColors(root: T.Group, a: Assembly) {
+  const colors = new Map<string, T.Color>();
+  const materials = new Map<T.Material, T.Material & { emissive: T.Color }>();
+  for (const group of root.children) {
+    let key = group.name;
+    if (a.kit) key = "kit";
+    else if (!a.optic && a.role && (key === "mount" || key === "optic"))
+      key = "head";
+    const glow = colors.get(key) ?? new T.Color(0);
+    group.traverse((mesh) => {
+      if (!(mesh instanceof T.Mesh) || !mesh.material.emissive) return;
+      const m = mesh.material;
+      const previous = materials.get(m);
+      if (previous?.emissive === glow) mesh.material = previous;
+      else {
+        if (previous) mesh.material = m.clone();
+        mesh.material.emissive = glow;
+        materials.set(m, mesh.material);
+      }
+      colors.set(key, glow);
+    });
+  }
+  return colors;
+}
+
 export function makeAssembly(
   a: Assembly,
   real: boolean,
@@ -541,6 +568,14 @@ export function makeAssembly(
     endMm: number;
     radiusMm: number;
   }[] = [];
+  function model(
+    update: (data: Assembly) => void,
+    polished?: T.MeshStandardMaterial,
+  ) {
+    update(a);
+    const colors = view === "table" ? partColors(root, a) : undefined;
+    return { root, update, knobs, polished, post, holder, colors };
+  }
   function addKnob(
     parent: T.Group,
     key: Knob,
@@ -924,8 +959,7 @@ export function makeAssembly(
         group.rotation.z = knobAngle(key, data[key] ?? 0);
       updateKit(data);
     };
-    update(a);
-    return { root, update, knobs, polished: undefined, post, holder };
+    return model(update);
   }
   const baseParts = [base];
   const anchors: { x: number; y: number; parts: T.Mesh[] }[] = [];
@@ -1386,20 +1420,21 @@ export function makeAssembly(
         rimRadiusMm,
         rimProjectionMm,
       } = receiverFor(a);
+      const head = a.optic === "Photodiode" ? optic : mount;
       mesh(
-        mount,
+        head,
         plate(rounded(-w / 2, -h / 2, w, h, 3), depthMm, edge),
         anodized,
         0,
         frontMm + depthMm,
       ).rotation.x = Math.PI / 2;
       mesh(
-        mount,
+        head,
         ring(collarRadiusMm, port, frontMm + 0.4, real),
         black,
       ).rotation.x = -Math.PI / 2;
       mesh(
-        mount,
+        head,
         ring(rimRadiusMm, port, 1.4),
         steel,
         0,
@@ -1410,13 +1445,13 @@ export function makeAssembly(
         new T.CircleGeometry(port, 48),
         finish(0x253361, 0.6, 0.1, real),
       ).rotation.x = Math.PI / 2;
-      mesh(mount, ring(3.2, 1.6, 7), brass, -12, 18, 18);
+      mesh(head, ring(3.2, 1.6, 7), brass, -12, 18, 18);
       if (real) {
         const label = "PD  " + (a.role?.slice(-1) ?? "Si");
-        marking(mount, label, 17, 4, 17, 18.05, "top");
+        marking(head, label, 17, 4, 17, 18.05, "top");
         for (const x of [-15, 15])
           for (const z of [-14, 14])
-            mesh(mount, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
+            mesh(head, ring(1.7, 0.9, 1), steel, x, 5.2, z).rotation.x =
               -Math.PI / 2;
       }
     }
@@ -1604,6 +1639,7 @@ export function makeAssembly(
       glass.add(mirror);
       coating.transparent = true;
       coating.opacity = 0.24;
+      coating.emissiveIntensity = 1 / coating.opacity;
       // Separate the two depth values without shifting the coating's outline.
       coating.polygonOffset = true;
       coating.polygonOffsetUnits = -2;
@@ -1814,7 +1850,7 @@ export function makeAssembly(
         -13,
         -14,
       );
-      face(ring(12, 8, 10, true), black, 0, 9, 0);
+      face(ring(12, 8, 10, true), black, 0, 9, 0, optic);
       face(ring(8, 0, 1), dark, 0, 0, 0, optic);
       const pitch = (a.pixelUm ?? spectralDefaults.pixelUm) / 1000;
       block(
@@ -2132,8 +2168,7 @@ export function makeAssembly(
       optic.translateY(data.depthMm!);
     }
   }
-  update(a);
-  return { root, update, knobs, polished, post, holder };
+  return model(update, polished);
 }
 
 export function dispose(group: T.Object3D) {

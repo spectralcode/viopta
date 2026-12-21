@@ -30,6 +30,13 @@ import { kit } from "./kit.ts";
 export const baseList = Object.keys(bases) as Base[];
 export const opticList = Object.keys(optics) as Optic[];
 
+export function partOwner(items: Assembly[], index: number, key: string) {
+  return (key === "stage" || key === "stageMm") &&
+    items[index]?.role === "Reference 2"
+    ? items.findIndex((a) => a.role === "Reference 1")
+    : index;
+}
+
 export const previewPart = (a: Assembly, key: string) =>
   key !== "head" ? key : a.role === "Balanced detector" ? "optic" : "mount";
 
@@ -80,7 +87,7 @@ export function partList(a: Assembly) {
     const { name, reference } = kit[a.kit];
     return [
       {
-        key: "",
+        key: "kit",
         name,
         id: "Ref. " + reference,
         details: "Portable tweezers · Compatibility reference\n" + reference,

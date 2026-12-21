@@ -98,6 +98,7 @@ import {
   focusingChoices,
   opticList,
   partList,
+  partOwner,
   previewPart,
 } from "./parts";
 import { parseProject, serializeProject, type Project } from "./project";
@@ -187,9 +188,11 @@ function notice(text = "") {
   message.hidden = !text;
   if (text) timer = window.setTimeout(() => (message.hidden = true), 4500);
 }
+let openPartKey = "";
 function close() {
   popup.hidden = true;
   popup.replaceChildren();
+  openPartKey = "";
   view.highlight("");
 }
 function inspectPart(index: number) {
@@ -793,6 +796,7 @@ function replacements(key: string) {
   menu(
     part.details || mount ? part.name : "Replace " + part.name.toLowerCase(),
   );
+  openPartKey = key;
   view.highlight(key);
   if (part.details)
     return addMenu(`<p>${part.details.replaceAll("\n", "</p><p>")}</p>`);
@@ -1602,9 +1606,7 @@ function inspect() {
    .map((p) => {
      const info = p.details || p.focus || p.key === "mount";
      const owner =
-       p.key === "stage" && foldMirror(a)
-         ? project.assemblies.find((b) => b.role === "Reference 1")!
-         : a;
+       project.assemblies[partOwner(project.assemblies, selected, p.key)];
      const part = previewPart(a, p.key);
      return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${view.thumbnail(owner, part)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
@@ -1671,9 +1673,7 @@ function inspect() {
   panel.querySelectorAll<HTMLButtonElement>("[data-part]").forEach((b) => {
     b.onclick = () => replacements(b.dataset.part!);
     b.onmouseenter = () => view.highlight(b.dataset.part!);
-    b.onmouseleave = () => {
-      if (popup.hidden) view.highlight("");
-    };
+    b.onmouseleave = () => view.highlight(openPartKey);
   });
   for (const id of ["x", "y"]) {
     const field = input(id);
