@@ -47,6 +47,7 @@ export function platforms(root: Object3D) {
 }
 
 function floorAt(x: number, y: number, boxes: Box3[]) {
+  if (x < 0 || y < 0 || x > table.width || y > table.depth) return -Infinity;
   const radius = 6;
   let floor = 0;
   for (const { min, max } of boxes) {
@@ -116,7 +117,7 @@ export function spawn(
 
 type Player = ReturnType<typeof spawn>;
 export function jump(player: Player) {
-  if (!player.canDoubleJump) return;
+  if (!player.canDoubleJump || player.feet < 0) return;
   // A normal jump clears the stage. A second press near the apex clears the mount.
   const riseMm = player.grounded ? 35 : 110;
   if (!player.grounded) player.canDoubleJump = false;
@@ -167,7 +168,6 @@ export function walk(
       if (!step[k]) continue;
       const next = position.clone();
       next[k] += step[k];
-      onTable(next);
       const top = floorAt(next.x, next.y, boxes);
       if (top > player.feet + stepHeight) continue;
       position[k] = next[k];
@@ -190,39 +190,61 @@ export type BeamSegment = {
   index: number;
 };
 
+const pupilRadius = 1.5,
+  span = new Line3(),
+  offset = new V();
+function coversEye(eye: V, beam: BeamSegment["beam"], i: number) {
+  const section = beam.sections[i - 1];
+  span.start.copy(beam.path[i - 1]);
+  span.end.copy(beam.path[i]);
+  const t = span.closestPointToPointParameter(eye, false);
+  if (t < 0 || t > 1) return false;
+  span.at(t, offset).sub(eye);
+  // Use the same squared beam widths as the volume shader.
+  const radius = (r: number[], spread: number) => {
+    const r2 = (1 - t) * r[i - 1] ** 2 + t * r[i] ** 2 - spread * t * (1 - t);
+    return pupilRadius + Math.sqrt(Math.max(0, r2));
+  };
+  const width = radius(beam.radii, section.spread);
+  const height = beam.line
+    ? radius(beam.heights, section.verticalSpread)
+    : width;
+  const y = offset.dot(section.up);
+  const x2 = offset.lengthSq() - y * y;
+  return x2 / width ** 2 + (y / height) ** 2 <= 1;
+}
+
 // Sample the eye's travel so even a sprint through a narrow focus counts.
 export function entersBeam(from: V, to: V, segments: BeamSegment[]) {
-  const pupilRadius = 1.5;
   const steps = Math.ceil(from.distanceTo(to) / pupilRadius);
   if (!steps || !segments.length) return false;
-  const eye = new V(),
-    offset = new V(),
-    span = new Line3();
-  return segments.some(({ beam, index: i }) => {
-    const section = beam.sections[i - 1];
-    span.start.copy(beam.path[i - 1]);
-    span.end.copy(beam.path[i]);
-    for (let j = 0; j <= steps; j++) {
-      eye.lerpVectors(from, to, j / steps);
-      const t = span.closestPointToPointParameter(eye, false);
-      if (t < 0 || t > 1) continue;
-      span.at(t, offset).sub(eye);
-      // Use the same squared beam widths as the volume shader.
-      const radius = (r: number[], spread: number) => {
-        const r2 =
-          (1 - t) * r[i - 1] ** 2 + t * r[i] ** 2 - spread * t * (1 - t);
-        return pupilRadius + Math.sqrt(Math.max(0, r2));
-      };
-      const width = radius(beam.radii, section.spread);
-      const height = beam.line
-        ? radius(beam.heights, section.verticalSpread)
-        : width;
-      const y = offset.dot(section.up);
-      const x2 = offset.lengthSq() - y * y;
-      if (x2 / width ** 2 + (y / height) ** 2 <= 1) return j > 0;
-    }
+  const eye = new V();
+  return segments.some(({ beam, index }) => {
+    for (let j = 0; j <= steps; j++)
+      if (coversEye(eye.lerpVectors(from, to, j / steps), beam, index))
+        return j > 0;
     return false;
   });
+}
+
+// Only the lit, returning part of the handheld beam can reach the eye.
+export function returnsToEye(
+  eye: V,
+  direction: V,
+  rays: ReturnType<typeof shine>,
+) {
+  const travel = new V();
+  return rays.some((beam) =>
+    beam.sections.some(
+      (section, i) =>
+        i > 0 &&
+        section.medium === "air" &&
+        section.weight > 0 &&
+        section.fraction >= 1e-8 &&
+        travel.subVectors(beam.path[i + 1], beam.path[i]).dot(direction) < 0 &&
+        coversEye(eye, beam, i + 1),
+    ),
+  );
 }
 
 // Aim partway up the assembly so the mount and foot both stay in view.

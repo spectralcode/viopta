@@ -11,11 +11,52 @@ import {
   grab,
   jump,
   look,
+  returnsToEye,
   spawn,
   walk,
 } from "./walk";
 
-let warned = false;
+function jokes<T>(lines: T[]) {
+  let last: T;
+  return () => {
+    const choices = lines.filter((line) => line !== last);
+    last = choices[Math.floor(Math.random() * choices.length)];
+    return last;
+  };
+}
+
+const laserJoke = jokes<[string, boolean?]>([
+  ["Free LASIK! Woohoo!"],
+  ["Ouch! That was the good eye!", true],
+  ["I can see the wavelength now."],
+  ["Alignment confirmed."],
+  ["Retina successfully calibrated."],
+  ["New blind spot unlocked!", true],
+  ["Who needs a beam profiler anyway?"],
+  ["The human eye is a remarkably sensitive detector."],
+  ["Safety glasses were in the budget, right?"],
+  ["Looks like my career in optics just got a little darker."],
+]);
+
+const fallJoke = jokes([
+  ["Quantum jump to the ground state!", "Excited state restored."],
+  ["Industry, here I come!", "Your application was unsuccessful."],
+  ["Goodbye, optical engineering!", "Ah, here we go again."],
+  ["I quit academia!", "Your contract has been extended."],
+  [
+    "Finally, a real-world application of gravity.",
+    "Experiment successfully reproduced.",
+  ],
+  ["I’m leaving this field!", "You are still in the field."],
+  ["My PhD ends here!", "Reviewer 2 requests another experiment."],
+  [
+    "I should have gone into software engineering.",
+    "Welcome back to hardware.",
+  ],
+]);
+
+let warned = false,
+  nextFlash = 0;
 
 export function firstPerson(editor: {
   project: () => Project;
@@ -48,13 +89,42 @@ export function firstPerson(editor: {
   hud.hidden = help.hidden = false;
   canvas.focus();
   const scene = view.firstPersonView();
-  const player = spawn(
-    items(),
-    editor.selected,
-    editor.project().beamHeightMm,
-    scene.obstacles(),
-  );
+  const start = () =>
+    spawn(
+      items(),
+      editor.selected,
+      editor.project().beamHeightMm,
+      scene.obstacles(),
+    );
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let player = start();
+  let reply = "",
+    inReflection = false;
   const previous = player.position.clone();
+
+  function flash(text: string, spots = false) {
+    nextFlash = performance.now() + (spots ? 8000 : 4500);
+    editor.notice(text);
+    if (reducedMotion) return;
+    hud.animate(
+      { backgroundColor: ["#fff5ce80", "transparent"] },
+      { duration: 360, easing: "ease-out" },
+    );
+    if (spots)
+      byId("afterimage").animate(
+        [
+          { opacity: 0 },
+          { opacity: 1, offset: 0.04, transform: "translate(0)" },
+          {
+            opacity: 0.6,
+            offset: 0.42,
+            transform: "translate(1.3vmin, -1vmin)",
+          },
+          { opacity: 0, transform: "translate(-0.7vmin, 1.2vmin)" },
+        ],
+        8000,
+      );
+  }
   let aim: ReturnType<typeof scene.aim>;
 
   function render() {
@@ -73,20 +143,28 @@ export function firstPerson(editor: {
         view.update(next);
       }
     }
-    const action = held
-      ? blocked
-        ? "blocked"
-        : "holding"
-      : (tuning?.key ?? "free");
+    const action = reply
+      ? "falling"
+      : held
+        ? blocked
+          ? "blocked"
+          : "holding"
+        : (tuning?.key ?? "free");
     const remaining = prizeUntil - performance.now();
     const prize = remaining > 0;
+    const direction = forward(player);
     aim = scene.aim(
       player.position,
-      forward(player),
+      direction,
       firing,
       action,
       prize && reducedMotion ? 0.1 : 1 - remaining / 2400,
     );
+    const reflected =
+      firing && returnsToEye(player.position, direction, aim.rays);
+    if (reflected && !inReflection && performance.now() >= nextFlash)
+      flash(...laserJoke());
+    inReflection = reflected;
     hud.dataset.mode = prize ? "prize" : tuning ? "adjusting" : action;
     byId("walkTurn").hidden = !locked || (!tuning && (!held || !!held.slide));
     hud.classList.toggle("firing", firing);
@@ -141,14 +219,28 @@ export function firstPerson(editor: {
     const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
     previous.copy(player.position);
     walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
-    if (!warned && entersBeam(previous, player.position, scene.beamSegments)) {
+    if (player.feet < 0) {
+      if (!reply) {
+        finish(true);
+        firing = false;
+        prizeUntil = 0;
+        keys.clear();
+        const [line, response] = fallJoke();
+        reply = response;
+        editor.notice(line);
+      }
+      if (player.feet <= -800) {
+        player = start();
+        editor.notice(reply);
+        reply = "";
+      }
+    } else if (
+      !warned &&
+      time >= nextFlash &&
+      entersBeam(previous, player.position, scene.beamSegments)
+    ) {
       warned = true;
-      if (!reducedMotion)
-        hud.animate(
-          { backgroundColor: ["#fff5ce80", "transparent"] },
-          { duration: 360, easing: "ease-out" },
-        );
-      editor.notice("Don’t look into the laser beam with your remaining eye!");
+      flash("Don’t look into the laser beam with your remaining eye!");
     }
     render();
     last = time;
@@ -180,13 +272,15 @@ export function firstPerson(editor: {
     finish(true);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     editor.notice();
+    hud
+      .getAnimations({ subtree: true })
+      .forEach((animation) => animation.cancel());
     hud.hidden = true;
     document.body.classList.remove("walking");
     scene.exit();
     canvas.focus();
   }
 
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   function interact(adjust = false) {
     if (held || tuning) return finish();
     render();
@@ -225,6 +319,7 @@ export function firstPerson(editor: {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.code === "Escape") return exit();
       e.preventDefault();
+      if (reply) return;
       if (e.repeat && e.code !== "KeyQ" && e.code !== "KeyR") return;
       switch (e.code) {
         case "KeyH":
@@ -275,6 +370,7 @@ export function firstPerson(editor: {
     (e) => {
       e.stopPropagation();
       e.preventDefault();
+      if (reply) return;
       if (!held && !tuning && aim.knob) interact(true);
       turn(-Math.sign(e.deltaY || e.deltaX), e.shiftKey);
     },
@@ -286,12 +382,16 @@ export function firstPerson(editor: {
   function pointer(e: PointerEvent) {
     if (e.target !== canvas) return;
     e.stopPropagation();
+    if (reply) return;
     if (e.type === "pointerdown") {
       if (!locked) canvas.setPointerCapture(e.pointerId);
       if (e.button === 2) rightDrag = 0;
       if (e.button === 0) {
         if (held) finish();
-        else firing = true;
+        else {
+          firing = true;
+          render();
+        }
       }
     } else if (e.type === "pointermove") {
       if (!locked && !(e.buttons & 2)) return;

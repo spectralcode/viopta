@@ -1950,6 +1950,52 @@ body.walking :is(header, aside, footer),
   font-size: 13px;
   pointer-events: none;
 }
+#afterimage {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(
+      ellipse 4vmin 3.4vmin at 51% 49%,
+      #0c0815df 16%,
+      #1b122491 53%,
+      #65faec32 76%,
+      transparent
+    ),
+    radial-gradient(
+      circle 1.15vmin at 46% 45%,
+      #e8ffdd,
+      #6dffe58c 32%,
+      transparent
+    ),
+    radial-gradient(circle 0.6vmin at 45% 47%, #fffbd4, transparent),
+    radial-gradient(
+      circle 1.7vmin at 57% 52%,
+      #ffefb1cc,
+      #ffa3836b 34%,
+      transparent
+    ),
+    radial-gradient(
+      circle 0.9vmin at 55% 40%,
+      #cbd4ff,
+      #ab97ff66 40%,
+      transparent
+    ),
+    radial-gradient(circle 1.25vmin at 48% 58%, #fbffb0ac, transparent);
+}
+#walk[data-mode="falling"] :is(#walkHelp, #reticle) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #walk[data-mode="falling"] {
+    animation: fall 1.6s ease-in both;
+  }
+  @keyframes fall {
+    to {
+      background-color: #050d1dee;
+    }
+  }
+}
 .walk-bar,
 .walk-panel {
   display: flex;

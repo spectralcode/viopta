@@ -17,6 +17,7 @@ import {
   look,
   platforms,
   pointerRay,
+  returnsToEye,
   shine,
   spawn,
   walk,
@@ -40,6 +41,25 @@ test("the pointer crosses the reticle and obeys the law of reflection at the sta
     beam.exit.distanceTo(shot.aim.clone().reflect(beam.spots[0].normal)) < 1e-8,
   );
   assert.deepEqual(items, original);
+});
+
+test("the eye must intercept a returning pointer branch before its stop", () => {
+  const [mirror] = michelson();
+  const face = mirrorPoint(mirror);
+  const direction = new V(1, 0, 0);
+  const eye = face.clone().addScaledVector(direction, -120);
+  const rays = shine(
+    { tip: eye.clone().addScaledVector(direction, 20), aim: direction },
+    [mirror],
+  );
+  assert.ok(returnsToEye(eye, direction, rays));
+  assert.ok(!returnsToEye(eye, direction.clone().negate(), rays));
+  assert.ok(!returnsToEye(eye.clone().setZ(eye.z + 4), direction, rays));
+  assert.ok(!returnsToEye(eye.clone().setX(-1), direction, rays));
+  const tilted = shine({ tip: eye, aim: direction }, [
+    { ...mirror, pitchRad: 0.03 },
+  ]);
+  assert.ok(!returnsToEye(eye, direction, tilted));
 });
 
 test("the pointer stays fixed in view across turns and near and far targets", () => {
@@ -115,9 +135,33 @@ test("Shift doubles walking speed and gives fine movement while editing", () => 
   assert.ok(Math.abs(start.distanceTo(p.position) - 105) < 1e-8);
 });
 
-test("walking respects the table, crouch and jump", () => {
+test("walking and jumping off the table lose support at each edge", () => {
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const p = spawn([], -1, 105);
+    p.yaw = yaw;
+    if (yaw > 0) jump(p);
+    walk(p, new Set(["KeyW", "ShiftLeft"]), 4, []);
+    assert.ok(!p.grounded && p.feet < 0);
+    const speed = p.speedZ;
+    jump(p);
+    assert.equal(p.speedZ, speed);
+    walk(p, new Set(), 2, []);
+    assert.ok(p.feet < -800);
+  }
+});
+
+test("a jump can return over the edge before dropping below the table", () => {
   const p = spawn([], -1, 105);
-  walk(p, new Set(["KeyS", "KeyC"]), 10, []);
+  jump(p);
+  walk(p, new Set(["ShiftLeft", "KeyS"]), 0.2, []);
+  assert.ok(p.position.y < 0 && p.feet > 0);
+  walk(p, new Set(["KeyW"]), 0.6, []);
+  assert.ok(p.grounded && p.feet === 0);
+});
+
+test("crouch, jump and aim at the table", () => {
+  const p = spawn([], -1, 105);
+  walk(p, new Set(["KeyS", "KeyC"]), 0.1, []);
   assert.ok(p.position.y > 0 && p.position.z < p.height);
   jump(p);
   walk(p, new Set(), 0.01, []);

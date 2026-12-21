@@ -2322,7 +2322,7 @@ export function firstPersonView() {
       eye: T.Vector3,
       direction: T.Vector3,
       firing: boolean,
-      action: "free" | "holding" | "blocked" | Knob,
+      action: "free" | "holding" | "blocked" | "falling" | Knob,
       celebration: number,
     ) {
       camera.position.copy(eye);
@@ -2370,9 +2370,11 @@ export function firstPersonView() {
       }
       ray.set(eye, direction);
       const target = action === "free" || firing ? hitModel() : undefined;
-      const tableDistance = direction.z < 0 ? -eye.z / direction.z : Infinity;
+      const tableDistance =
+        direction.z < 0 && eye.z > 0 ? -eye.z / direction.z : Infinity;
       // Allow aiming at the hole rim. The recessed screw is only 4 mm wide.
       const screw =
+        action === "free" &&
         !target &&
         surface.screw.visible &&
         tableDistance < 200 &&
