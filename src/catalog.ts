@@ -1,4 +1,4 @@
-import { glassIndex, type Light } from "./source.ts";
+import type { Light } from "./source.ts";
 import {
   cageHeights,
   cageSlide,
@@ -89,14 +89,13 @@ export const ndTransmission = (a: Assembly) => 10 ** -opticalDensity(a);
 type Profile = {
   radiusMm: number;
   thicknessMm: number;
-  diameterMm: number;
-  plano?: boolean;
+  plano: boolean;
 };
 const lens = (name: string, focalLengthMm?: number, profile?: Profile) =>
   ({
     name,
     type: "Lens",
-    profile,
+    profile: profile && { diameterMm: 25.4, ...profile },
     focalLengthMm,
     mount: "Ref. LMR1/M",
     offset: 22.1,
@@ -104,31 +103,15 @@ const lens = (name: string, focalLengthMm?: number, profile?: Profile) =>
       ? focalLengthMm + " mm focal length"
       : "Adjustable focal length",
   }) as const;
-// Design our own spherical singlets at the helium d line. Estimate a 2 mm
-// edge from the thin-lens sag, then solve the thick lensmaker equation.
-function singlet(f: number, symmetric = false) {
-  const n = glassIndex(587.6),
-    diameterMm = 25.4;
-  const r = (n - 1) * f;
-  const initial = symmetric ? 2 * r : r;
-  const sag = initial - Math.sqrt(initial ** 2 - (diameterMm / 2) ** 2);
-  const thicknessMm =
-    f < 0 ? 3 : Number((2 + (symmetric ? 2 : 1) * sag).toFixed(1));
-  const radiusMm = symmetric
-    ? r * (1 + Math.sqrt(1 - thicknessMm / (n * f)))
-    : r;
-  const name = symmetric
-    ? "Biconvex lens"
-    : f > 0
-      ? "Plano-convex lens"
-      : "Plano-concave lens";
-  return lens(name, f, {
+// Catalog dimensions in mm. The second face is flat or has the opposite radius.
+const plano = (f: number, radiusMm: number, thicknessMm: number) =>
+  lens(f > 0 ? "Plano-convex lens" : "Plano-concave lens", f, {
     radiusMm,
     thicknessMm,
-    diameterMm,
-    plano: !symmetric,
+    plano: true,
   });
-}
+const biconvex = (f: number, radiusMm: number, thicknessMm: number) =>
+  lens("Biconvex lens", f, { radiusMm, thicknessMm, plano: false });
 const microscopy = (
   name: string,
   mount: string,
@@ -406,16 +389,16 @@ export const optics = {
     offset: 25.4,
     description: "Protected gold",
   },
-  LB1471: singlet(50, true),
-  LB1676: singlet(100, true),
-  LA1422: singlet(40),
-  LA1131: singlet(50),
-  LA1608: singlet(75),
-  LA1509: singlet(100),
-  LA1433: singlet(150),
-  LA1708: singlet(200),
-  LC1715: singlet(-50),
-  LC1120: singlet(-100),
+  LB1471: biconvex(50, 50.6, 5.2),
+  LB1676: biconvex(100, 102.4, 3.6),
+  LA1422: plano(40, 20.6, 6.4),
+  LA1131: plano(50, 25.8, 5.3),
+  LA1608: plano(75, 38.6, 4.1),
+  LA1509: plano(100, 51.5, 3.6),
+  LA1433: plano(150, 77.3, 3.1),
+  LA1708: plano(200, 103, 2.8),
+  LC1715: plano(-50, -25.7, 3.5),
+  LC1120: plano(-100, -51.5, 4),
   Generic: lens("Generic lens"),
   ND: {
     name: "Neutral density filter",

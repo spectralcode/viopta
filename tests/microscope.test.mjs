@@ -311,9 +311,9 @@ test("the collection lens cannot stand in for the tube lens and the pinhole stil
 });
 
 test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm", () => {
-  for (const [id, focus] of [
-    ["LB1471", 346.51],
-    ["LA1131", -1352.73],
+  for (const [id, focus, pinhole] of [
+    ["LB1471", 175.79, 784.4],
+    ["LA1131", -1429.18, 782.5],
   ]) {
     const items = confocal();
     items[3] = focusingChoices(items[3]).find((a) => a.optic === id);
@@ -321,7 +321,7 @@ test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm"
     const aligned = refocus(traceFree(items[0], items), items);
     assert.equal(items[4].focusUm, undefined);
     assert(Math.abs(aligned[4].focusUm - focus) < 0.02);
-    assert(Math.abs(aligned[7].axialUm - 782) < 2);
+    assert(Math.abs(aligned[7].axialUm - pinhole) < 0.2);
     const beam = traceFree(aligned[0], aligned);
     const emission = fluorescence(beam, aligned);
     assert(Math.abs(beam.wave.focus) < 0.00001);

@@ -5,16 +5,21 @@ import { optics, standardAssembly } from "../src/catalog.ts";
 import { throughLens, traceFree } from "../src/interference.ts";
 import { glassIndex } from "../src/source.ts";
 
-test("calculated singlets meet their design power and have positive edge thickness", () => {
+test("rounded singlet profiles match nominal focal lengths within 1% and published edge thicknesses", () => {
   const n = glassIndex(587.6);
-  for (const lens of Object.values(optics)) {
+  for (const [id, lens] of Object.entries(optics)) {
     if (!lens.profile) continue;
     const { radiusMm: r, thicknessMm: t, diameterMm: d, plano } = lens.profile;
     const power = (n - 1) / r;
     const inverseF = plano ? power : 2 * power - (t * power ** 2) / n;
-    assert(Math.abs(1 / inverseF - lens.focalLengthMm) < 1e-8);
+    assert(Math.abs(1 / inverseF / lens.focalLengthMm - 1) < 0.01, id);
     const sag = r - Math.sign(r) * Math.sqrt(r * r - (d / 2) ** 2);
-    assert(t - (plano ? 1 : 2) * sag > 1.8);
+    const edge = t - (plano ? 1 : 2) * sag;
+    assert.equal(
+      Number(edge.toFixed(1)),
+      { LC1715: 6.9, LC1120: 5.6 }[id] ?? 2,
+      id,
+    );
   }
 });
 

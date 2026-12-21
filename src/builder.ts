@@ -339,7 +339,7 @@ export function leafOct(heightMm = defaultHeightMm): Assembly[] {
   const drop =
     Math.round(1000 * (spacing + spacing ** 2 / (2 * (run - spacing)))) / 1000;
   const angle = Math.atan2(drop, run);
-  // Stay within both base slots, 0.26 mm short of paraxial focus at 850 nm.
+  // Keep both bases within their slots, just short of paraxial focus at 850 nm.
   const focus = (y: number) => ({
     ...place("LA1422", receiver.xMm - balancedReceiver.diskYMm + 39.25, y),
     rotationRad: -quarter,

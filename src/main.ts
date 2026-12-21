@@ -1508,7 +1508,7 @@ function opticControls(a: Assembly) {
       control("focalLengthMm", "Focal length", focalLength(a)) +
       "Ideal thin lens · Negative values diverge.";
   else if (profile)
-    info = `Crown glass · ${info}<br>Calculated lens profile · Ø${profile.diameterMm} mm`;
+    info = `N-BK7 · ${info} (nominal)<br>Ø${profile.diameterMm} mm · ${profile.thicknessMm} mm center thickness<br>Surface radii · ${profile.radiusMm} mm / ${profile.plano ? "flat" : -profile.radiusMm + " mm"}`;
   addControls(`<div class="prescription">${info}</div>
     <button class="link" id="aimLens">${lens ? "Align lens to beam" : "Align to beam"}</button>
     ${profile?.plano ? '<button id="flipLens" class="link">Flip lens</button>' : ""}`);

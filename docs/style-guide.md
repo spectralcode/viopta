@@ -75,7 +75,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Translation arrows | `moveArrows` | Blue arrows that move the assembly parallel to the table holes along X or Y. |
 | Fine translation | `fineStepMm`, `fineScale` | Move an assembly between grid positions in 1 µm steps or drag at one-tenth speed. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
-| Focal length | `focalLengthMm` | Signed focal length of a generic lens. Positive converges and negative diverges. |
+| Focal length | `focalLengthMm` | Signed focal length. Positive converges and negative diverges. Generic lenses use the entered value. Glass singlets list a nominal value and focus according to their surfaces and wavelength. |
 | Focusing optic | `focusingOptic` | Objective or positive lens that focuses excitation on the sample and collects fluorescence. |
 | Objective | `objectives` | Microscope lens that focuses excitation and collects fluorescence. Its nominal magnification assumes the design tube lens. |
 | Numerical aperture | `na` | Light acceptance of the focusing optic. Display as NA. |
