@@ -5,6 +5,7 @@ import {
   Vector3 as V,
   type Intersection,
   type Object3D,
+  type PerspectiveCamera,
 } from "three";
 import {
   clamp,
@@ -27,6 +28,7 @@ import type { CageSlide } from "./kit.ts";
 import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
+export const floorZ = -800;
 const gravity = 560; // mm/s² at table scale
 function onTable(p: V) {
   p.x = clamp(p.x, margin, table.width - margin);
@@ -108,6 +110,7 @@ export function spawn(
     yaw: Math.atan2(d.y, d.x),
     pitch: Math.asin(d.z),
     height: position.z,
+    velocity: new V(),
     speedZ: 0,
     feet: 0,
     grounded: true,
@@ -157,17 +160,23 @@ export function walk(
   // Keep each step smaller than the feet even at low frame rates.
   const count = Math.max(1, Math.ceil(dt * 60));
   const time = dt / count;
-  const step = new V(key("KeyW") - key("KeyS"), key("KeyA") - key("KeyD"), 0)
+  const desired = new V(key("KeyW") - key("KeyS"), key("KeyA") - key("KeyD"), 0)
     .applyAxisAngle(axis, yaw)
-    .setLength(time * 105 * (fine ? fineScale : shift ? 2 : 1));
+    .setLength(105 * (fine ? fineScale : shift ? 2 : 1));
   let floor = floorAt(position.x, position.y, boxes);
   for (let i = 0; i < count; i++) {
+    // Carry takeoff speed beyond the edge. Steer until the table is out of reach.
+    const { velocity } = player;
+    if (player.grounded || (floor >= 0 && desired.lengthSq()))
+      velocity.copy(desired);
+    else if (floor >= 0 || (player.feet >= 0 && desired.lengthSq()))
+      velocity.lerp(desired, 1 - Math.exp(-14 * time));
     // Walk over baseplates, but clear taller obstacles with a jump.
     const stepHeight = player.grounded ? 11 : 0;
     for (const k of ["x", "y"] as const) {
-      if (!step[k]) continue;
+      if (!velocity[k]) continue;
       const next = position.clone();
-      next[k] += step[k];
+      next[k] += velocity[k] * time;
       const top = floorAt(next.x, next.y, boxes);
       if (top > player.feet + stepHeight) continue;
       position[k] = next[k];
@@ -227,24 +236,17 @@ export function entersBeam(from: V, to: V, segments: BeamSegment[]) {
   });
 }
 
-// Only the lit, returning part of the handheld beam can reach the eye.
-export function returnsToEye(
-  eye: V,
-  direction: V,
-  rays: ReturnType<typeof shine>,
-) {
-  const travel = new V();
-  return rays.some((beam) =>
-    beam.sections.some(
-      (section, i) =>
-        i > 0 &&
-        section.medium === "air" &&
-        section.weight > 0 &&
-        section.fraction >= 1e-8 &&
-        travel.subVectors(beam.path[i + 1], beam.path[i]).dot(direction) < 0 &&
-        coversEye(eye, beam, i + 1),
-    ),
-  );
+// The apparent source lies along the incident ray, looking back toward the light.
+export function beamSpot(camera: PerspectiveCamera, segments: BeamSegment[]) {
+  for (const { beam, index } of segments) {
+    if (!coversEye(camera.position, beam, index)) continue;
+    const point = new V()
+      .subVectors(beam.path[index - 1], beam.path[index])
+      .transformDirection(camera.matrixWorldInverse);
+    if (point.z >= 0) continue;
+    point.applyMatrix4(camera.projectionMatrix);
+    if (Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1) return point;
+  }
 }
 
 // Aim partway up the assembly so the mount and foot both stay in view.

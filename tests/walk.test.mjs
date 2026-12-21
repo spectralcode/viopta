@@ -10,6 +10,7 @@ import { simulate } from "../src/simulation.ts";
 import { tweezers } from "../src/kit.ts";
 import {
   adjustment,
+  beamSpot,
   entersBeam,
   forward,
   grab,
@@ -17,7 +18,6 @@ import {
   look,
   platforms,
   pointerRay,
-  returnsToEye,
   shine,
   spawn,
   walk,
@@ -52,14 +52,43 @@ test("the eye must intercept a returning pointer branch before its stop", () => 
     { tip: eye.clone().addScaledVector(direction, 20), aim: direction },
     [mirror],
   );
-  assert.ok(returnsToEye(eye, direction, rays));
-  assert.ok(!returnsToEye(eye, direction.clone().negate(), rays));
-  assert.ok(!returnsToEye(eye.clone().setZ(eye.z + 4), direction, rays));
-  assert.ok(!returnsToEye(eye.clone().setX(-1), direction, rays));
+  const camera = new PerspectiveCamera(66);
+  const spot = (origin, aim, [beam] = rays) => {
+    camera.position.copy(origin);
+    camera.lookAt(origin.clone().add(aim));
+    camera.updateMatrixWorld();
+    return beamSpot(camera, [{ beam, index: 2 }]);
+  };
+  assert.ok(spot(eye, direction));
+  assert.ok(!spot(eye, direction.clone().negate()));
+  assert.ok(!spot(eye.clone().setZ(eye.z + 4), direction));
+  assert.ok(!spot(eye.clone().setX(-1), direction));
   const tilted = shine({ tip: eye, aim: direction }, [
     { ...mirror, pitchRad: 0.03 },
   ]);
-  assert.ok(!returnsToEye(eye, direction, tilted));
+  assert.ok(!spot(eye, direction, tilted));
+});
+
+test("a stationary eye sees an incoming table beam move across the field of view", () => {
+  const {
+    paths: [beam],
+  } = structuredClone(simulate({ assemblies: michelson(), table }));
+  const camera = new PerspectiveCamera(90, 2);
+  camera.up.set(0, 0, 1);
+  camera.position.set(150, 187.5, 105);
+  const spot = (dy, dz) => {
+    camera.lookAt(149, 187.5 + dy, 105 + dz);
+    camera.updateMatrixWorld();
+    return beamSpot(camera, [{ beam, index: 1 }]);
+  };
+  const center = spot(0, 0);
+  assert.ok(Math.hypot(center.x, center.y) < 1e-8);
+  assert.ok(Math.abs(spot(1, 0).x + 0.5) < 1e-8);
+  assert.ok(Math.abs(spot(0, 0.5).y + 0.5) < 1e-8);
+  assert.ok(!spot(0, 1.1));
+  assert.ok(!spot(2.1, 0));
+  camera.position.z -= 20;
+  assert.ok(!spot(0, 0));
 });
 
 test("the pointer stays fixed in view across turns and near and far targets", () => {
@@ -147,6 +176,25 @@ test("walking and jumping off the table lose support at each edge", () => {
     assert.equal(p.speedZ, speed);
     walk(p, new Set(), 2, []);
     assert.ok(p.feet < -800);
+  }
+});
+
+test("a fall carries takeoff speed even after releasing the keys and turning", () => {
+  for (const run of [false, true]) {
+    const p = spawn([], -1, 105);
+    const keys = new Set(["KeyS"]);
+    if (run) {
+      keys.add("ShiftLeft");
+      jump(p);
+    }
+    walk(p, keys, 0.4, []);
+    assert.ok(p.position.y < 0);
+    const { x, y } = p.position;
+    look(p, Math.PI / 2, 0);
+    walk(p, new Set(), 0.6, []);
+    assert.ok(Math.abs(p.position.y - y + 0.6 * (run ? 210 : 105)) < 1e-8);
+    assert.ok(Math.abs(p.position.x - x) < 1e-8);
+    assert.ok(p.feet < 0);
   }
 });
 

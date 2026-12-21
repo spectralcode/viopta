@@ -1950,6 +1950,34 @@ body.walking :is(header, aside, footer),
   font-size: 13px;
   pointer-events: none;
 }
+#glare,
+#trail {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+#glare {
+  background: radial-gradient(
+    circle at var(--spot),
+    #fff 2vmin,
+    #fffcea 7vmin,
+    #fff5dacf 24vmin,
+    #fff9f29c 75vmin
+  );
+  transition: opacity 0.28s;
+}
+#glare.lit {
+  opacity: 1;
+  transition-duration: 0.12s;
+}
+#trail {
+  filter: blur(0.6vmin);
+  transition: opacity 3s ease-in;
+}
+#trail.lit {
+  opacity: 0.9;
+  transition-duration: 0.16s;
+}
 #afterimage {
   position: absolute;
   inset: 0;
@@ -1983,18 +2011,8 @@ body.walking :is(header, aside, footer),
     ),
     radial-gradient(circle 1.25vmin at 48% 58%, #fbffb0ac, transparent);
 }
-#walk[data-mode="falling"] :is(#walkHelp, #reticle) {
+#walk[data-mode="falling"] :is(#walkHelp, #reticle, #eyeHeight) {
   display: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  #walk[data-mode="falling"] {
-    animation: fall 1.6s ease-in both;
-  }
-  @keyframes fall {
-    to {
-      background-color: #050d1dee;
-    }
-  }
 }
 .walk-bar,
 .walk-panel {
@@ -2003,6 +2021,7 @@ body.walking :is(header, aside, footer),
   gap: 10px;
 }
 .walk-bar {
+  position: relative;
   justify-content: space-between;
 }
 .walk-panel {

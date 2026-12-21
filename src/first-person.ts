@@ -7,11 +7,11 @@ import * as view from "./view";
 import {
   adjustment,
   entersBeam,
+  floorZ,
   forward,
   grab,
   jump,
   look,
-  returnsToEye,
   spawn,
   walk,
 } from "./walk";
@@ -36,6 +36,11 @@ const laserJoke = jokes<[string, boolean?]>([
   ["The human eye is a remarkably sensitive detector."],
   ["Safety glasses were in the budget, right?"],
   ["Looks like my career in optics just got a little darker."],
+]);
+
+const trailJoke = jokes([
+  "Ah, good old retinal laser surgery.",
+  "I smell burnt laser safety goggles.",
 ]);
 
 const fallJoke = jokes([
@@ -88,7 +93,7 @@ export function firstPerson(editor: {
   document.body.classList.add("walking");
   hud.hidden = help.hidden = false;
   canvas.focus();
-  const scene = view.firstPersonView();
+  const scene = view.firstPersonView(onBeam);
   const start = () =>
     spawn(
       items(),
@@ -125,6 +130,54 @@ export function firstPerson(editor: {
         8000,
       );
   }
+  const glare = byId("glare");
+  const trail = byId("trail") as HTMLCanvasElement;
+  const ink = trail.getContext("2d")!;
+  let timer = 0;
+  let spot: { x: number; y: number } | undefined;
+
+  // A stationary beam leaves a disk even if the camera never renders another frame.
+  function mark() {
+    editor.notice(trailJoke());
+    if (!spot || reducedMotion) return;
+    trail.height = 480;
+    trail.width = Math.round(
+      (trail.height * hud.clientWidth) / hud.clientHeight,
+    );
+    ink.lineWidth = 12;
+    ink.lineCap = "round";
+    ink.fillStyle = ink.strokeStyle = "#160f22";
+    ink.beginPath();
+    ink.arc(spot.x * trail.width, spot.y * trail.height, 10, 0, Math.PI * 2);
+    ink.fill();
+    trail.classList.add("lit");
+  }
+
+  function onBeam(point: typeof spot, reflected: boolean) {
+    const previous = spot;
+    spot = point && { x: (1 + point.x) / 2, y: (1 - point.y) / 2 };
+    if (reflected && !inReflection && performance.now() >= nextFlash)
+      flash(...laserJoke());
+    inReflection = reflected;
+    if (!spot) {
+      if (!previous) return;
+      clearTimeout(timer);
+      glare.classList.remove("lit");
+      trail.classList.remove("lit");
+      return;
+    }
+    if (!previous) timer = window.setTimeout(mark, 1200);
+    if (reducedMotion) return;
+    glare.style.setProperty("--spot", `${100 * spot.x}% ${100 * spot.y}%`);
+    glare.classList.add("lit");
+    if (previous && trail.classList.contains("lit")) {
+      ink.beginPath();
+      ink.moveTo(previous.x * trail.width, previous.y * trail.height);
+      ink.lineTo(spot.x * trail.width, spot.y * trail.height);
+      ink.stroke();
+    }
+  }
+
   let aim: ReturnType<typeof scene.aim>;
 
   function render() {
@@ -160,11 +213,6 @@ export function firstPerson(editor: {
       action,
       prize && reducedMotion ? 0.1 : 1 - remaining / 2400,
     );
-    const reflected =
-      firing && returnsToEye(player.position, direction, aim.rays);
-    if (reflected && !inReflection && performance.now() >= nextFlash)
-      flash(...laserJoke());
-    inReflection = reflected;
     hud.dataset.mode = prize ? "prize" : tuning ? "adjusting" : action;
     byId("walkTurn").hidden = !locked || (!tuning && (!held || !!held.slide));
     hud.classList.toggle("firing", firing);
@@ -216,7 +264,7 @@ export function firstPerson(editor: {
 
   function tick(time: number) {
     pending = 0;
-    const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
+    const dt = last ? Math.min((time - last) / 1000, 0.1) : 1 / 60;
     previous.copy(player.position);
     walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
     if (player.feet < 0) {
@@ -224,12 +272,20 @@ export function firstPerson(editor: {
         finish(true);
         firing = false;
         prizeUntil = 0;
-        keys.clear();
         const [line, response] = fallJoke();
         reply = response;
         editor.notice(line);
       }
-      if (player.feet <= -800) {
+      const drop = player.feet / floorZ;
+      if (!reducedMotion) {
+        look(player, 0, dt * Math.min(drop * 2, 0.65));
+        hud.style.backgroundColor = `rgb(5 13 29 / ${drop ** 6})`;
+      }
+      if (drop >= 1) {
+        if (!reducedMotion)
+          hud.animate({ backgroundColor: ["#050d1d", "transparent"] }, 300);
+        hud.style.backgroundColor = "";
+        keys.clear();
         player = start();
         editor.notice(reply);
         reply = "";
@@ -268,6 +324,7 @@ export function firstPerson(editor: {
   }
   function exit() {
     lifetime.abort();
+    onBeam(undefined, false);
     cancelAnimationFrame(pending);
     finish(true);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -275,6 +332,7 @@ export function firstPerson(editor: {
     hud
       .getAnimations({ subtree: true })
       .forEach((animation) => animation.cancel());
+    hud.style.backgroundColor = "";
     hud.hidden = true;
     document.body.classList.remove("walking");
     scene.exit();
@@ -319,7 +377,7 @@ export function firstPerson(editor: {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.code === "Escape") return exit();
       e.preventDefault();
-      if (reply) return;
+      if (reply && !e.code.startsWith("Arrow")) return;
       if (e.repeat && e.code !== "KeyQ" && e.code !== "KeyR") return;
       switch (e.code) {
         case "KeyH":
@@ -382,7 +440,7 @@ export function firstPerson(editor: {
   function pointer(e: PointerEvent) {
     if (e.target !== canvas) return;
     e.stopPropagation();
-    if (reply) return;
+    if (reply && e.type !== "pointermove") return;
     if (e.type === "pointerdown") {
       if (!locked) canvas.setPointerCapture(e.pointerId);
       if (e.button === 2) rightDrag = 0;

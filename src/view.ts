@@ -9,7 +9,14 @@ import {
   makeTable,
   rounded,
 } from "./hardware";
-import { platforms, pointerRay, shine, type BeamSegment } from "./walk";
+import {
+  beamSpot,
+  floorZ,
+  platforms,
+  pointerRay,
+  shine,
+  type BeamSegment,
+} from "./walk";
 import {
   measureDepth,
   releaseDepth,
@@ -118,15 +125,17 @@ const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
-function showPath(beam: BeamPath, group = beams) {
+function showPath(beam: BeamPath, group = beams, segments = beamSegments) {
   const { light, skip, guideNm } = beam;
   // Make single photons and the two half-maximum wavelengths visible only in the view.
-  if (guideNm && paths.getAttribute("aria-pressed") !== "true") return;
+  const visible =
+    group !== beams || paths.getAttribute("aria-pressed") === "true";
+  if (guideNm && !visible) return;
   const power = beam.pair ? 5 : output(light) / (guideNm ? 2 : 1);
   if (!power) return;
   const color = new T.Color(spectrum(guideNm ?? light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
-  if (group !== beams || paths.getAttribute("aria-pressed") === "true") {
+  if (path.length > 1) {
     const oct = light.sweepNm > 0 || beam.line || beam.reference;
     const heights = beam.line ? beam.heights : radii;
     for (let i = skip + 1; i < path.length; i++) {
@@ -141,8 +150,13 @@ function showPath(beam: BeamPath, group = beams) {
         section.medium === "objective"
       )
         continue;
-      if (group === beams && section.medium === "air" && section.weight > 0)
-        beamSegments.push({ beam, index: i });
+      if (
+        section.medium === "air" &&
+        section.weight > 0 &&
+        (group === beams || i > 1)
+      )
+        segments.push({ beam, index: i });
+      if (!visible) continue;
       // The table edge ends the measured path, but it doesn't absorb light.
       const fade = i === path.length - 1 ? beam.fade : 0;
       const length = distance + fade;
@@ -2141,6 +2155,7 @@ export function draw() {
       }
       camera.updateMatrixWorld();
       if (camera !== walkCamera) overlay();
+      else updateGlare?.();
       renderScene();
       if (previews.length) draw();
     });
@@ -2282,7 +2297,15 @@ function hitModel() {
 }
 
 const carried: T.Color[] = [];
-export function firstPersonView() {
+let updateGlare: (() => void) | undefined;
+export function firstPersonView(
+  onBeam: (point: T.Vector3 | undefined, reflected: boolean) => void,
+) {
+  const returns: BeamSegment[] = [];
+  updateGlare = () => {
+    const reflected = beamSpot(walkCamera, returns);
+    onBeam(reflected ?? beamSpot(walkCamera, beamSegments), !!reflected);
+  };
   const original = camera;
   const outlineColor = outline.material.color.clone();
   camera = walkCamera;
@@ -2301,7 +2324,44 @@ export function firstPersonView() {
     );
   }
   let prize: T.Group | undefined;
-  scene.add(pointer.root, laser);
+  // A floor gives the player a depth cue when the table leaves the frame.
+  const floor = new T.Mesh(
+    new T.PlaneGeometry(table.width + 7500, table.depth + 7500),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 tile;
+        void main() {
+          tile = position.xy / 225.;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 tile;
+        void main() {
+          vec2 seam = abs(fract(tile + .5) - .5);
+          vec2 shade = smoothstep(vec2(0.), .012 + fwidth(tile), seam);
+          float d = 1. / gl_FragCoord.w;
+          vec3 color = vec3(.34, .39, .44) * (.78 + .22 * min(shade.x, shade.y));
+          gl_FragColor = vec4(color, 1. - smoothstep(700., 3000., d));
+        }`,
+    }),
+  );
+  floor.position.set(table.width / 2, table.depth / 2, floorZ);
+  floor.layers.set(1);
+  const legHeight = -floorZ - 10;
+  const post = new T.CylinderGeometry(23, 23, legHeight, 24).rotateX(
+    Math.PI / 2,
+  );
+  const finish = new T.MeshLambertMaterial({ color: 0x343b45 });
+  for (const x of [45, table.width - 45])
+    for (const y of [45, table.depth - 45]) {
+      const leg = new T.Mesh(post, finish);
+      leg.position.set(x - table.width / 2, y - table.depth / 2, legHeight / 2);
+      leg.layers.set(1);
+      floor.add(leg);
+    }
+  scene.add(pointer.root, laser, floor);
   resize();
   return {
     beamSegments,
@@ -2395,7 +2455,8 @@ export function firstPersonView() {
           ? target.hit
           : undefined;
       const rays = firing ? shine(shot, items, metal) : [];
-      for (const beam of rays) showPath(pathData(beam, table), laser);
+      returns.length = 0;
+      for (const beam of rays) showPath(pathData(beam, table), laser, returns);
       for (const part of laser.children) part.layers.set(1);
       draw();
       const index = target?.index ?? -1;
@@ -2413,10 +2474,12 @@ export function firstPersonView() {
       };
     },
     exit() {
+      updateGlare = undefined;
       carried.length = 0;
       outline.material.color.copy(outlineColor);
       if (prize) scene.remove(prize);
-      scene.remove(pointer.root, laser);
+      scene.remove(pointer.root, laser, floor);
+      dispose(floor);
       dispose(pointer.root);
       dispose(laser);
       camera = original;
