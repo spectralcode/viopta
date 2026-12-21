@@ -11,7 +11,9 @@ import {
   adjustment,
   forward,
   grab,
+  jump,
   look,
+  platforms,
   pointerRay,
   shine,
   spawn,
@@ -84,23 +86,61 @@ test("an external ray follows both turning mirrors and the dichroic down to the 
   assert.ok(beam.path.at(-1).distanceTo(new V(162.5, 162.5, 100)) < 0.001);
 });
 
-test("walking respects the table, crouch, jump and fine movement", () => {
+test("Shift doubles walking speed and gives fine movement while editing", () => {
   const p = spawn([], -1, 105);
   const start = p.position.clone();
   walk(p, new Set(["KeyW", "KeyD", "ShiftLeft"]), 1, []);
+  assert.ok(Math.abs(start.distanceTo(p.position) - 210) < 1e-8);
+  start.copy(p.position);
+  walk(p, new Set(["KeyW", "KeyD", "ShiftRight"]), 1, [], true);
   assert.ok(Math.abs(start.distanceTo(p.position) - 105 * fineScale) < 1e-8);
+  start.copy(p.position);
+  walk(p, new Set(["KeyS"]), 1, []);
+  assert.ok(Math.abs(start.distanceTo(p.position) - 105) < 1e-8);
+});
+
+test("walking respects the table, crouch and jump", () => {
+  const p = spawn([], -1, 105);
   walk(p, new Set(["KeyS", "KeyC"]), 10, []);
   assert.ok(p.position.y > 0 && p.position.z < p.height);
-  p.speedZ = 270;
+  jump(p);
   walk(p, new Set(), 0.01, []);
   assert.ok(p.position.z > p.height);
-  for (let i = 0; i < 100; i++) walk(p, new Set(), 0.01, []);
+  walk(p, new Set(), 2, []);
   assert.equal(p.position.z, p.height);
   look(p, 0, 10);
   const d = forward(p);
   const [beam] = shine(pointerRay(p.position, d, -p.position.z / d.z), []);
   assert.equal(beam.stop, "Table");
   assert.ok(Math.abs(beam.path.at(-1).z) < 1e-8);
+});
+
+test("jump onto a mirror mount, jump again and step off onto its stage", () => {
+  const [mirror] = michelson();
+  const { root } = makeAssembly(mirror, false);
+  const boxes = platforms(root);
+  dispose(root);
+  const p = spawn([mirror], 0, 105, boxes);
+  jump(p);
+  walk(p, new Set(["KeyW"]), 1.4, boxes);
+  assert.ok(p.grounded);
+  assert.equal(p.position.z, 105 + 124);
+  jump(p);
+  walk(p, new Set(), 0.2, boxes);
+  assert.ok(p.feet > 124);
+  const speed = p.speedZ;
+  jump(p);
+  assert.equal(p.speedZ, speed);
+  walk(p, new Set(), 2, boxes);
+  assert.equal(p.feet, 124);
+  walk(p, new Set(["KeyC"]), 0.1, boxes);
+  assert.equal(p.position.z, 124 + 0.46 * 105);
+  walk(p, new Set(["KeyS"]), 0.25, boxes);
+  assert.ok(!p.grounded);
+  walk(p, new Set(), 1, boxes);
+  assert.ok(Math.abs(p.feet - 20.3) < 1e-5);
+  walk(p, new Set(["KeyS"]), 1, boxes);
+  assert.equal(p.feet, 0);
 });
 
 test("grabbing preserves the starting position and turns the whole assembly without drift", () => {

@@ -7,7 +7,7 @@ import {
   makeTable,
   rounded,
 } from "./hardware";
-import { pointerRay, shine } from "./walk";
+import { platforms, pointerRay, shine } from "./walk";
 import {
   measureDepth,
   releaseDepth,
@@ -2011,10 +2011,26 @@ export function firstPersonView() {
   const pointer = makePointer(real);
   const laser = new T.Group();
   const dial = byId("walkKnob");
+  const bounds = new WeakMap<Assembly, T.Box3[]>();
+  function carriedWithSelection(a: Assembly) {
+    const part = items[selected];
+    return (
+      a === part ||
+      (foldMirror(a) && foldMirror(part)) ||
+      (part.kit && cageSlide(a, items)?.support === part)
+    );
+  }
   let prize: T.Group | undefined;
   scene.add(pointer.root, laser);
   resize();
   return {
+    obstacles(holding = false) {
+      return items.flatMap((a, i) => {
+        if (holding && carriedWithSelection(a)) return [];
+        if (!bounds.has(a)) bounds.set(a, platforms(models[i].root));
+        return bounds.get(a)!;
+      });
+    },
     collect() {
       prize = surface.screw.clone();
       prize.traverse((part) => part.layers.set(1));
@@ -2053,11 +2069,7 @@ export function firstPersonView() {
         positionOutline(part);
         outline.material.color.set(action === "blocked" ? 0xff4934 : 0x31caff);
         items.forEach((a, i) => {
-          if (
-            a === part ||
-            (foldMirror(a) && foldMirror(part)) ||
-            (part.kit && cageSlide(a, items)?.support === part)
-          )
+          if (carriedWithSelection(a))
             models[i].colors?.forEach((color) => carried.push(color));
         });
       }

@@ -4,7 +4,7 @@ import { cageSlide } from "./kit";
 import { knobReading, knobs } from "./knobs";
 import type { Project } from "./project";
 import * as view from "./view";
-import { adjustment, forward, grab, look, spawn, walk } from "./walk";
+import { adjustment, forward, grab, jump, look, spawn, walk } from "./walk";
 
 export function firstPerson(editor: {
   project: () => Project;
@@ -18,9 +18,8 @@ export function firstPerson(editor: {
   const target = byId("walkTarget");
   const help = byId("walkHelp");
   const items = () => editor.project().assemblies;
-  const player = spawn(items(), editor.selected, editor.project().beamHeightMm);
   const keys = new Set<string>();
-  const fine = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
+  const shift = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
   const lifetime = new AbortController();
   const options = { capture: true, passive: false, signal: lifetime.signal };
   let locked = false,
@@ -37,12 +36,18 @@ export function firstPerson(editor: {
   hud.hidden = help.hidden = false;
   canvas.focus();
   const scene = view.firstPersonView();
+  const player = spawn(
+    items(),
+    editor.selected,
+    editor.project().beamHeightMm,
+    scene.obstacles(),
+  );
   let aim: ReturnType<typeof scene.aim>;
 
   function render() {
     blocked = undefined;
     if (held) {
-      const next = held.candidate(fine());
+      const next = held.candidate(shift());
       blocked = editor.problem(next);
       const { xMm, yMm, heightMm, rotationRad } = held.part;
       if (
@@ -72,7 +77,8 @@ export function firstPerson(editor: {
     hud.dataset.mode = prize ? "prize" : tuning ? "adjusting" : action;
     byId("walkTurn").hidden = !locked || (!tuning && (!held || !!held.slide));
     hud.classList.toggle("firing", firing);
-    hud.classList.toggle("fine", fine());
+    hud.classList.toggle("shift", shift());
+    byId("walkShift").textContent = held || tuning ? "Fine" : "Run";
     let label = "";
     if (prize) {
       label =
@@ -120,12 +126,11 @@ export function firstPerson(editor: {
   function tick(time: number) {
     pending = 0;
     const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
-    const obstacles = held ? items().filter((a) => a !== held?.start) : items();
-    walk(player, keys, dt, obstacles);
+    walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
     render();
     last = time;
     if (
-      player.lift ||
+      !player.grounded ||
       time < prizeUntil ||
       [...keys].some((k) => k !== "KeyC" && !k.startsWith("Shift"))
     )
@@ -222,7 +227,7 @@ export function firstPerson(editor: {
         case "KeyR":
           return turn(e.code === "KeyQ" ? 1 : -1, e.shiftKey);
         case "Space":
-          if (!player.lift) player.speedZ = 270;
+          jump(player);
           break;
         default:
           if (!/^(Key[WASDC]|ShiftLeft|ShiftRight|Arrow.*)$/.test(e.code))
@@ -278,7 +283,7 @@ export function firstPerson(editor: {
           return;
         }
       }
-      const scale = 0.0025 * (fine() ? fineScale : 1);
+      const scale = 0.0025 * ((held || tuning) && shift() ? fineScale : 1);
       look(player, e.movementX * scale, e.movementY * scale);
     } else {
       if (rightDrag < 4 && e.type === "pointerup" && e.button === 2) interact();

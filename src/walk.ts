@@ -1,6 +1,11 @@
-import { Vector3 as V, type Intersection } from "three";
 import {
-  carriage,
+  Box3,
+  Mesh,
+  Vector3 as V,
+  type Intersection,
+  type Object3D,
+} from "three";
+import {
   clamp,
   fineScale,
   opticType,
@@ -26,21 +31,41 @@ function onTable(p: V) {
   return p;
 }
 
-function occupied(p: V, items: Assembly[], from?: V) {
-  return items.some((a) => {
-    if (p.z > a.heightMm + 30 || a.kit === "handles") return false;
-    const { x, y } = carriage(a);
-    const distance = (v: V) => Math.hypot(v.x - a.xMm - x, v.y - a.yMm - y);
-    // Let the player step out if they land on a part after a jump.
-    return (
-      distance(p) < (a.post ? 25 : 16) &&
-      (!from || distance(p) <= distance(from))
-    );
+// Separate bounds let a player land on the stage beside a taller mirror.
+export function platforms(root: Object3D) {
+  const boxes: Box3[] = [];
+  root.updateWorldMatrix(true, true);
+  root.traverseVisible((part) => {
+    if (!(part instanceof Mesh)) return;
+    const box = new Box3().setFromObject(part);
+    if (box.max.z > 0) boxes.push(box);
   });
+  return boxes;
+}
+
+function floorAt(x: number, y: number, boxes: Box3[]) {
+  const radius = 6;
+  let floor = 0;
+  for (const { min, max } of boxes) {
+    if (
+      max.z > floor &&
+      x >= min.x - radius &&
+      x <= max.x + radius &&
+      y >= min.y - radius &&
+      y <= max.y + radius
+    )
+      floor = max.z;
+  }
+  return floor;
 }
 
 // A slight angle lets the player see the reflected beam on entry.
-export function spawn(items: Assembly[], selected: number, heightMm: number) {
+export function spawn(
+  items: Assembly[],
+  selected: number,
+  heightMm: number,
+  boxes: Box3[] = [],
+) {
   const part = items[selected] ?? items[0];
   const eye = clamp(heightMm, 50, 180);
   const position = onTable(new V(table.width / 2, 36, eye));
@@ -57,7 +82,8 @@ export function spawn(items: Assembly[], selected: number, heightMm: number) {
         new V(0, -135, 0).applyAxisAngle(axis, a.rotationRad + angle).add(face),
       );
       const d = face.clone().sub(start);
-      if (start.z < 24 || d.length() < 60 || occupied(start, items)) continue;
+      if (start.z < 24 || d.length() < 60 || floorAt(start.x, start.y, boxes))
+        continue;
       const hit = nearest(start, d.normalize(), 160, items);
       if (hit.hit === a && hit.kind === "mirror") {
         position.copy(start);
@@ -66,10 +92,10 @@ export function spawn(items: Assembly[], selected: number, heightMm: number) {
       }
     }
   }
-  if (occupied(position, items)) {
+  if (floorAt(position.x, position.y, boxes)) {
     for (let x = margin; x < table.width - margin; x += table.pitch) {
       position.x = x;
-      if (!occupied(position, items)) break;
+      if (!floorAt(position.x, position.y, boxes)) break;
     }
   }
   const d = target.sub(position).normalize();
@@ -79,11 +105,17 @@ export function spawn(items: Assembly[], selected: number, heightMm: number) {
     pitch: Math.asin(d.z),
     height: position.z,
     speedZ: 0,
-    lift: 0,
+    feet: 0,
+    grounded: true,
   };
 }
 
 type Player = ReturnType<typeof spawn>;
+export function jump(player: Player) {
+  if (!player.grounded) return;
+  player.grounded = false;
+  player.speedZ = 460;
+}
 export function look(player: Player, dx: number, dy: number) {
   player.yaw -= dx;
   player.pitch = clamp(player.pitch - dy, -1.52, 1.52);
@@ -101,10 +133,12 @@ export function walk(
   player: Player,
   keys: Set<string>,
   dt: number,
-  items: Assembly[],
+  boxes: Box3[],
+  editing = false,
 ) {
   const key = (k: string) => Number(keys.has(k));
-  const fine = keys.has("ShiftLeft") || keys.has("ShiftRight");
+  const shift = keys.has("ShiftLeft") || keys.has("ShiftRight");
+  const fine = shift && editing;
   const turn = dt * 1.6 * (fine ? fineScale : 1);
   look(
     player,
@@ -112,19 +146,36 @@ export function walk(
     (key("ArrowDown") - key("ArrowUp")) * turn,
   );
   const { position, yaw } = player;
+  // Keep each step smaller than the feet even at low frame rates.
+  const count = Math.max(1, Math.ceil(dt * 60));
+  const time = dt / count;
   const step = new V(key("KeyW") - key("KeyS"), key("KeyA") - key("KeyD"), 0)
     .applyAxisAngle(axis, yaw)
-    .setLength(dt * 105 * (fine ? fineScale : 1));
-  // Slide along obstructions instead of sticking when walking diagonally.
-  for (const k of ["x", "y"] as const) {
-    const next = position.clone();
-    next[k] += step[k];
-    if (!occupied(onTable(next), items, position)) position[k] = next[k];
+    .setLength(time * 105 * (fine ? fineScale : shift ? 2 : 1));
+  const gravity = 560;
+  let floor = floorAt(position.x, position.y, boxes);
+  for (let i = 0; i < count; i++) {
+    // Walk over baseplates, but clear taller obstacles with a jump.
+    const stepHeight = player.grounded ? 11 : 0;
+    for (const k of ["x", "y"] as const) {
+      if (!step[k]) continue;
+      const next = position.clone();
+      next[k] += step[k];
+      onTable(next);
+      const top = floorAt(next.x, next.y, boxes);
+      if (top > player.feet + stepHeight) continue;
+      position[k] = next[k];
+      floor = top;
+    }
+    player.feet += (player.speedZ - (gravity * time) / 2) * time;
+    player.speedZ -= gravity * time;
+    player.grounded = player.feet <= floor + stepHeight && player.speedZ <= 0;
+    if (player.grounded) {
+      player.feet = floor;
+      player.speedZ = 0;
+    }
   }
-  player.speedZ -= 640 * dt;
-  player.lift = Math.max(0, player.lift + player.speedZ * dt);
-  if (!player.lift) player.speedZ = 0;
-  position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.lift;
+  position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.feet;
 }
 
 // Aim partway up the assembly so the mount and foot both stay in view.
