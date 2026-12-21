@@ -62,7 +62,16 @@ import {
 import { lightFor, output, spectrum } from "./source.ts";
 import { band } from "./channels.ts";
 import { knobAngle, type Knob } from "./knobs.ts";
-import { kit, ledLevel, plateMm, slideOffset, turningMirror } from "./kit.ts";
+import {
+  cagePitch,
+  kit,
+  ledLevel,
+  plateMm,
+  slideOffset,
+  turningBlock,
+  turningMirror,
+  turningRotation,
+} from "./kit.ts";
 
 const turn = Math.PI * 2;
 
@@ -956,19 +965,19 @@ export function makeAssembly(
       inner = 0,
     ) => mesh(g, ring(r, inner, length), m, x, y, h);
     const sides = [-1, 1];
+    const blockHalf = turningBlock.size / 2;
+    const offsets = sides.map((i) => (i * cagePitch) / 2);
+    const rodCenters = offsets.flatMap((x) => offsets.map((y) => [x, y]));
     function cage(g: T.Group, h: number, t: number) {
       const s = rounded(-20, -20, 40, 40, 3);
       s.holes.push(bore(12));
-      for (const i of sides)
-        for (const j of sides) s.holes.push(bore(3.1, 20, i * 15, j * 15));
+      for (const [x, y] of rodCenters) s.holes.push(bore(3.1, 20, x, y));
       mesh(g, plate(s, t, edge), black, 0, 0, h);
-      for (const i of sides)
-        for (const j of sides)
-          tube(g, i * 15, j * 15, h - 0.1, 3.8, t + 0.2, steel, 3.1);
+      for (const [x, y] of rodCenters)
+        tube(g, x, y, h - 0.1, 3.8, t + 0.2, steel, 3.1);
     }
     function rods(g: T.Group, h: number, length: number) {
-      for (const i of sides)
-        for (const j of sides) tube(g, i * 15, j * 15, h, 3, length, steel);
+      for (const [x, y] of rodCenters) tube(g, x, y, h, 3, length, steel);
     }
     let updateKit: (data: Assembly) => void = () => {};
     if (id === "handles") {
@@ -1091,7 +1100,17 @@ export function makeAssembly(
         }
         tube(mount, 0, 0, z + i * 18 - 3, 18, 6, anodized, 11);
       }
-      tube(mount, 20, 0, z, 15, 37, black, 11).rotation.y = half;
+      const gap = kit.upper.x - spec.x - blockHalf - 20;
+      tube(
+        mount,
+        20,
+        0,
+        z,
+        15,
+        gap,
+        black,
+        turningBlock.clearRadius,
+      ).rotation.y = half;
       tube(mount, 31, 0, z, 16, 18, anodized, 14).rotation.y = half;
       tube(optic, 0, 0, z, 14, 1.6, glass).rotation.y = -Math.PI / 4;
       if (real) marking(mount, "DICHROIC", 32, 0, -21.6, z);
@@ -1131,43 +1150,143 @@ export function makeAssembly(
           data.cameraShiftMm ?? 0,
         );
     } else if (turningMirror(a)) {
-      const side = id === "upper" ? -1 : 1;
+      const { clearRadius, mirrorRadius, rodDepth } = turningBlock;
+      const s = blockHalf,
+        wall = 4;
       const housing = part("mount", mount);
       housing.position.z = z;
-      housing.rotation.y = side === 1 ? 0 : Math.PI;
+      if (id === "upper") housing.rotation.y = Math.PI;
+      // The two ports face +X and +Z. Both sets of rod locks enter from the sides.
       for (const i of sides) {
-        const s = new T.Shape();
-        s.moveTo(-22, 22);
-        s.lineTo(22, 22);
-        s.lineTo(22, -22);
-        s.closePath();
-        mesh(housing, plate(s, 3, edge), black, 0, i * 19, 0).rotation.x = half;
+        const side = part("mount", housing);
+        side.position.y = i * s;
+        side.rotation.x = half;
+        side.scale.z = -i;
+        const r = s - edge;
+        const cheek = new T.Shape();
+        cheek.moveTo(-r, r - 2);
+        cheek.quadraticCurveTo(-r, r, -r + 2, r);
+        cheek.lineTo(r - 2, r);
+        cheek.quadraticCurveTo(r, r, r, r - 2);
+        cheek.lineTo(r, -r + 2);
+        cheek.quadraticCurveTo(r, -r, r - 2, -r);
+        cheek.lineTo(r - rodDepth, -r);
+        cheek.lineTo(-r, r - rodDepth);
+        cheek.closePath();
+        const hole = i > 0 ? 2 : 3;
+        cheek.holes.push(bore(hole + edge, 32, 6.35, 6.35));
+        tube(side, 6.35, 6.35, -wall - 1, hole + 0.6, 1, dark);
+        const lock = s - rodDepth / 2;
+        for (const offset of offsets) {
+          for (const [x, y] of [
+            [offset, lock],
+            [lock, offset],
+          ]) {
+            cheek.holes.push(bore(1.85 + edge, 24, x, y));
+            bolt(side, x, y, -wall, 1.87, wall - 0.3, steel);
+          }
+        }
+        mesh(side, plate(cheek, wall, edge), black, 0, 0, -wall);
       }
-      tube(housing, 0, 0, 16, 16, 8, black, 11);
-      tube(housing, 16, 0, 0, 16, 7, black, 11).rotation.y = half;
-      if (side === 1) {
-        tube(housing, 0, 0, 24, 15, 27, anodized, 11);
-        tube(housing, 0, 0, 29, 16, 16, black, 14);
-      }
-      const back = part("mount", housing);
-      back.rotation.y = Math.PI / 4;
-      pad(back, 0, 0, -10, 49, 42, 5);
-      tube(back, 0, 0, -5, 13, 5, steel).name = "mirror";
-      tube(back, 0, 0, -12, 9, 2, steel);
-      for (const i of sides) {
-        const k = addKnob(back, i > 0 ? "yawRad" : "pitchRad", 8, 5);
-        k.position.set(17 * i, -10, -10);
-        k.rotation.x = Math.PI;
-        mesh(k, ring(5, 0, 8, true), steel);
-        tube(k, 0, 0, 8, 2, 0.6, dark);
-      }
-      updateKit = (data) =>
-        back.rotation.set(
-          0,
-          Math.PI / 4 + (data.pitchRad ?? 0),
-          data.yawRad ?? 0,
-          "ZYX",
+      for (const angle of [0, half]) {
+        const port = part("mount", housing);
+        port.rotation.y = angle;
+        port.translateZ(s);
+        const inset = angle ? 5 : 0;
+        const face = rounded(
+          -s + inset + edge,
+          wall - s + edge,
+          2 * (s - edge) - inset,
+          2 * (s - wall - edge),
+          0.7,
         );
+        face.holes.push(bore(13.15 + edge, 64));
+        for (const [x, y] of rodCenters) {
+          face.holes.push(bore(3.05 + edge, 32, x, y));
+          tube(port, x, y, -rodDepth - 0.8, 3.55, 0.8, dark);
+          tube(port, x, y, -rodDepth, 3.55, 1.8, anodized, 3.05);
+        }
+        mesh(port, plate(face, 5, edge), black, 0, 0, -5);
+        tube(port, 0, 0, -5, 13.55, 1.2, anodized, clearRadius);
+        if (real)
+          for (let j = 1; j <= 4; j++)
+            tube(port, 0, 0, -0.8 * j, 13.46, 0.64, anodized, 12.88);
+      }
+      if (id === "lower") {
+        const gap = kit.upper.z - z - turningBlock.size;
+        tube(housing, 0, 0, s, 15, gap, anodized, clearRadius);
+        tube(housing, 0, 0, s + 5, 16, gap - 10, black, 14.9);
+      }
+
+      // Fixed diagonal rim and seats for the three kinematic contacts.
+      const frame = part("mount", housing);
+      frame.rotation.y = (-3 * Math.PI) / 4;
+      const rim = rounded(-29.5, -23.6, 59, 47.2, 1.4);
+      rim.holes.push(rounded(-22.5, -22.5, 45, 45, 5));
+      mesh(frame, plate(rim, 6, edge), black, 0, 0, -1.5);
+      for (const i of sides) {
+        pad(frame, 0, i * 17.6, -5, 50, 7, 3.6, anodized);
+        pad(frame, i * 28, 0, -3, 7, 41, 5);
+      }
+
+      const back = part("mount", mount);
+      back.position.z = z;
+      updateKit = (data) => {
+        const tilt = turningRotation(data);
+        if (id === "lower") tilt.y -= Math.PI;
+        back.rotation.copy(tilt);
+      };
+      const seat = rounded(-21.3, -21.3, 42.6, 42.6, 4);
+      const opening = new T.Path();
+      opening.absellipse(
+        0,
+        0,
+        mirrorRadius * Math.SQRT2 + 0.5,
+        mirrorRadius + 0.5,
+        0,
+        turn,
+        false,
+        0,
+      );
+      seat.holes.push(opening);
+      mesh(back, plate(seat, 5.6, edge, 24), anodized);
+      tube(back, 0, 0, -1, 13.6, 1, black, mirrorRadius - 0.5).scale.x =
+        Math.SQRT2;
+      const blank = new T.Shape();
+      blank.absarc(0, 0, mirrorRadius - edge, 0, turn, false);
+      const substrate = finish(0x686f75, 0.28, 0.56, real, "satin");
+      mesh(back, plate(blank, 5.55, edge, 48), substrate, 0, 0, 0.02).scale.x =
+        Math.SQRT2;
+      const face = mesh(
+        back,
+        new T.ShapeGeometry(blank, 48),
+        finish(0xd0dfed, 0.94, 0.1, real),
+      );
+      face.rotation.x = Math.PI;
+      face.scale.x = Math.SQRT2;
+      face.name = "mirror";
+
+      for (const i of sides) {
+        const x = i * 15.3,
+          y = i * 16.1;
+        tube(back, x, y, -3, 2.35, 13.5, steel);
+        tube(back, x, y, 5.6, 3.6, 1.4, brass, 2.36);
+        const knob = addKnob(back, i > 0 ? "yawRad" : "pitchRad", 7, 4.6);
+        knob.position.set(x, y, 10);
+        mesh(knob, ring(4.6, 2.4, 7, real), black);
+        bolt(knob, 0, 0, 0, 2.45, 6.85, anodized);
+        if (real)
+          mesh(knob, new T.BoxGeometry(0.55, 1.35, 0.25), steel, 0, 3.4, 7);
+      }
+      tube(back, -15.3, 16.1, -3, 2.35, 9, steel);
+      tube(back, -15.3, 16.1, 5.6, 3.9, 1.3, brass, 2.4);
+      bolt(back, -15.3, 16.1, 5.6, 2.6, 1.4, steel);
+      // A bent spring clip grips the back of the optic.
+      pad(back, 15, -14, 5.6, 7, 12, 1.4);
+      pad(back, 15, -8.5, 5.8, 7, 2.2, 3.4);
+      pad(back, 15, -4, 8, 7, 10, 1.2);
+      pad(back, 15, 0, 5.55, 6, 4, 3);
+      bolt(back, 15, -16, 7, 1.9, 1.2, steel);
     } else if (id === "short" || id === "long" || id === "laser") {
       optic.position.z = z;
       optic.rotation.y = half;
@@ -1198,7 +1317,9 @@ export function makeAssembly(
           tube(base, 0, 0, 0, 15, 7, steel);
           tube(mount, 0, 0, 7, 12, 75);
           tube(mount, 0, 0, 82, 6.35, 13, steel);
-          rods(optic, -23, 248);
+          const start =
+            kit.lower.x - spec.x + blockHalf - turningBlock.rodDepth;
+          rods(optic, start, kit.laser.x - spec.x - start);
           cage(optic, 14, 8);
           cage(optic, 136, 9);
           pad(base, 18, 0, 5, 32, 14, 6, steel);

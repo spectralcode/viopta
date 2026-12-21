@@ -1,4 +1,4 @@
-import { Vector3 as V } from "three";
+import { Euler, Vector3 as V } from "three";
 import type { Assembly } from "./catalog.ts";
 import { axis, defaults } from "./source.ts";
 
@@ -14,8 +14,21 @@ const part = (
 ) => ({ name, reference, x, y, z, width, depth, bottom, top });
 const tower = (name: string, reference: string, z: number, span: Pair) =>
   part(name, reference, [162.5, 162.5, z], [45, 45], span);
+export const turningBlock = {
+  size: 48.3,
+  clearRadius: 11.2,
+  mirrorRadius: 12.7,
+  rodDepth: 6.4,
+};
+export const cagePitch = 30;
 const mirror = (name: string, z: number, span: Pair) =>
-  part(name, "KCB1C/M · PF10-03-P01", [242.5, 162.5, z], [50, 45], span);
+  part(
+    name,
+    `KCB1EC/M · ${2 * turningBlock.mirrorRadius} mm elliptical mirror`,
+    [242.5, 162.5, z],
+    [turningBlock.size, turningBlock.size],
+    span,
+  );
 const workingDistanceMm = 0.3;
 const na = 0.8;
 export const objectiveF = 165 / 63;
@@ -240,21 +253,31 @@ export function trapLaser(laser: Assembly, items: Assembly[]) {
   };
 }
 
+export const turningRotation = (a: Assembly) =>
+  new Euler(0, Math.PI / 4 + (a.pitchRad ?? 0), a.yawRad ?? 0, "ZYX");
+
 export function cagePlane(a: Assembly) {
   const id = a.kit;
   const point = new V(a.xMm, a.yMm, a.heightMm);
   if (id === "objective")
     return { point, normal: axis, f: 0, clear: trapPupilMm };
   if (id === "stop") return { point, normal: axis, f: 0, clear: 11.5 };
+  if (turningMirror(a)) {
+    const rotation = turningRotation(a);
+    rotation.z += a.rotationRad;
+    return {
+      point,
+      normal: axis.clone().applyEuler(rotation),
+      major: new V(1, 0, 0).applyEuler(rotation),
+      f: 0,
+      clear: turningBlock.clearRadius,
+    };
+  }
   const f = id === "short" ? 20 : id === "long" || id === "tube" ? tubeF : 0;
-  if (!f && !turningMirror(a) && id !== "splitter") return;
+  if (!f && id !== "splitter") return;
   if (id === "short")
     point.addScaledVector(along(a.rotationRad), a.lensShiftMm ?? 0);
-  const normal = (
-    id === "tube"
-      ? axis.clone()
-      : new V(1, 0, f ? 0 : id === "splitter" ? -1 : 1)
-  )
+  const normal = (id === "tube" ? axis.clone() : new V(1, 0, f ? 0 : -1))
     .normalize()
     .applyAxisAngle(new V(0, 1, 0), a.pitchRad ?? 0)
     .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));

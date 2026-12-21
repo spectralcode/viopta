@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Raycaster, Vector3 as V } from "three";
+import { nearest } from "../src/interference.ts";
 import {
   automaticMeasurement,
   exampleLayout,
@@ -18,11 +20,13 @@ import {
 } from "../src/catalog.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import {
+  cagePlane,
   cageSlide,
   kitIds,
   kitPart,
   kitTable,
   seatPlate,
+  turningBlock,
   tweezers,
 } from "../src/kit.ts";
 import { grab, spawn } from "../src/walk.ts";
@@ -239,6 +243,36 @@ test("camera and trapping paths fail independently", () => {
   assert(!without("motorX").motorX);
   assert(solve("camera", { cameraShiftMm: 4 }).focalPlane > 2);
   assert.equal(solve("stage", { xMm: 187.5 }).stiffness, 0);
+});
+
+test("both ports of each turning mirror expose the traced ellipse and follow the adjusters", () => {
+  for (const id of ["upper", "lower"]) {
+    const a = kitPart(id);
+    const { root, update } = makeAssembly(a, true);
+    root.updateMatrixWorld(true);
+    const { point } = cagePlane(a);
+    const sign = id === "upper" ? 1 : -1;
+    for (const d of [new V(sign, 0, 0), new V(0, 0, sign)]) {
+      const edge = turningBlock.clearRadius - 0.1;
+      for (const offset of [-edge, 0, edge]) {
+        const p = point.clone().addScaledVector(d, -32);
+        p.add(new V(d.z, 0, -d.x).multiplyScalar(offset));
+        const [visible] = new Raycaster(p, d).intersectObject(root);
+        const traced = nearest(p, d, 60, [a]);
+        assert.equal(visible.object.name, "mirror");
+        assert.equal(traced.hit, a);
+        assert(Math.abs(visible.distance - traced.distance) < 1e-6);
+      }
+      const outside = point.clone().addScaledVector(d, -32);
+      outside.y += turningBlock.clearRadius + 0.1;
+      assert(!nearest(outside, d, 60, [a]).hit);
+    }
+    const tilted = { ...a, yawRad: 0.007, pitchRad: -0.005, rotationRad: 0.4 };
+    update(tilted);
+    const normal = root.getObjectByName("mirror").getWorldDirection(new V());
+    assert(Math.abs(normal.dot(cagePlane(tilted).normal)) > 1 - 1e-10);
+    dispose(root);
+  }
 });
 
 test("the Z micrometer moves the slide and each adjustable optic has two attached knobs", () => {

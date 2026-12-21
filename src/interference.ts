@@ -832,12 +832,14 @@ function nextHit(
       const face = s.cage;
       if (!face) continue;
       const t = intersection(p, d, face.point, face.normal);
-      if (
-        t > 0.001 &&
-        t < distance &&
-        p.clone().addScaledVector(d, t).distanceTo(face.point) <= face.clear
-      )
-        select(a, t, "Cage optic", face.normal);
+      if (t > 0.001 && t < distance) {
+        const offset = p.clone().addScaledVector(d, t).sub(face.point);
+        // A circular port projects to an ellipse with a √2 longer major axis at 45°.
+        const r2 =
+          offset.lengthSq() -
+          (face.major ? 0.5 * offset.dot(face.major) ** 2 : 0);
+        if (r2 <= face.clear ** 2) select(a, t, "Cage optic", face.normal);
+      }
       continue;
     }
     const x = s.x - p.x,
