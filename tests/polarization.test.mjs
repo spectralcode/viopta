@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Vector3 } from "three";
 import { assemblyFor, michelson, oct } from "../src/builder.ts";
 import { defaultTable, overlaps } from "../src/catalog.ts";
 import {
+  beamPath,
   incident,
   lensAlignment,
   pattern,
@@ -92,6 +94,53 @@ test("a polarizing splitter separates both components and preserves their total 
   for (const w of weights()) near(w, 0.25);
   wave.plateDeg = 90;
   for (const w of weights()) near(w, 0);
+});
+
+// McWilliam et al., Appendix B, Eqs. B11–B13 with the initial ray along X.
+test("a four-mirror non-planar loop rotates linear polarization by π/2 − α", () => {
+  for (const alpha of [0, Math.PI / 6, Math.PI / 4, Math.PI / 2]) {
+    const beam = beamPath(new Vector3(), michelson()[2]);
+    const d = new Vector3(1, 0, 0);
+    for (const to of [
+      new Vector3(-Math.cos(alpha), Math.sin(alpha), 0),
+      new Vector3(0, 0, 1),
+      new Vector3(0, 1, 0),
+      new Vector3(1, 0, 0),
+    ]) {
+      beam.reflect(d.clone().sub(to).normalize(), d);
+      near(d.distanceTo(to), 0);
+    }
+    near(beam.polarization.hr, Math.sin(alpha));
+    near(beam.polarization.vr, Math.cos(alpha));
+  }
+});
+
+test("a screen analyzer agrees with a separate polarizer after a mirror turn", () => {
+  const [mirror, , source, , screen] = michelson();
+  source.light = { ...defaults, polarizationDeg: 45 };
+  const turn = {
+    ...mirror,
+    stageMm: undefined,
+    centered: true,
+    xMm: screen.xMm,
+    rotationRad: (-3 * Math.PI) / 4,
+  };
+  const detector = { ...screen, rotationRad: Math.PI, yMm: 362.5 };
+  for (const angle of [45, 15, -45]) {
+    const polarizer = {
+      ...plate("Polarizer", turn.xMm, 262.5, angle),
+      rotationRad: Math.PI,
+    };
+    const builtIn = trace([source, turn, { ...detector, analyzerDeg: angle }]);
+    const separate = trace([source, turn, polarizer, detector]);
+    near(builtIn.a.weight, separate.a.weight);
+    near(builtIn.a.weight, Math.cos(((45 + angle) * Math.PI) / 180) ** 2);
+  }
+  source.light.polarizationDeg = 0;
+  turn.pitchRad = 0.01;
+  detector.analyzerDeg = 90;
+  const vertical = Math.sin(2 * turn.pitchRad) ** 2 / 2;
+  near(trace([source, turn, detector]).a.weight, vertical / (1 - vertical));
 });
 
 test("orthogonal OCT returns keep both diode backgrounds but lose the beat", () => {

@@ -76,12 +76,19 @@ export const beamPower = (beam: BeamPower & { light: Light }) =>
   output(beam.light) * throughput(beam);
 export const axis = new V(0, 0, 1);
 
+export function horizontalAxis(direction: V) {
+  const horizontal = axis.clone().cross(direction);
+  // A vertical intermediate leg needs a stable transverse reference.
+  return horizontal.lengthSq() < 1e-20
+    ? horizontal.set(1, 0, 0)
+    : horizontal.normalize();
+}
 export function launch(a: Assembly) {
   const { elevationDeg } = lightFor(a);
   const direction = new V(1, 0, 0)
     .applyAxisAngle(new V(0, 1, 0), (-elevationDeg * Math.PI) / 180)
     .applyAxisAngle(axis, a.rotationRad);
-  const right = axis.clone().cross(direction).normalize();
+  const right = horizontalAxis(direction);
   return { direction, right, up: direction.clone().cross(right) };
 }
 

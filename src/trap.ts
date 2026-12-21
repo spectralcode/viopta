@@ -118,8 +118,7 @@ export function trapOptics(items: Assembly[]) {
         d.addScaledVector(delta, -1 / f).normalize();
         beam.wave.thinLens(f);
       } else {
-        d.reflect(n);
-        beam.reflect(n);
+        beam.reflect(n, d);
       }
     }
     return "Check trap path";

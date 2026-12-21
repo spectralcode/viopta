@@ -94,6 +94,7 @@ import {
   type Light,
   defaults,
   launch,
+  horizontalAxis,
   lightFor,
   output,
   beamPower,
@@ -370,9 +371,25 @@ export function beamPath(start: V, source: Emitter) {
       return r <= clear ? 1 : 0;
     });
   }
-  function reflect(normal: V) {
+  function reflect(normal: V, direction: V) {
     right.reflect(normal);
     up.reflect(normal);
+    // Ideal conductor: reverse the tangential electric field. Express the
+    // reflected horizontal axis in the new transverse frame. Reflection
+    // reverses handedness, so its second column is (s, −c).
+    const h = horizontalAxis(direction).reflect(normal).negate();
+    direction.reflect(normal);
+    const p = beam.polarization;
+    if (!p) return;
+    const out = horizontalAxis(direction);
+    const c = h.dot(out),
+      s = h.dot(direction.clone().cross(out));
+    beam.polarization = {
+      hr: c * p.hr + s * p.vr,
+      hi: c * p.hi + s * p.vi,
+      vr: s * p.hr - c * p.vr,
+      vi: s * p.hi - c * p.vi,
+    };
   }
   function shadow(p: V, d: V, post: Assembly) {
     const side = axis.clone().cross(d).normalize(),
@@ -897,8 +914,8 @@ type Flight = {
   split: () => boolean | undefined;
 };
 function reflectRay({ d, beam }: Flight, normal: V): undefined {
-  d.reflect(normal);
-  beam?.reflect(normal);
+  if (beam) beam.reflect(normal, d);
+  else d.reflect(normal);
 }
 
 function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
@@ -959,7 +976,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
     case "Polarizer": {
       if (!beam) return;
       // Use the physical mount axis on both passes through a folded arm.
-      const angle = (hit.plateDeg ?? 0) * (side.dot(beam.right) < 0 ? -1 : 1);
+      const angle = (hit.plateDeg ?? 0) * (incidence < 0 ? -1 : 1);
       if (hit.optic === "Polarizer") Object.assign(beam, project(beam, angle));
       else if (beam.polarization)
         beam.polarization = retard(beam.polarization, angle, hit.optic);
