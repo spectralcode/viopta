@@ -891,7 +891,7 @@ function display(result: Simulation, pendingVolume?: Assembly) {
   byId("microscope").removeAttribute("aria-busy");
   button("exportPaths").disabled = false;
   const { focus, results } = result;
-  paths.hidden = !result.hasSource && !result.hasKit;
+  paths.hidden = !result.hasSource;
   byId("beamReadout").hidden = paths.hidden;
   showReadings(result);
   detector.show(undefined);

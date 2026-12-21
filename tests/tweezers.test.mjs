@@ -28,7 +28,12 @@ import {
 import { grab, spawn } from "../src/walk.ts";
 import { adjustKnob } from "../src/knobs.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
-import { fieldUm, moveBead, trapOptics } from "../src/trap.ts";
+import { fieldUm, moveBead } from "../src/trap.ts";
+import { simulate } from "../src/simulation.ts";
+
+const run = (assemblies) =>
+  simulate({ assemblies, table: kitTable, measurement: "Trap camera" });
+const trapOptics = (items) => run(items).trap;
 
 const solve = (id, patch) =>
   trapOptics(tweezers().map((a) => (a.kit === id ? { ...a, ...patch } : a)));
@@ -144,9 +149,10 @@ test("vertical cage plates stop at their neighbors and shift the optics with the
 });
 
 test("the expanded beam folds twice, enters the objective and focuses at the sample", () => {
-  const { beam, light, issue, image, stiffness } = trapOptics(
-    tweezers().reverse(),
-  );
+  const {
+    paths: [beam],
+    trap: { light, issue, image, stiffness },
+  } = run(tweezers().reverse());
   assert.equal(issue + image, "");
   assert.equal(light.wavelengthNm, 658);
   assert.equal(light.powerMw, 40);
@@ -180,6 +186,34 @@ test("the expanded beam folds twice, enters the objective and focuses at the sam
     yMm: 162.5,
   };
   assert.equal(trapOptics([...tweezers(), blocker]).stiffness, 0);
+});
+
+test("a filter attenuates the trap and a pickoff sends real power to a detector", () => {
+  const part = (optic, yMm, rotationRad) => ({
+    ...standardAssembly("direct", optic, 115),
+    xMm: 437.5,
+    yMm,
+    rotationRad,
+  });
+  const items = tweezers();
+  const baseline = run(items);
+  const filter = part("ND", 162.5, -Math.PI / 2);
+  const attenuated = run([...items, { ...filter, opticalDensity: 1 }]);
+  assert.ok(
+    Math.abs(attenuated.trap.stiffness / baseline.trap.stiffness - 0.1) < 1e-9,
+  );
+  assert.equal(
+    run([...items, { ...filter, optic: "Excitation" }]).trap.stiffness,
+    0,
+  );
+  const detector = part("Photodiode", 237.5, Math.PI);
+  const pickoff = part("Pickoff", 162.5, -Math.PI / 4);
+  const split = run([...items, pickoff, detector]);
+  assert.ok(
+    Math.abs(split.trap.stiffness / baseline.trap.stiffness - 0.96) < 1e-9,
+  );
+  assert.equal(split.sensors[0].powerMw, 1.6);
+  assert.equal(split.readings[1].incidentMw, split.sensors[0].powerMw);
 });
 
 test("camera and trapping paths fail independently", () => {

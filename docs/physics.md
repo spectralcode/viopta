@@ -38,6 +38,12 @@ In **Michelson**, choose **Add → Polarization → Quarter-wave plate**. Place 
 
 In **AO OCT**, place a quarter-wave plate on a direct mount between the reference collimator and the ND filter. With the default horizontal input, a double pass reduces the depth peak to about 71% at 22.5° and removes it at 45°. The raw spectrum still shows the background. The model eye returns a coherent, polarization-preserving echo for OCT. The laser wavefront sensor collects diffuse light modeled as initially unpolarized. The fibers preserve their local axes. If there are multiple paths, the AO model uses the first illuminated probe path and the first detected return in each arm. The model omits fiber birefringence and tissue depolarization in the coherent signal. It predicts polarization fading in conventional OCT and does not reconstruct [polarization-sensitive OCT](https://pmc.ncbi.nlm.nih.gov/articles/PMC5480584/) contrast.
 
+## Optical tweezers
+
+The 658 nm trap laser follows the same surfaces as an ordinary source. Try a neutral density filter before the beam expander. At OD 1, the modeled stiffness falls to a tenth of its original value. A pickoff can send the reflected branch to a photodetector.
+
+The sample reading includes estimated pupil loss and 78% objective transmission. The trap model uses the first illuminated focus with a two-lens expander. Stiffness is an illustrative harmonic approximation. The camera uses a separate imaging model and the LED sets its brightness.
+
 ## Model limits
 
 [Ray tracing](../src/interference.ts) follows the nearest interaction and branches at splitters. The tracer allows up to six branching decisions and 24 interactions per path (40 for a reference collimator). A limit can truncate a return path. Generic lenses use the thin-lens approximation. Glass singlets use spherical or planar surfaces and a wavelength-dependent refractive index.

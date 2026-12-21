@@ -26,7 +26,7 @@ import {
   type Pair,
   type GhostPlane,
 } from "./ghost.ts";
-import { cagePlane, kit, objectiveF } from "./kit.ts";
+import { cagePlane, kit, objectiveF, trapLaser } from "./kit.ts";
 import {
   diffract,
   fractionIn,
@@ -607,22 +607,27 @@ function throughObjective(
   return true;
 }
 
-export function trapFocus(beam: Path, c: V, d: V) {
-  const x = d.x * objectiveF * 1000;
-  const y = d.y * objectiveF * 1000;
+function trapFocus(beam: Path, c: V, d: V, clear: number) {
+  // Estimate the Gaussian power entering the objective, including its transmission.
+  const offset = c.distanceTo(beam.path.at(-1)!);
+  beam.weight *=
+    0.78 *
+    (1 - Math.exp(-2 * (clear / beam.wave.radius) ** 2)) *
+    Math.exp(-2 * (offset / clear) ** 2);
   const focus =
-    (c.z - kit.objective.z) * 1000 +
-    clamp(1000 * objectiveF ** 2 * beam.wave.curvature, -20, 20);
+    c.z -
+    kit.objective.z +
+    clamp(objectiveF ** 2 * beam.wave.curvature, -0.02, 0.02);
   const waist = new V(
-    c.x + x / 1000,
-    c.y + y / 1000,
-    kit.stage.z + focus / 1000,
+    c.x + d.x * objectiveF,
+    c.y + d.y * objectiveF,
+    kit.stage.z + focus,
   );
-  beam.inside(waist.clone().add(new V(0, 0, 0.3)), "objective");
-  beam.radii[beam.radii.length - 1] = 0.24;
+  const workingDistance = kit.objective.bottom - kit.stage.z;
+  beam.inside(waist.clone().add(new V(0, 0, workingDistance)), "objective");
+  beam.radii[beam.radii.length - 1] = (workingDistance * clear) / objectiveF;
   beam.inside(waist, "glass");
   beam.radii[beam.radii.length - 1] = 0.0004;
-  return { x, y, focus };
 }
 
 function diskCenter(a: Assembly, port?: DetectorPort) {
@@ -1283,14 +1288,20 @@ function interact(
 
   switch (kind) {
     case "Cage optic": {
-      const { point, f } = cagePlane(hit)!;
+      const { point, f, clear } = cagePlane(hit)!;
       if (hit.kit === "objective") {
-        if (beam && d.z < 0) trapFocus(beam, point, d);
+        if (d.z < 0) {
+          if (beam) trapFocus(beam, point, d, clear);
+          return "Sample";
+        }
         return "Objective";
       }
       if (f) {
         d.addScaledVector(p.clone().sub(point), -1 / f).normalize();
-        beam?.thinLens(f);
+        if (beam) {
+          beam.thinLens(f);
+          beam.lensCount++;
+        }
       } else if (
         hit.kit !== "splitter" ||
         lightFor(source).wavelengthNm > 605
@@ -1499,6 +1510,12 @@ export function traceFree(
     branch,
     source,
   };
+}
+
+export function lightSources(items: Assembly[]) {
+  return items
+    .filter((a) => a.optic === "Source" || a.kit === "laser")
+    .map((a) => (a.kit === "laser" ? trapLaser(a, items) : a));
 }
 
 export function traceBranches(
@@ -1776,8 +1793,7 @@ export function refocus(
 
 // Trace once before placement, so an edge-on preview cannot hide the beam.
 export function lensAlignment(items: Assembly[], size: Table) {
-  const paths = items
-    .filter((a) => a.optic === "Source")
+  const paths = lightSources(items)
     .flatMap((a) => traceBranches(a, items, size, true))
     .concat(adaptivePaths(items, size))
     .flatMap((beam) => [beam, ...emissions(beam, items)].map((b) => b.path));
@@ -1980,9 +1996,9 @@ export function trace(
   if (!detector) return;
   return incident(
     detector,
-    items
-      .filter((a) => a.optic === "Source")
-      .flatMap((a) => traceBranches(a, items, size, chiefOnly)),
+    lightSources(items).flatMap((a) =>
+      traceBranches(a, items, size, chiefOnly),
+    ),
   );
 }
 

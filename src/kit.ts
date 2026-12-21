@@ -1,6 +1,6 @@
 import { Vector3 as V } from "three";
 import type { Assembly } from "./catalog.ts";
-import { axis } from "./source.ts";
+import { axis, defaults } from "./source.ts";
 
 // Portable tweezers. Position, footprint and occupied height are in mm.
 // The vertical intervals let independently removable optics share one axis.
@@ -16,6 +16,11 @@ const tower = (name: string, reference: string, z: number, span: Pair) =>
   part(name, reference, [162.5, 162.5, z], [45, 45], span);
 const mirror = (name: string, z: number, span: Pair) =>
   part(name, "KCB1C/M · PF10-03-P01", [242.5, 162.5, z], [50, 45], span);
+const workingDistanceMm = 0.3;
+const na = 0.8;
+export const objectiveF = 165 / 63;
+export const trapPupilMm = na * objectiveF;
+export const tubeF = 100;
 export const kit = {
   handles: part(
     "Portable breadboard",
@@ -41,9 +46,9 @@ export const kit = {
   ),
   objective: tower(
     "63× objective",
-    "63× · NA 0.8 · WD 0.3 mm",
+    `63× · NA ${na} · WD ${workingDistanceMm} mm`,
     145,
-    [100.3, 168],
+    [100 + workingDistanceMm, 168],
   ),
   splitter: tower(
     "Shortpass dichroic",
@@ -218,14 +223,27 @@ export function seatPlate(a: Assembly, items: Assembly[]) {
   return slide ? slide.at(slide.home) : a;
 }
 
-// The trap beam and free-space rays see the same tilted cage optics.
-export const objectiveF = 165 / 63;
+export function trapLaser(laser: Assembly, items: Assembly[]) {
+  const powered = !laser.laserOff && items.some((a) => a.kit === "driver");
+  return {
+    ...laser,
+    rotationRad: laser.rotationRad + Math.PI + (laser.yawRad ?? 0),
+    light: {
+      ...defaults,
+      wavelengthNm: 658,
+      diameterMm: 1.15,
+      powerMw: powered ? (laser.trapMw ?? kitDefaults.trapMw) : 0,
+      elevationDeg: ((laser.pitchRad ?? 0) * 180) / Math.PI,
+    },
+  };
+}
+
 export function cagePlane(a: Assembly) {
   const id = a.kit;
   const point = new V(a.xMm, a.yMm, a.heightMm);
   if (id === "objective")
-    return { point, normal: axis, f: 0, clear: 0.8 * objectiveF };
-  const f = id === "short" ? 20 : id === "long" || id === "tube" ? 100 : 0;
+    return { point, normal: axis, f: 0, clear: trapPupilMm };
+  const f = id === "short" ? 20 : id === "long" || id === "tube" ? tubeF : 0;
   if (!f && !turningMirror(a) && id !== "splitter") return;
   if (id === "short")
     point.addScaledVector(along(a.rotationRad), a.lensShiftMm ?? 0);

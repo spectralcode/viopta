@@ -883,7 +883,7 @@ export function makeAssembly(
       tube(optic, 0, 0, 117, 13, 26, steel, 8);
       tube(optic, 0, 0, 107, 11, 10, steel, 5);
       tube(optic, 0, 0, 111, 11.2, 3, finish(0x2374b8, 0.5, 0.35, real), 9);
-      tube(optic, 0, 0, 100.3, 6, 7, steel, 2.4);
+      tube(optic, 0, 0, kit.objective.bottom, 6, 7, steel, 2.4);
       tube(optic, 0, 0, 101, 2.4, 1, glass);
       tube(optic, 0, 0, 140, 14, 3, black, 8);
       if (real) marking(optic, "63× / 0.8", 15, 0, -13.1, 132);

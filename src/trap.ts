@@ -1,38 +1,27 @@
 import { Vector3 as V } from "three";
 import { clamp, type Assembly } from "./catalog.ts";
 import {
-  cagePlane,
   kit,
   kitDefaults,
   ledLevel,
   objectiveF,
+  trapPupilMm,
+  tubeF,
   slideOffset,
   type KitPart,
 } from "./kit.ts";
-import { beamPath, nearest, trapFocus, xyz } from "./interference.ts";
-import { axis, defaults, launch } from "./source.ts";
+import { type Beam, xyz } from "./interference.ts";
+import { axis, beamPower, defaults } from "./source.ts";
 
-const magnification = 100 / objectiveF;
+const magnification = tubeF / objectiveF;
 export const fieldUm = 4968 / magnification;
-export function trapOptics(items: Assembly[]) {
+export function trapOptics(items: Assembly[], beams: Beam[]) {
   const parts: Partial<Record<KitPart, Assembly>> = {};
   for (const a of items) if (a.kit) parts[a.kit] = a;
-  const others = items.filter((a) => !a.kit);
-  const { laser, driver, objective, splitter, stage, camera, led, tube, stop } =
-    parts;
+  const { laser, driver, objective, stage, camera, led, tube, stop } = parts;
   const objectiveShift = objective ? objective.heightMm - kit.objective.z : 0;
   const tubeShift = tube ? tube.heightMm - kit.tube.z : 0;
   const sensorShift = (camera?.cameraShiftMm ?? 0) - tubeShift;
-  const light = {
-    ...defaults,
-    wavelengthNm: 658,
-    diameterMm: 1.15,
-    powerMw:
-      laser && driver && !laser.laserOff
-        ? (laser.trapMw ?? kitDefaults.trapMw)
-        : 0,
-    elevationDeg: ((laser?.pitchRad ?? 0) * 180) / Math.PI,
-  };
   const point = (a: Assembly) => new V(a.xMm, a.yMm, a.heightMm);
   const origin = objective ? point(objective) : new V();
   const centered = (a?: Assembly) =>
@@ -57,73 +46,36 @@ export function trapOptics(items: Assembly[]) {
         : !brightness
           ? "Check LED and driver"
           : "";
-  const emitter = laser && {
-    ...laser,
-    light,
-    rotationRad: laser.rotationRad + Math.PI + (laser.yawRad ?? 0),
-  };
-  const p = laser ? point(laser) : new V();
-  const beam = emitter && beamPath(p, emitter);
-  const d = emitter ? launch(emitter).direction : new V();
-  let x = 0,
-    y = 0,
-    focus = 0,
-    power = 0;
-  function trace() {
-    if (!beam || !light.powerMw)
-      return driver && laser ? "Laser off" : "Check laser and driver";
-    // Trace through the actual horizontal, rising and descending cage axes.
-    for (const id of [
-      "short",
-      "long",
-      "lower",
-      "upper",
-      "splitter",
-      "objective",
-    ] as const) {
-      const a = parts[id];
-      if (!a) return "Add " + kit[id].name.toLowerCase();
-      const pupil = id === "objective";
-      const { point: c, normal: n, f, clear } = cagePlane(a)!;
-      const distance = c.clone().sub(p).dot(n) / d.dot(n);
-      if (!(distance > 0 && distance < 1000))
-        return "Check " + kit[id].name.toLowerCase();
-      const obstruction = nearest(p, d, distance, others);
-      if (obstruction.hit) {
-        beam.advance(
-          p.addScaledVector(d, obstruction.distance),
-          obstruction.normal,
-        );
-        return "Clear the trap beam path";
-      }
-      p.addScaledVector(d, distance);
-      beam.advance(p, n);
-      const delta = p.clone().sub(c);
-      if (delta.length() > clear)
-        return "Beam misses " + kit[id].name.toLowerCase();
-      if (pupil) {
-        const radius = beam.wave.radius;
-        const fill = Math.min(1, radius / clear);
-        const throughput =
-          (1 - Math.exp(-2 * (clear / radius) ** 2)) *
-          Math.exp(-2 * (delta.length() / clear) ** 2);
-        power = light.powerMw * 0.78 * throughput * fill ** 2;
-        ({ x, y, focus } = trapFocus(beam, c, d));
-        if (!stage || !inView) return "Check sample position";
-        if (!centered(splitter) || Math.hypot(x, y) > fieldUm / 2)
-          return "Align the two turning mirrors";
-        return "";
-      }
-      if (f) {
-        d.addScaledVector(delta, -1 / f).normalize();
-        beam.wave.thinLens(f);
-      } else {
-        beam.reflect(n, d);
-      }
+  const paths = beams.filter((b) => b.source.kit === "laser");
+  const light = paths[0]?.light ?? { ...defaults, powerMw: 0 };
+  const beam = paths.find((b) => b.stop === "Sample" && beamPower(b) > 0);
+  const waist = beam?.path.at(-1);
+  const x = waist ? (waist.x - origin.x) * 1000 : 0;
+  const y = waist ? (waist.y - origin.y) * 1000 : 0;
+  const focus = waist ? (waist.z - kit.stage.z) * 1000 : 0;
+  const fill = beam ? Math.min(1, beam.wave.radius / trapPupilMm) : 0;
+  const power = beam ? beamPower(beam) * fill ** 2 : 0;
+  function check() {
+    if (!laser || !driver) return "Check laser and driver";
+    if (!light.powerMw) return "Laser off";
+    if (!beam || beam.lensCount < 2) {
+      for (const id of [
+        "short",
+        "long",
+        "lower",
+        "upper",
+        "splitter",
+        "objective",
+      ] as const)
+        if (!parts[id]) return "Add " + kit[id].name.toLowerCase();
+      return "Check the trap beam path";
     }
-    return "Check trap path";
+    if (!inView) return "Check sample position";
+    return Math.hypot(x, y) > fieldUm / 2
+      ? "Align the two turning mirrors"
+      : "";
   }
-  const issue = trace();
+  const issue = check();
   const diameter = stage?.beadUm ?? kitDefaults.beadUm;
   // Stokes drag in pN s/µm. kBT at room temperature is about 0.0041 pN µm.
   const drag =
@@ -137,7 +89,6 @@ export function trapOptics(items: Assembly[]) {
     ? 0
     : 0.16 * power * Math.min(1, diameter / 2) * (stage?.cream ? 0.75 : 1);
   return {
-    beam,
     light,
     stage,
     slideOffsetUm: slideOffsetUm && xyz(slideOffsetUm),

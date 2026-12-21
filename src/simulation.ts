@@ -4,6 +4,7 @@ import { automaticMeasurement } from "./builder.ts";
 import type { Project } from "./project.ts";
 import {
   xyz,
+  lightSources,
   traceBranches,
   traceFree,
   incident,
@@ -207,11 +208,10 @@ export function simulate(
   }: Pick<Project, "assemblies" | "table" | "measurement">,
   selectedCamera = -1,
 ) {
-  const sources = items.filter((a) => a.optic === "Source");
+  const sources = lightSources(items);
   const sample = items.find((a) => a.optic === "Slide");
   const sensors = items.filter((a) => a.optic === "Photodiode");
   const cameras = items.filter((a) => a.optic === "Camera");
-  const kit = items.find((a) => a.kit === "laser");
   const ao = items.some(
     (a) => a.optic === "SLD" || a.optic === "FsLaser" || a.optic === "Coupler",
   );
@@ -222,13 +222,6 @@ export function simulate(
     paths.push(pathData(beam, table));
     readings.push(beamReading(beam, start));
   }
-  const trap =
-    kit || measurement === "Trap camera" ? trapOptics(items) : undefined;
-  if (trap?.beam && kit)
-    record(
-      { ...trap.beam, light: trap.light, stop: trap.issue || "Sample" },
-      title(kit),
-    );
   const launches = sources.map((source) => traceBranches(source, items, table));
   const direct = launches.flat();
   const adaptive = ao ? adaptivePaths(items, table) : [];
@@ -302,7 +295,10 @@ export function simulate(
   const status = launches.map((branches) => {
     const [beam] = branches;
     return {
-      index: items.indexOf(beam.source),
+      index:
+        beam.source.kit === "laser"
+          ? items.findIndex((a) => a.kit === "laser")
+          : items.indexOf(beam.source),
       on: !!output(beam.light),
       count: branches.length,
       reached: branches.filter((b) => b.receiver).length,
@@ -318,7 +314,6 @@ export function simulate(
     status,
     hasSource: !!sources.length || ao,
     ao,
-    hasKit: !!kit,
     focus,
     results,
     maxPower,
@@ -347,10 +342,7 @@ export function simulate(
       measurement === "AO spectral OCT"
         ? adaptiveImage(items, adaptive)
         : undefined,
-    trap:
-      trap && measurement === "Trap camera"
-        ? { ...trap, beam: undefined }
-        : undefined,
+    trap: measurement === "Trap camera" ? trapOptics(items, direct) : undefined,
     line: line && { ...line, sampleLens: items.indexOf(line.sampleLens!) },
   };
 }
