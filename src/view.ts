@@ -742,9 +742,6 @@ function updateSimulation() {
   }
   if (volume && (canUseWorker || preview)) {
     byId("microscope").setAttribute("aria-busy", "true");
-    byId("microStatus").textContent = preview
-      ? "Live preview"
-      : "Updating scan…";
     button("exportPaths").disabled = true;
   }
   if (canUseWorker && volume) {
