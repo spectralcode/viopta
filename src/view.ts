@@ -807,17 +807,18 @@ function showScreen(
 let fullDepth = false;
 function showLine(camera: Assembly | undefined, beams: Beam[]) {
   const image = lineImage(camera, beams);
-  const maximum = image.raw.reduce((a, b) => Math.max(a, b), 1e-10);
+  // Fixed camera gain for spectra so a dim return stays dim after clipping.
+  const maximum = image.rangeMm
+    ? 0.07
+    : image.raw.reduce((a, b) => Math.max(a, b), 1e-10);
+  const depthLevel = (value: number) =>
+    Math.max(0, 1 + Math.log10(value / (0.16 * maximum)) / 2.5);
   const paint = (id: string, data: Float32Array, log = false) => {
     const canvas = byId(id) as HTMLCanvasElement;
     const context = canvas.getContext("2d")!;
     const frame = context.createImageData(canvas.width, canvas.height);
-    const max = maximum * (log ? 0.16 : 1);
     for (let i = 0; i < data.length; i++) {
-      const ratio = data[i] / max;
-      const level = log
-        ? Math.max(0, 1 + Math.log10(ratio) / 2.5)
-        : Math.sqrt(ratio);
+      const level = log ? depthLevel(data[i]) : Math.sqrt(data[i] / maximum);
       const j = i * 4;
       frame.data[j] = 6 + 249 * level;
       frame.data[j + 1] = 13 + 242 * level;
@@ -866,7 +867,7 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
   const position = Math.abs(image.scanMm) < 0.005 ? 0 : image.scanMm;
   byId("lineStats").textContent = image.spanMm
     ? `Illumination ${image.illuminationMm.toFixed(2)} mm · Scan ${position.toFixed(2)} mm` +
-      (image.peak > 1e-10
+      (depthLevel(image.peak) > 0
         ? ` · Peak ${Math.round(image.peakMm * 1000)} µm`
         : "")
     : "";

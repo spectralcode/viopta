@@ -1,7 +1,10 @@
 import * as T from "three";
 import {
+  frameHalfMm,
   prismHalfMm,
   scanAngle,
+  slitHeight,
+  slitWidth,
   spectralDefaults,
   sensor,
 } from "./spectral.ts";
@@ -2136,7 +2139,8 @@ export function makeAssembly(
           face(ring(1.3, 0.7, 1), steel, x, 0, z, optic);
       if (real) marking(optic, "CMOS", 19, 0, -25.1, 4);
     } else {
-      const frame = rounded(-17, -17, 34, 34, 2);
+      const h = frameHalfMm;
+      const frame = rounded(-h, -h, 2 * h, 2 * h, 2);
       frame.holes.push(rounded(-11.5, -11.5, 23, 23, 0.6));
       face(plate(frame, 7, edge), anodized, 0, 3.5, 0);
       for (const x of [-14, 14])
@@ -2157,10 +2161,27 @@ export function makeAssembly(
           for (let x = -11; x <= 11; x += 0.7)
             block(optic, 0.055, 0.06, 23, x, 1, 0, silver);
       } else {
-        const gap = (a.slitUm ?? spectralDefaults.slitUm) / 1000;
+        const stop = (24 - slitHeight) / 2;
         for (const sign of [-1, 1])
-          block(optic, 12, 0.8, 24, sign * (6 + gap / 2), 0, 0, steel);
-        mesh(mount, ring(4, 0, 7, true), steel, 0, 0, 17);
+          block(
+            optic,
+            24,
+            0.8,
+            stop,
+            0,
+            0,
+            (sign * (slitHeight + stop)) / 2,
+            steel,
+          );
+        const blades = [-1, 1].map(() =>
+          block(optic, 12, 0.8, slitHeight, 0, 0, 0, steel),
+        );
+        positionOptic = (data) => {
+          const x = 6 + slitWidth(data) / 2;
+          blades[0].position.x = -x;
+          blades[1].position.x = x;
+        };
+        mesh(mount, ring(4, 0, 7, true), steel, 0, 0, h);
       }
     }
   }

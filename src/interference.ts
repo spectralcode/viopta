@@ -11,9 +11,13 @@ import {
 import { cagePlane, kit, objectiveF } from "./kit.ts";
 import {
   diffract,
+  frameHalfMm,
   prismHit,
   scanAngle,
   sensor,
+  slitField,
+  slitHeight,
+  slitWidth,
   spectralDefaults,
   gratingAngle,
 } from "./spectral.ts";
@@ -188,7 +192,7 @@ export function beamPath(start: V, source: Assembly) {
     scanMm: 0,
     lineCenterMm: 0,
     lineRadius: 0,
-    slitWidth: 0,
+    slit: undefined as ReturnType<typeof slitField> | undefined,
     transverse,
     receiver: undefined as Assembly | undefined,
     specimen: undefined as GhostPlane | undefined,
@@ -760,16 +764,20 @@ function nextHit(
       const plane = s.plane ?? opticPlane(a, d);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
-        const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
+        const delta = p.clone().addScaledVector(d, t).sub(plane.point);
+        const radial = delta.length();
+        const radius = lens
+          ? lensMount.radiusMm
+          : a.optic === "Pinhole"
+            ? 18
+            : a.optic === "DelayMirror"
+              ? 63
+              : 22;
         if (
-          radial <
-          (lens
-            ? lensMount.radiusMm
-            : a.optic === "Pinhole"
-              ? 18
-              : a.optic === "DelayMirror"
-                ? 63
-                : 22)
+          a.optic === "Slit"
+            ? Math.max(Math.hypot(delta.x, delta.y), Math.abs(delta.z)) <=
+              frameHalfMm
+            : radial < radius
         ) {
           kind = lens
             ? radial <= lensMount.clearRadiusMm
@@ -904,6 +912,7 @@ function flight(
           beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
           beam.lineCenterMm = p.z - point.z;
           beam.lineRadius = beam.vertical.radius;
+          beam.wave.startImage();
           beam.vertical.startImage();
         }
         beam.weight *= cube ? 0.5 : hit.reflectivity!;
@@ -1092,12 +1101,22 @@ function flight(
           beam.opticalLength -= height ** 2 / (2 * f);
         }
       } else if (hit.optic === "Slit") {
-        const width = (hit.slitUm ?? spectralDefaults.slitUm) / 1000;
-        if (Math.abs(x) > width / 2 || Math.abs(offset.z) > 5)
-          return "Slit blades";
-        if (beam) {
-          beam.slitWidth = width;
-          beam.weight *= Math.min(1, width / (1.25 * beam.wave.radius));
+        const half = slitWidth(hit) / 2;
+        if (!beam) {
+          if (Math.abs(x) > half || Math.abs(offset.z) > slitHeight / 2)
+            return "Slit blades";
+        } else {
+          const projection = Math.abs(d.dot(normal));
+          const slit = slitField(
+            half * projection,
+            x * projection,
+            offset.z,
+            beam.wave,
+            beam.line ? beam.vertical : beam.wave,
+          );
+          if (!beam.dispersion) beam.slit = slit;
+          beam.weight *= slit.transmission;
+          if (slit.transmission < 1e-8) return "Slit blades";
         }
       } else if (hit.optic === "Grating") {
         const dispersion = diffract(

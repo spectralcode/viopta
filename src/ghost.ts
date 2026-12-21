@@ -1,7 +1,7 @@
 import type { Vector3 as V } from "three";
 import { clamp, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
-import { axis, defaults, output } from "./source.ts";
+import { axis, cdf, defaults, output } from "./source.ts";
 import { blur } from "./samples.ts";
 import { shotNoise } from "./shot-noise.ts";
 
@@ -104,9 +104,6 @@ function fern(leaf: GhostPlane, u: number, v: number) {
   return 0.0065 + (background + spot - 0.0065) * Math.exp(-variance / 1200);
 }
 
-// Approximate the normal CDF for the measured 215 ps FWHM timing peak.
-const cdf = (z: number) =>
-  0.5 + 0.5 * Math.tanh(0.797885 * (z + 0.044715 * z ** 3));
 export const bins = 64;
 const fieldUm = 137.5; // Camera field referred to the input of its 40× relay.
 const pitch = fieldUm / bins;

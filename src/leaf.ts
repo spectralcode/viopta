@@ -21,7 +21,12 @@ export function texture(x: number, y: number, layer: number) {
 
 // Synthetic broadleaf in mm of one-way optical depth. The scan follows x
 // along the midrib, y across the blade. See de Wit et al., Figs. 4 and 7.
-export function leafSection(x: number, y: number, infiltrated = false) {
+export function leafSection(
+  x: number,
+  y: number,
+  infiltrated = false,
+  diffuseField?: (depth: number) => number,
+) {
   const local = (pitch: number, layer = 0) =>
     texture(x / pitch, y / pitch, layer);
   const dome = (r: number) => Math.max(0, 1 - r * r) ** 2;
@@ -93,7 +98,7 @@ export function leafSection(x: number, y: number, infiltrated = false) {
   if (!infiltrated)
     for (let i = 0; i < 10; i++) {
       const z = 0.1 + 0.027 * (i + 0.5 + 0.49 * local(0.012, i + 110));
-      add(z, 0.21 * local(0.013, i + 120));
+      add(z, 0.21 * local(0.013, i + 120) * (diffuseField?.(z) ?? 1));
     }
   const norm = Math.sqrt(power);
   for (const echo of echoes) echo[1] /= norm;

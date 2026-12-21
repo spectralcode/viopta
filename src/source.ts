@@ -1,6 +1,10 @@
 import { Vector3 as V } from "three";
 import type { Assembly } from "./catalog";
 
+// Approximate the standard normal cumulative distribution.
+export const cdf = (z: number) =>
+  0.5 + 0.5 * Math.tanh(0.797885 * (z + 0.044715 * z ** 3));
+
 export const defaults = {
   wavelengthNm: 532,
   sweepNm: 0,

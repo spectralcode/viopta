@@ -3,7 +3,14 @@ import { focalLength, isLens, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
 import { shotNoise } from "./shot-noise.ts";
-import { sensor, spectralDefaults, cosine, period } from "./spectral.ts";
+import {
+  sensor,
+  spectralDefaults,
+  cosine,
+  period,
+  slitFraction,
+  slitHeight,
+} from "./spectral.ts";
 import { output } from "./source.ts";
 
 const { columns: n, rows } = sensor;
@@ -15,6 +22,34 @@ const energy = (b?: Beam) =>
   b ? output(b.light) * b.weight * b.transverse.power : 0;
 export const cameraPower = (camera: Assembly, beams: Beam[]) =>
   beams.reduce((p, b) => p + (b.receiver === camera ? energy(b) : 0), 0);
+
+// Propagate the vertical stop to each sensor row. Gaussian coordinates at
+// the two planes have correlation cos(ΔGouy), ±1 at conjugate planes.
+function rowPower(b: Beam, y: number, pitch: number) {
+  const vertical = b.line ? b.vertical : b.wave;
+  const u = (y + b.receiver!.heightMm - b.spot.z) / vertical.radius;
+  const power = energy(b) * gaussian(u);
+  const slit = b.slit;
+  if (!slit || slit.along === 1) return power;
+  const phase = vertical.gouy - slit.verticalGouy;
+  const offset = slit.z + slit.height * u * Math.cos(phase);
+  const blur =
+    slit.height *
+    Math.hypot(Math.sin(phase), pitch / (Math.sqrt(3) * vertical.radius));
+  return (power * slitFraction(slitHeight / 2, offset, blur)) / slit.along;
+}
+
+// At fringe frequency ω (rad/mm), the two copies of the slit field in
+// the optical transfer function separate by λBω/(2π). Only their common
+// opening contributes. B vanishes when the camera images the slit.
+function slitResponse(b: Beam) {
+  const { slit, wave } = b;
+  if (!slit) return () => 1;
+  const shear =
+    (slit.radius * wave.radius * Math.abs(Math.sin(wave.gouy - slit.gouy))) / 4;
+  return (omega: number) =>
+    slitFraction(slit.half - omega * shear, slit.x, slit.radius) / slit.across;
+}
 
 export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   const raw = new Float32Array(rows * n),
@@ -39,6 +74,8 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     .filter((b) => b.receiver === camera && energy(b) > 0)
     .sort((a, b) => energy(b) - energy(a));
   const beam = hits[0];
+  if (!beam && beams.some((b) => b.stop === "Slit blades" && output(b.light)))
+    return warn("Slit blades block the beam. Center the slit on the return.");
   if (!beam)
     return warn(
       beams.some((b) => output(b.light))
@@ -54,14 +91,10 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     (b.spot.y - camera.yMm) * Math.sin(camera.rotationRad);
   const yAt = (row: number) => ((rows - 1) / 2 - row) * pitch;
   const xAt = (col: number) => (col - (n - 1) / 2) * pitch;
-  const vertical = (b: Beam, y: number) =>
-    gaussian(
-      (y + camera.heightMm - b.spot.z) / (b.line ? b.vertical : b.wave).radius,
-    );
   if (!dispersion || !light.bandwidthNm || light.sweepNm) {
     for (const b of hits)
       for (let r = 0; r < rows; r++) {
-        const level = energy(b) * vertical(b, yAt(r));
+        const level = rowPower(b, yAt(r), pitch);
         for (let j = 0; j < n; j++)
           raw[r * n + j] +=
             level *
@@ -117,12 +150,21 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     grid[i] = j + Math.min(1, (k[j] - target) / (k[j] - k[j + 1]));
   }
   const opd = sample && ref ? sample.opticalLength - ref.opticalLength : 0;
-  const sigma =
-    Math.hypot(
-      pitch / Math.sqrt(12),
-      beam.wave.radius / 2,
-      beam.slitWidth / Math.sqrt(12),
-    ) / pitch;
+  // Approximate the lateral radius of diffuse leaf returns by their optical
+  // depth. The slit selects a smaller fraction of this halo than of the core.
+  const slit = sample?.slit;
+  function diffuseField(depth: number) {
+    if (!slit) return 1;
+    const radius = Math.hypot(slit.radius, depth * slit.magnification);
+    return Math.sqrt(slitFraction(slit.half, slit.x, radius) / slit.across);
+  }
+  const sampleResponse = slitResponse(sample ?? beam);
+  const refResponse = slitResponse(ref ?? beam);
+  const sigma = Math.hypot(
+    pitch / Math.sqrt(12),
+    (sample ?? beam).wave.radius / Math.sqrt(8),
+    (ref ?? beam).wave.radius / Math.sqrt(8),
+  );
   const overlap =
     sample && ref
       ? gaussian(
@@ -147,18 +189,20 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
   }
   for (let row = 0; row < rows; row++) {
     const y = yAt(row);
-    const s = sample ? energy(sample) * vertical(sample, y) : 0;
-    const r = ref ? energy(ref) * vertical(ref, y) : 0;
+    const s = sample ? rowPower(sample, y, pitch) : 0;
+    const r = ref ? rowPower(ref, y, pitch) : 0;
     const contrast = 2 * Math.sqrt(s * r) * overlap;
     ac.fill(0);
     quadrature.fill(0);
-    let incoherent = 0;
+    let incoherent = 0,
+      resolved = false;
     if (s > 0) {
       const layers = sample?.octSample?.leaf
         ? leafSection(
             image.scanMm,
             sample.lineCenterMm + (y + camera.heightMm - sample.spot.z) * scale,
             sample.octSample.infiltrated,
+            diffuseField,
           )
         : [[0, 1]];
       for (const [z, amplitude] of layers) {
@@ -168,10 +212,17 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
             image.leafExtentMm,
             Math.abs(delay) / 2,
           );
-        const strength = amplitude * gaussian((sigma * dk * delay) / 2);
+        const omega = Math.abs(dk * delay) / pitch;
+        const strength =
+          amplitude *
+          gaussian((sigma * omega) / 2) *
+          Math.sqrt(sampleResponse(omega) * refResponse(omega));
         // Unresolved fringes lose contrast but still contribute mean power.
         incoherent += amplitude ** 2 - strength ** 2;
-        addEcho(delay, strength);
+        if (strength) {
+          resolved = true;
+          addEcho(delay, strength);
+        }
       }
     }
     for (let i = 0; i < n; i++) {
@@ -184,7 +235,7 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
       );
       ac[i] = raw[pixel] - envelope[i] * base;
     }
-    if (!contrast) continue;
+    if (!contrast || !resolved) continue;
     for (let i = 0; i < n; i++) {
       const j = Math.min(n - 2, Math.floor(grid[i]));
       line[i] =
@@ -210,10 +261,18 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     return warn(
       "Outside the depth range. Move the reference stage toward equal paths.",
     );
+  if (!sample.slit || !ref.slit)
+    return warn(
+      "Unfiltered return. Place the slit at the line focus before the grating.",
+    );
+  const percent = (t: number) =>
+    t < 0.001 ? "<0.1%" : (100 * t).toFixed(1) + "%";
+  if (Math.min(sample.slit.transmission, ref.slit.transmission) < 0.99)
+    return warn(
+      `Slit transmission · Sample ${percent(sample.slit.transmission)} · Reference ${percent(ref.slit.transmission)}. Check centering and focus.`,
+    );
   if (!overlap || image.peak < 1e-10)
     return warn("Low visibility. Check focus, attenuation and alignment.");
-  if (!beam.slitWidth)
-    return warn("Slit missing · Stray light is not modeled.");
   if (sample.clipped || ref.clipped)
     return warn("Some rays miss the sensor. Check focus and apertures.");
   return image;

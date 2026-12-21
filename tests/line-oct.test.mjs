@@ -163,10 +163,16 @@ test("the camera samples a stationary broadband source and a mirror moves the re
   const before = capture(items);
   near(before.peakMm, 0.14, 0.003);
   items.find((a) => a.stageMm !== undefined).stageMm = 0.05;
-  near(capture(items).peakMm, 0.09, 0.003);
+  const moved = capture(items);
+  near(moved.peakMm, 0.09, 0.003);
   optic(items, "ND").opticalDensity = 2;
   const attenuated = capture(items);
-  near(attenuated.power / before.power, 0.505);
+  // The arms have slightly different spot sizes and slit transmissions.
+  const sample = cameraPower(
+    optic(items, "Camera"),
+    moved.beams.filter((b) => b.octSample),
+  );
+  near((attenuated.power - sample) / (moved.power - sample), 0.01);
   assert.ok(attenuated.peak < before.peak * 0.2);
   const withoutRef = capture(items.filter((a) => a.stageMm === undefined));
   assert.ok(withoutRef.raw.some((v) => v > 0));
@@ -226,6 +232,64 @@ test("the galvo scans twice its mechanical angle and the return is descanned", (
   assert.ok(diffuse.peak < moved.peak && diffuse.power < moved.power);
 });
 
+test("the slit passes half the power at a blade edge and clips the corresponding camera rows", () => {
+  const items = lineOct(),
+    slit = optic(items, "Slit");
+  const aligned = capture(items);
+  slit.yMm -= 0.015;
+  const edge = capture(items);
+  near(edge.power / aligned.power, 0.5, 0.001);
+  near(edge.peak / aligned.peak, 0.5, 0.01);
+  slit.yMm -= 0.001;
+  const tail = capture(items);
+  assert.ok(tail.power > 0 && tail.power < edge.power);
+  slit.yMm += 0.016;
+  slit.heightMm += 5;
+  const raised = capture(items);
+  near(raised.power / aligned.power, 0.5);
+  for (const [i, value] of raised.depth.entries())
+    if (i % sensor.rows < 60) assert.equal(value, 0);
+  assert.ok(raised.peak > 0);
+});
+
+test("defocusing the slit suppresses high fringe frequencies before all light is lost", () => {
+  const items = lineOct(),
+    slit = optic(items, "Slit");
+  items.find((a) => a.role === "Sample").leaf = false;
+  const aligned = capture(items);
+  slit.xMm += 25;
+  const defocused = capture(items);
+  assert.ok(defocused.power > 0 && defocused.power < 0.03 * aligned.power);
+  assert.ok(defocused.raw.some(Boolean));
+  assert.equal(defocused.peak, 0);
+  assert.match(defocused.status, /Slit/);
+  slit.slitUm = 500;
+  assert.ok(capture(items).peak > 0);
+  slit.xMm -= 25;
+  near(capture(items).peak / aligned.peak, 1, 0.001);
+});
+
+test("clearing the holder restores unfiltered returns, including diffuse leaf echoes", () => {
+  const items = lineOct(),
+    slit = optic(items, "Slit");
+  const aligned = capture(items);
+  slit.yMm -= 25;
+  const open = capture(items);
+  const removed = capture(items.filter((a) => a !== slit));
+  assert.match(open.status, /Unfiltered/);
+  assert.deepEqual(open.raw, removed.raw);
+  assert.deepEqual(open.depth, removed.depth);
+  assert.ok(open.peak > 0);
+  near(open.peakMm, aligned.peakMm);
+  const tail = (image) =>
+    image.depth
+      .slice(
+        Math.ceil((0.38 * sensor.columns) / (2 * image.rangeMm)) * sensor.rows,
+      )
+      .reduce((sum, a) => sum + a * a, 0);
+  assert.ok(tail(open) > tail(aligned));
+});
+
 test("wavelength shifts the spot across the camera and a blocked slit cannot give a B-scan", () => {
   const items = lineOct();
   const source = items[0],
@@ -242,9 +306,10 @@ test("wavelength shifts the spot across the camera and a blocked slit cannot giv
     return beam.spot;
   });
   assert.ok(spots[0].distanceTo(spots[1]) > 2);
-  optic(items, "Slit").yMm += 1;
+  optic(items, "Slit").yMm -= 1;
   const blocked = capture(items);
   assert.equal(blocked.power, 0);
   assert.equal(blocked.peak, 0);
+  assert.ok(!blocked.raw.some(Boolean) && !blocked.depth.some(Boolean));
   assert.ok(blocked.beams.some((b) => b.stop === "Slit blades"));
 });

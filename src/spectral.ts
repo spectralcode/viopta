@@ -1,5 +1,5 @@
 import { Vector3 as V } from "three";
-import { axis } from "./source.ts";
+import { axis, cdf, type envelope } from "./source.ts";
 import type { Assembly } from "./catalog.ts";
 
 export const spectralDefaults = {
@@ -10,6 +10,45 @@ export const spectralDefaults = {
   scatterDeg: 2,
 };
 export const sensor = { columns: 512, rows: 128 };
+export const frameHalfMm = 17;
+export const slitHeight = 10;
+export const slitWidth = (a: Assembly) =>
+  (a.slitUm ?? spectralDefaults.slitUm) / 1000;
+
+// The 1/e² intensity radius is twice the standard deviation.
+export function slitFraction(half: number, offset: number, radius: number) {
+  if (half <= 0) return 0;
+  return (
+    cdf((2 * (half - offset)) / radius) - cdf((-2 * (half + offset)) / radius)
+  );
+}
+
+type Wave = ReturnType<typeof envelope>;
+export function slitField(
+  half: number,
+  x: number,
+  z: number,
+  wave: Wave,
+  vertical: Wave,
+) {
+  const { radius, gouy } = wave;
+  const across = slitFraction(half, x, radius);
+  const along = slitFraction(slitHeight / 2, z, vertical.radius);
+  return {
+    half,
+    x,
+    z,
+    radius,
+    gouy,
+    magnification: wave.magnification,
+    height: vertical.radius,
+    verticalGouy: vertical.gouy,
+    across,
+    along,
+    transmission: across * along,
+  };
+}
+
 // Quantize phase to within 0.1 mrad when summing millions of OCT phasors.
 export const period = 32768;
 export const cosine = Float64Array.from({ length: period }, (_, i) =>
