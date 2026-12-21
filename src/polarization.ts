@@ -41,6 +41,14 @@ export function reflected(p: Jones | undefined, c = 1, s = 0) {
   };
 }
 
+// A symmetric lossless splitter puts reflection in quadrature with transmission.
+export function splitField(beam: Field, reflect: boolean, reflectance: number) {
+  beam.weight *= reflect ? reflectance : 1 - reflectance;
+  const p = beam.polarization;
+  if (reflect && p)
+    beam.polarization = { hr: -p.hi, hi: p.hr, vr: -p.vi, vi: p.vr };
+}
+
 export function retard(
   p: Jones,
   deg: number,

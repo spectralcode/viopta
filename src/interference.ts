@@ -15,6 +15,7 @@ import {
   project,
   reflected,
   retard,
+  splitField,
 } from "./polarization.ts";
 import { amplitudeAt, spatialField } from "./wave.ts";
 import {
@@ -988,7 +989,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
         if (throughput(beam) && output(lightFor(source)))
           beam.splitterInput ??= beam.polarization;
         Object.assign(beam, project(beam, reflect ? 0 : 90));
-      } else if (beam) beam.weight *= reflect ? 0.04 : 0.96;
+      } else if (beam) splitField(beam, reflect, 0.04);
       if (reflect) reflectRay(ray, normal);
       return;
     }
@@ -1311,10 +1312,10 @@ function interact(
           const extra = hit.glassCube ? (n - 1) * cubeWidthMm : 0;
           beam.splitterLength = beam.opticalLength + extra / 2;
           beam.opticalLength += extra;
-          beam.weight *= 0.5;
         }
         const reflect = ray.split();
         if (reflect === undefined) return "Split limit";
+        if (beam) splitField(beam, reflect, 0.5);
         if (reflect) reflectRay(ray, normal);
         return;
       }
@@ -1932,8 +1933,7 @@ export function incident(
   const light = source ? lightFor(source) : defaults;
   const plane = detectorPlane(detector, light, port);
   const arms = hits.filter((b) => b.source === source);
-  // Keep the sample first for signed OCT delay. Each reflection at a
-  // lossless symmetric cube adds a quarter cycle relative to transmission.
+  // Keep the sample first for signed OCT delay.
   const [a, b] = arms
     .slice(0, 2)
     .sort(
@@ -1942,9 +1942,6 @@ export function incident(
         b.branch.localeCompare(a.branch),
     )
     .map((beam) => {
-      const reflections = beam.branch.split("R").length - 1;
-      const phase =
-        (reflections * Math.PI) / 2 + (beam.octSample ? Math.PI : 0);
       const profile = fieldProfile(beam);
       return {
         ...beam,
@@ -1955,7 +1952,7 @@ export function incident(
         gouy:
           (beam.line
             ? (beam.wave.gouy + beam.vertical.gouy) / 2
-            : beam.wave.gouy) - phase,
+            : beam.wave.gouy) - (beam.octSample ? Math.PI : 0),
         field: detectorField(profile, plane.horizontal),
       };
     });

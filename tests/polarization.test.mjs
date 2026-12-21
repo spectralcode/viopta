@@ -20,6 +20,7 @@ import {
   trace,
   traceBranches,
 } from "../src/interference.ts";
+import { polarizationOverlap } from "../src/polarization.ts";
 import { defaults, sld } from "../src/source.ts";
 import { simulate } from "../src/simulation.ts";
 
@@ -79,6 +80,25 @@ test("double pass through a quarter-wave plate erases fringes and opposite analy
     near(read(-45), 0.5 * (1 - step));
     optic.optic = "HalfWave";
     near(read(), 1 - step);
+  }
+});
+
+test("the splitter sets reflection phase before the beams reach a detector", () => {
+  const [, , source, cube] = michelson();
+  const pickoff = {
+    ...assemblyFor("Pickoff", "direct"),
+    xMm: cube.xMm,
+    yMm: cube.yMm,
+    rotationRad: Math.PI / 4,
+  };
+  for (const [part, reflectance] of [
+    [cube, 0.5],
+    [pickoff, 0.04],
+  ]) {
+    const [t, r] = traceBranches(source, [source, part], defaultTable);
+    near(r.weight, reflectance);
+    near(t.weight + r.weight, 1);
+    near(polarizationOverlap(r, t).phase, Math.PI / 2);
   }
 });
 
