@@ -48,6 +48,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Axial focus shift | `defocusUm` | Nominal focus displacement in the model eye, in µm. |
 | Extra optical path | `fiberTrimMm` | One-way optical path of the sample fiber relative to the reference fiber, in mm. |
 | B-scan | `depth` | Section of optical depth versus lateral position along the line. |
+| Water-infiltrated leaf | `infiltrated` | OCT sample in which water fills the leaf’s air spaces, reducing scattering at internal boundaries. |
 | Field of view (FOV) | `spanMm` | Sample width imaged by the camera rows through the return optics. |
 | Illumination | `illuminationMm` | Full 1/e² width of the line at the sample. |
 | Galvo angle | `scanDeg` | Mechanical angle in degrees. The in-plane reflected beam turns twice as far. |

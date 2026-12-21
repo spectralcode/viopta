@@ -2,11 +2,13 @@ import FFT from "fft.js";
 import { focalLength, isLens, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
+import { shotNoise } from "./shot-noise.ts";
 import { sensor, spectralDefaults, cosine, period } from "./spectral.ts";
 import { output } from "./source.ts";
 
 const { columns: n, rows } = sensor;
 const fft = new FFT(n);
+let noise: Float32Array;
 const tau = 2 * Math.PI;
 const gaussian = (x: number) => Math.exp(-2 * x * x);
 const energy = (b?: Beam) =>
@@ -21,6 +23,7 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     raw,
     depth,
     rangeMm: 0,
+    leafExtentMm: 0,
     scanMm: 0,
     spanMm: 0,
     illuminationMm: 0,
@@ -43,13 +46,8 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
         : "Turn on a broadband source.",
     );
   const { light, dispersion } = beam;
-  const sample = hits.find(
-    (b) => b.source === beam.source && b.route.some((a) => a.role === "Sample"),
-  );
-  const ref = hits.find(
-    (b) =>
-      b.source === beam.source && !b.route.some((a) => a.role === "Sample"),
-  );
+  const sample = hits.find((b) => b.source === beam.source && b.octSample);
+  const ref = hits.find((b) => b.source === beam.source && !b.octSample);
   const pitch = (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
   const center = (b: Beam) =>
     (b.spot.x - camera.xMm) * Math.cos(camera.rotationRad) +
@@ -136,6 +134,9 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     quadrature = new Float64Array(n),
     line = new Float64Array(n),
     spectrum = new Float64Array(2 * n);
+  // Reuse a standard normal frame and scale the variance with photon flux.
+  noise ??= Float32Array.from({ length: raw.length }, shotNoise().normal);
+  const gain = 50000; // Illustrative photoelectrons per unit of spectral intensity.
   function addEcho(delay: number, strength: number) {
     const rounding = delay < 0 ? -0.5 : 0.5;
     for (let i = 0; i < n; i++) {
@@ -153,14 +154,20 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     quadrature.fill(0);
     let incoherent = 0;
     if (s > 0) {
-      const layers = sample?.leaf
+      const layers = sample?.octSample?.leaf
         ? leafSection(
             image.scanMm,
             sample.lineCenterMm + (y + camera.heightMm - sample.spot.z) * scale,
+            sample.octSample.infiltrated,
           )
         : [[0, 1]];
       for (const [z, amplitude] of layers) {
         const delay = opd + 2 * z;
+        if (sample?.octSample?.leaf)
+          image.leafExtentMm = Math.max(
+            image.leafExtentMm,
+            Math.abs(delay) / 2,
+          );
         const strength = amplitude * gaussian((sigma * dk * delay) / 2);
         // Unresolved fringes lose contrast but still contribute mean power.
         incoherent += amplitude ** 2 - strength ** 2;
@@ -169,8 +176,13 @@ export function lineImage(camera: Assembly | undefined, beams: Beam[]) {
     }
     for (let i = 0; i < n; i++) {
       const base = r + s * (ac[i] ** 2 + quadrature[i] ** 2 + incoherent);
-      ac[i] *= envelope[i] * contrast;
-      raw[row * n + i] = envelope[i] * base + ac[i];
+      const pixel = row * n + i;
+      const expected = Math.max(0, envelope[i] * (base + ac[i] * contrast));
+      raw[pixel] = Math.max(
+        0,
+        expected + noise[pixel] * Math.sqrt(expected / gain),
+      );
+      ac[i] = raw[pixel] - envelope[i] * base;
     }
     if (!contrast) continue;
     for (let i = 0; i < n; i++) {

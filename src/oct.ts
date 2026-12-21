@@ -16,10 +16,7 @@ import { output, visibility, type Light } from "./source.ts";
 
 let fft: FFT;
 
-// The stationary spot samples the blade beside the midrib.
-const echoes = leafSection(0, 0);
-const leafDepthMm = Math.max(...echoes.map(([z]) => z));
-function leafField(k: number) {
+function leafField(echoes: number[][], k: number) {
   let re = 0,
     im = 0;
   for (const [depth, amplitude] of echoes) {
@@ -102,9 +99,12 @@ function diode(
   const gain = 2 * scale * Math.sqrt(wa * wb) * visibility(light, delay);
   const arm = a ?? b;
   const background = (sample + reference) * scale;
+  const leaf = a?.octSample?.leaf
+    ? leafSection(a.scanMm, a.lineCenterMm, a.octSample.infiltrated)
+    : undefined;
   return {
     background,
-    leaf: a?.leaf,
+    leaf,
     integrated: detector.role === "Balanced detector",
     outputMm: arm?.splitterLength
       ? arm.opticalLength - arm.splitterLength
@@ -113,8 +113,8 @@ function diode(
     power(k: number, field?: ReturnType<typeof leafField>) {
       const c = Math.cos(k * delay),
         s = Math.sin(k * delay);
-      if (!a?.leaf) return background + gain * (re * c - im * s);
-      const { re: x, im: y } = field ?? leafField(k);
+      if (!leaf) return background + gain * (re * c - im * s);
+      const { re: x, im: y } = field ?? leafField(leaf, k);
       return (
         scale * (sample * (x * x + y * y) + reference) +
         gain * (re * (x * c - y * s) - im * (x * s + y * c))
@@ -176,10 +176,9 @@ function sweep(
   const leaf = positive.leaf || negative.leaf;
   const integrated = positive.integrated;
   const maxDelay = Math.max(
-    ...[positive, negative].flatMap(({ delay, leaf }) => [
-      Math.abs(delay),
-      Math.abs(delay + (leaf ? 2 * leafDepthMm : 0)),
-    ]),
+    ...[positive, negative].flatMap(({ delay, leaf }) =>
+      leaf ? leaf.map(([z]) => Math.abs(delay + 2 * z)) : Math.abs(delay),
+    ),
   );
   // A reflector at depth z contributes cos(2 k z). Reject aliased peaks.
   const binMm = Math.PI / (size * step);
@@ -194,7 +193,7 @@ function sweep(
     const w = linearK
       ? start + i * step
       : k(longest - (sweepNm * i) / (samples - 1));
-    const field = leaf ? leafField(w) : undefined;
+    const field = leaf && leafField(leaf, w);
     signal[reverse ? samples - 1 - i : i] =
       positive.power(w, field) - negative.power(w, field);
   }
@@ -239,7 +238,7 @@ function sweep(
       ? (right - left) / (2 * (2 * profile[peak] - left - right))
       : 0;
   return {
-    leaf,
+    leaf: !!leaf,
     integrated,
     plusPathMm: positive.outputMm,
     minusPathMm: negative.outputMm,

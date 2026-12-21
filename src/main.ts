@@ -1180,14 +1180,26 @@ function densityControls(a: Assembly) {
   );
 }
 function sampleControls(a: Assembly) {
+  const sample = !a.leaf ? "mirror" : a.infiltrated ? "water" : "leaf";
+  const hint = {
+    mirror:
+      "Move the reflector along the sample arm. Depth is measured from equal optical paths.",
+    leaf: "Air spaces scatter light and obscure deeper layers. Try the water-infiltrated leaf to see farther.",
+    water:
+      "Water fills the air spaces in the same leaf. Look for deeper veins and the lower surface.",
+  };
   addControls(`
-    <label class="control">Sample<select id="octSample"><option value="mirror">Single reflector</option><option value="leaf">Plant leaf</option></select></label>
-    <p>${a.leaf ? "Synthetic leaf with surface and internal scattering. Return is the fraction collected back into the beam. The A-scan shows optical depth in air." : "Move the reflector along the sample arm. The A-scan measures depth from equal optical paths."}</p>
+    <label class="control">Sample<select id="octSample"><option value="mirror">Single reflector</option><option value="leaf">Plant leaf</option><option value="water">Water-infiltrated leaf</option></select></label>
+    <p>${hint[sample]}</p>
     ${slider("depth", "Sample depth", Math.round(a.depthMm! * 1000), 0, maxDepthMm * 1000, "µm")}
     ${slider("reflection", a.leaf ? "Collected return" : "Reflectivity", round(a.reflectivity! * 100), 0, 100, "%")}
   `);
-  bindSelect("octSample", a.leaf ? "leaf" : "mirror", (v) =>
-    edit({ ...a, leaf: v === "leaf" }),
+  bindSelect("octSample", sample, (v) =>
+    edit({
+      ...a,
+      leaf: v !== "mirror",
+      infiltrated: v === "water" || undefined,
+    }),
   );
   bindSlider("depth", (v) => ({ ...a, depthMm: v / 1000 }), "1");
   bindSlider("reflection", (v) => ({ ...a, reflectivity: v / 100 }));
@@ -2368,7 +2380,7 @@ const guides: Record<Example, [string, string]> = {
   ],
   "Line-field OCT": [
     "A cylindrical lens illuminates a line on a leaf. A grating spreads the returning interference signal by wavelength across one camera axis. The other axis records position along the line. Each spectrum gives a depth profile.",
-    "Turn the galvo to move the line and compare the resulting cross sections.",
+    "Turn the galvo to scan across the leaf. Under Leaf depth, select Water-infiltrated leaf to reveal the midrib.",
   ],
   "Confocal microscope": [
     "A focused laser excites fluorescent labels in the sample. The dichroic separates the emitted light from the excitation beam. A pinhole rejects out-of-focus light as the spot scans the image.",

@@ -107,10 +107,14 @@ test("the return relay and camera set the field of view independently of beam di
 });
 
 test("the same leaf section has a thicker vascular midrib and weaker deep interfaces", () => {
-  const blade = leafSection(0, 0);
-  const rib = leafSection(0, 0.21);
+  const blade = leafSection(0, 0, true);
+  const rib = leafSection(0, 0.21, true);
+  const untreated = leafSection(0, 0);
   near(blade[0][0], 0);
   near(blade.at(-1)[0], 0.25);
+  near(untreated[0][0], blade[0][0]);
+  // Long scattered paths extend beyond the physical lower wall.
+  assert.ok(untreated.some(([z]) => z > blade.at(-1)[0]));
   assert.ok(rib.at(-1)[0] - rib[0][0] > 0.4);
   for (const echoes of [blade, rib]) {
     near(
@@ -122,8 +126,35 @@ test("the same leaf section has a thicker vascular midrib and weaker deep interf
       echoes.every(([z]) => z >= echoes[0][0] && z <= echoes.at(-1)[0]),
     );
   }
-  assert.notDeepEqual(leafSection(0.04, 0), blade);
-  assert.deepEqual(leafSection(0, 0), blade);
+  assert.notDeepEqual(leafSection(0.04, 0), untreated);
+  assert.deepEqual(leafSection(0, 0), untreated);
+});
+
+test("water infiltration reveals a localized deep midrib in the reconstructed B-scan", () => {
+  const items = lineOct();
+  const untreated = capture(items);
+  items.find((a) => a.role === "Sample").infiltrated = true;
+  const project = {
+    assemblies: items,
+    beamHeightMm: 105,
+    measurement: "Line-field OCT",
+  };
+  const wet = capture(parseProject(serializeProject(project)).assemblies);
+  near(wet.spanMm, untreated.spanMm);
+  near(wet.leafExtentMm, untreated.leafExtentMm);
+  assert.notDeepEqual(wet.raw, untreated.raw);
+  assert.deepEqual(wet.depth, capture(items).depth);
+  // Integrate 400–600 µm of optical depth over equal widths on and off the rib.
+  function deep(image, start) {
+    let power = 0;
+    const step = image.rangeMm / (sensor.columns / 2);
+    for (let z = Math.ceil(0.4 / step); z * step < 0.6; z++)
+      for (let i = start; i < start + 12; i++)
+        power += image.depth[z * sensor.rows + i] ** 2;
+    return power;
+  }
+  assert.ok(deep(wet, 44) > 5 * deep(untreated, 44));
+  assert.ok(deep(wet, 44) > 5 * deep(wet, 70));
 });
 
 test("the camera samples a stationary broadband source and a mirror moves the recovered depth one for one", () => {

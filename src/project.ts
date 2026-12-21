@@ -129,6 +129,7 @@ function validAssembly(v: unknown): v is Assembly {
     centered,
     glassCube,
     leaf,
+    infiltrated,
     opticalDensity,
     ...settings
   } = v;
@@ -162,6 +163,8 @@ function validAssembly(v: unknown): v is Assembly {
   )
     return false;
   if (leaf !== undefined && (typeof leaf !== "boolean" || role !== "Sample"))
+    return false;
+  if (infiltrated !== undefined && (!leaf || typeof infiltrated !== "boolean"))
     return false;
   if (
     opticalDensity !== undefined &&

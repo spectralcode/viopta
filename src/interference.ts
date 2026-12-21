@@ -195,7 +195,7 @@ export function beamPath(start: V, source: Assembly) {
     sensorPlane: undefined as GhostPlane | undefined,
     port: undefined as DetectorPort | undefined,
     splitterLength: 0,
-    leaf: false,
+    octSample: undefined as Assembly | undefined,
     pinhole: undefined as
       | (Aperture & { part: Assembly; axialUm?: number; magnification: number })
       | undefined,
@@ -900,7 +900,7 @@ function flight(
           beam.splitterLength = beam.opticalLength + extra / 2;
           beam.opticalLength += extra;
         } else {
-          beam.leaf = !!hit.leaf;
+          beam.octSample = hit;
           beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
           beam.lineCenterMm = p.z - point.z;
           beam.lineRadius = beam.vertical.radius;
@@ -1736,19 +1736,17 @@ export function incident(
   const arms = hits.filter((b) => b.source === source);
   // Keep the sample first for signed OCT delay. Each reflection at a
   // lossless symmetric cube adds a quarter cycle relative to transmission.
-  const fromSample = (beam: Beam) =>
-    beam.route.some((part) => part.role === "Sample");
   const [a, b] = arms
     .slice(0, 2)
     .sort(
       (a, b) =>
-        Number(fromSample(b)) - Number(fromSample(a)) ||
+        Number(!!b.octSample) - Number(!!a.octSample) ||
         b.branch.localeCompare(a.branch),
     )
     .map((beam) => {
       const reflections = beam.branch.split("R").length - 1;
       const phase =
-        (reflections * Math.PI) / 2 + (fromSample(beam) ? Math.PI : 0);
+        (reflections * Math.PI) / 2 + (beam.octSample ? Math.PI : 0);
       return {
         ...beam,
         lost: beam.clipped,

@@ -804,14 +804,15 @@ function showScreen(
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
 }
+let fullDepth = false;
 function showLine(camera: Assembly | undefined, beams: Beam[]) {
   const image = lineImage(camera, beams);
+  const maximum = image.raw.reduce((a, b) => Math.max(a, b), 1e-10);
   const paint = (id: string, data: Float32Array, log = false) => {
     const canvas = byId(id) as HTMLCanvasElement;
     const context = canvas.getContext("2d")!;
     const frame = context.createImageData(canvas.width, canvas.height);
-    const max =
-      image.raw.reduce((a, b) => Math.max(a, b), 1e-10) * (log ? 0.1 : 1);
+    const max = maximum * (log ? 0.16 : 1);
     for (let i = 0; i < data.length; i++) {
       const ratio = data[i] / max;
       const level = log
@@ -826,13 +827,38 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
     context.putImageData(frame, 0, 0);
   };
   paint("rawFrame", image.raw);
-  paint("sectionFrame", image.depth, true);
+  const depth = button("depthSpan");
+  const section = byId("sectionFrame") as HTMLCanvasElement;
+  // Keep the depth origin fixed. Always show the full range if a leaf echo would be cropped.
+  const fits =
+    image.leafExtentMm > 0 && image.leafExtentMm + 0.015 < image.rangeMm / 2;
+  function drawSection() {
+    const zoom = fits && !fullDepth ? 2 : 1;
+    const range = image.rangeMm / zoom;
+    const data = image.depth.subarray(0, image.depth.length / zoom);
+    const height = data.length / section.width;
+    if (section.height !== height) section.height = height;
+    section.style.aspectRatio =
+      range && image.spanMm
+        ? String(T.MathUtils.clamp(image.spanMm / range, 1.25, 3.2))
+        : "";
+    paint("sectionFrame", data, true);
+    depth.disabled = !fits;
+    depth.textContent = range ? "0–" + range.toFixed(2) + " mm ↓" : "";
+    depth.title = !fits
+      ? "Optical depth in air"
+      : fullDepth
+        ? "Show the near half of the depth range"
+        : "Show full optical depth";
+  }
+  depth.onclick = () => {
+    fullDepth = !fullDepth;
+    drawSection();
+  };
+  drawSection();
   byId("losses").textContent = image.status;
   byId("spectrumSpan").textContent = image.lowNm
     ? Math.round(image.lowNm) + "–" + Math.round(image.highNm) + " nm →"
-    : "";
-  byId("depthSpan").textContent = image.rangeMm
-    ? "0–" + image.rangeMm.toFixed(2) + " mm ↓"
     : "";
   byId("lineFov").textContent = image.spanMm
     ? `FOV ${image.spanMm.toFixed(2)} mm ↔`

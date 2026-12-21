@@ -498,6 +498,7 @@ export type Assembly = Partial<Record<Setting, number>> & {
   optic?: Optic;
   centered?: boolean;
   leaf?: boolean;
+  infiltrated?: boolean;
   glassCube?: boolean;
   focalLengthMm?: number;
   horizontal?: boolean;

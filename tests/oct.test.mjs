@@ -100,10 +100,15 @@ test("two steering mirrors on each side of the PT1 align the reference independe
 
 test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter", () => {
   const items = leafOct();
+  const sample = items.find((a) => a.role === "Sample");
+  const untreated = scan(items);
+  sample.infiltrated = true;
   const initial = scan(items);
   near(initial.peakMm, 0.12, 0.001);
   const at = (result, z) => result.profile[Math.round(z / result.binMm)];
   const surface = at(initial, 0.12);
+  near(untreated.peakMm, 0.12, 0.001);
+  assert.ok(at(initial, 0.37) > 3 * at(untreated, 0.37));
   for (const z of [0.146, 0.225, 0.37])
     assert.ok(at(initial, z) > 0.1 * surface && at(initial, z) < surface);
   const stage = items.findIndex((a) => a.role === "Reference 1");
@@ -120,8 +125,8 @@ test("leaf backscatter produces multiple peaks that follow the PT1 and ND filter
   const dim = scan(items);
   near(dim.plus.b.weight / initial.plus.b.weight, 0.1);
   near(at(dim, 0.12) / at(initial, 0.12), Math.sqrt(0.1), 0.0001);
-  const sample = items.find((a) => a.role === "Sample");
   sample.leaf = false;
+  delete sample.infiltrated;
   assert.ok(at(scan(items), 0.37) < 1e-6);
   sample.reflectivity = 0;
   const dark = scan(items);

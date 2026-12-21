@@ -19,66 +19,83 @@ export function texture(x: number, y: number, layer: number) {
   );
 }
 
-// One-way optical depth in air. The origin is a blade section beside the midrib.
-export function leafSection(x: number, y: number) {
+// Synthetic broadleaf in mm of one-way optical depth. The scan follows x
+// along the midrib, y across the blade. See de Wit et al., Figs. 4 and 7.
+export function leafSection(x: number, y: number, infiltrated = false) {
   const local = (pitch: number, layer = 0) =>
     texture(x / pitch, y / pitch, layer);
-  const rib = (y - 0.21 - 0.09 * x - 0.05 * local(0.7)) / 0.2;
-  const vein = Math.max(0, 1 - rib * rib) ** 2;
-  const surface = 0.023 * local(0.41) + 0.004 * local(0.054) - 0.012 * vein;
-  const thickness = 0.25 + 0.018 * local(0.27) + 0.19 * vein;
-  const epidermis = 0.026 + 0.006 * local(0.046);
-  const palisade = 0.105 + 0.017 * local(0.026);
+  const dome = (r: number) => Math.max(0, 1 - r * r) ** 2;
+  const rib = y - 0.21 - 0.06 * x - 0.06 * local(0.7);
+  const midrib = Math.exp(-((rib / 0.128) ** 2));
+  const side = x + 0.57 * y + 0.052 * local(0.18);
+  const vein = dome((side - Math.round(side / 0.87) * 0.87) / 0.083);
+  const bundle = Math.max(midrib, vein);
+  const surface =
+    0.082 * y +
+    0.024 * local(0.48) +
+    0.007 * local(0.046) -
+    0.012 * dome(rib / 0.21);
+  const thickness =
+    0.19 +
+    0.017 * local(0.28) +
+    0.006 * local(0.048) +
+    Math.max(0.24 * midrib, 0.06 * vein);
+  const epidermis = 0.026 + 0.008 * local(0.044);
+  const palisade = 0.105 + 0.018 * local(0.026);
   const echoes: number[][] = [];
   let power = 0;
+  // Air spaces scramble deeper returns. Water reduces their index contrast.
+  const loss = infiltrated ? 3.4 : 10.5 + 2.4 * local(0.062, 2);
   function add(z: number, amplitude: number) {
-    // Deeper returns lose amplitude on the round trip through the blade.
-    const a = amplitude * Math.exp(-3.2 * z);
+    const a = amplitude * Math.exp(-loss * z);
     echoes.push([surface + z, a]);
     power += a * a;
   }
-  add(0, 0.72 + 0.28 * local(0.033, 1));
-  add(epidermis, -0.36 + 0.16 * local(0.05, 2));
-  // Closely packed palisade cells above the more porous spongy mesophyll.
-  add(palisade, 0.32 * (1 - vein));
-  for (let i = 1; i <= 6; i++) {
+
+  // Unresolved cuticle and epidermal walls interfere at the surface.
+  add(0, 0.49 + 0.35 * local(0.022, 1));
+  add(0.0015 + 0.0007 * local(0.018), -0.38);
+  add(epidermis, -0.33 + 0.25 * local(0.043, 3));
+  const column = 0.5 + 0.48 * local(0.024, 4);
+  for (let i = 0; i < 7; i++) {
     const z =
-      epidermis + ((palisade - epidermis) * (i + 0.48 * local(0.024, i))) / 7;
-    add(z, 0.28 * local(0.021, i + 10) * (1 - vein));
+      epidermis +
+      ((palisade - epidermis) * (i + 0.6 + 0.58 * local(0.021, i + 5))) / 7;
+    add(z, (0.18 + 0.38 * column) * local(0.017, i + 12));
   }
-  // Opposite signs at the two interfaces of each air space. A section
-  // near its edge cuts a shorter chord or misses the cavity entirely.
-  for (let i = 0; i < 4; i++) {
+  add(palisade, 0.28 * (1 - 0.7 * bundle) + 0.22 * local(0.024, 19));
+
+  // Shorter chords at the margins of irregular air spaces. The two
+  // boundaries have opposite signs and fade as the cavities fill with water.
+  for (let i = 0; i < 3; i++) {
+    const chord = Math.sqrt(Math.max(0, 0.32 + local(0.056, 20 + i)));
+    if (!chord) continue;
     const z =
       palisade +
-      ((thickness - 0.02 - palisade) * (i + 0.5 + 0.26 * local(0.05, i + 20))) /
-        4;
-    const chord = Math.sqrt(Math.max(0, 0.47 + local(0.052, i + 30)));
-    if (chord && vein < 1) {
-      const a = (1 - vein) * (0.28 + 0.15 * local(0.022, i + 40));
-      add(z - 0.013 * chord, a);
-      add(z + 0.013 * chord, -a);
-    }
-    add(z, 0.24 * local(0.018, i + 50));
+      (thickness - palisade - 0.018) * (0.5 + 0.32 * local(0.052, 23 + i));
+    const a = (infiltrated ? 0.14 : 0.46) * (1 - bundle) * chord;
+    add(z - 0.021 * chord, a);
+    add(z + 0.021 * chord, -a);
   }
-  // The vascular bundle sits inside the thicker, less porous midrib.
-  if (vein) {
-    const radius = 0.065 * Math.sqrt(Math.max(0, 1 - (rib / 0.58) ** 2));
-    if (radius) {
-      add(0.16 - radius, 0.26);
-      add(0.16 + radius, -0.32);
-    }
-    for (let i = 0; i < 14; i++) {
-      const z =
-        0.07 +
-        ((thickness - 0.09) * (i + 0.5 + 0.48 * local(0.03, i + 60))) / 14;
-      const strength = Math.abs(z - 0.16) < radius ? 0.6 : 0.38;
-      add(z, strength * vein * local(0.02, i + 80));
-    }
+
+  // Compact cells in the vascular bundle replace the porous mesophyll.
+  const vascular = Math.max(dome(rib / 0.092), 0.43 * vein);
+  for (let i = 0; palisade + 0.011 * i < thickness; i++) {
+    const z = palisade + 0.011 * (i + 0.5 + 0.49 * local(0.027, i + 30));
+    if (z >= thickness) break;
+    const core = vascular * dome((z - 0.156) / 0.093);
+    add(z, (0.26 + 0.38 * core) * local(0.015, i + 70));
   }
-  add(thickness - 0.018 + 0.004 * local(0.04), 0.22);
-  add(thickness, -0.42 + 0.23 * local(0.05, 80));
-  // The sample's collected return sets total mean power.
-  for (const echo of echoes) echo[1] /= Math.sqrt(power);
+  add(thickness - 0.019 + 0.006 * local(0.04), 0.19);
+  add(thickness, -(infiltrated ? 0.46 : 0.11) * (1 + 0.92 * local(0.025, 109)));
+
+  // Delayed diffuse returns approximate the haze below untreated tissue.
+  if (!infiltrated)
+    for (let i = 0; i < 10; i++) {
+      const z = 0.1 + 0.027 * (i + 0.5 + 0.49 * local(0.012, i + 110));
+      add(z, 0.21 * local(0.013, i + 120));
+    }
+  const norm = Math.sqrt(power);
+  for (const echo of echoes) echo[1] /= norm;
   return echoes;
 }

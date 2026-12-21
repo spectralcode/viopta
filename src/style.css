@@ -697,6 +697,12 @@ details canvas {
 #lineDisplay .trapButtons {
   flex-wrap: wrap;
 }
+#lineDisplay #depthSpan {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+}
 #rawFrame,
 #lineZoom {
   display: block;

@@ -3,6 +3,7 @@ import { clamp, type Assembly } from "./catalog.ts";
 import type { Beam } from "./interference.ts";
 import { axis, defaults, output } from "./source.ts";
 import { blur } from "./samples.ts";
+import { shotNoise } from "./shot-noise.ts";
 
 // Ryan et al., Optica 11, 1261 (2024). Nominal wavelengths in nm,
 // full coincidence window in ps and exposure in seconds.
@@ -240,28 +241,11 @@ export function ghostImage(items: Assembly[], beams: Beam[]) {
   };
 }
 
-// Reproducible shot noise keeps a stationary exposure stable while orbiting.
 export function ghostPixels(
   result: ReturnType<typeof ghostImage>,
   mode: string,
 ) {
-  let seed = 193;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  function poisson(mean: number) {
-    if (mean > 40)
-      return Math.max(
-        0,
-        Math.round(
-          mean +
-            Math.sqrt(-2 * mean * Math.log(random())) *
-              Math.cos(2 * Math.PI * random()),
-        ),
-      );
-    const limit = Math.exp(-mean);
-    let n = 0;
-    for (let p = random(); p > limit; p *= random()) n++;
-    return n;
-  }
+  const { poisson } = shotNoise();
   const { singles, matches, chance, reference } = result;
   const data = singles.map((s, i) => {
     if (mode === "singles") return poisson(s);
