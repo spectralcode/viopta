@@ -23,6 +23,12 @@ import { band } from "./channels.ts";
 import { volumeScan, scanPixels } from "./samples.ts";
 import { response } from "./pinhole.ts";
 
+const pixelsPerUm = 27;
+export const scanSize = (span: number) =>
+  span
+    ? { width: scanPixels, height: scanPixels }
+    : { width: 16 * pixelsPerUm, height: 10 * pixelsPerUm };
+
 // Coordinates of the point targets on the test slide, in µm from its center.
 const targets = [
   [0, 0],
@@ -152,7 +158,7 @@ export function microscope(
     );
   const focus = section(0);
   const peak = power * focus.point(0, 0);
-  const width = span ? scanPixels : 432;
+  const { width } = scanSize(span);
   const image = span
     ? power
       ? volumeScan(
@@ -276,14 +282,12 @@ function pointScan(
   point: (y: number, z: number) => number,
   waist: number,
 ) {
-  const scale = 27,
-    width = 432,
-    height = 270;
+  const { width, height } = scanSize(0);
   const image = new Float32Array(width * height);
   for (const [x, z] of targets) {
-    const u = (8 + x + (slide.stageYUm ?? 0)) * scale;
-    const v = (5 - z - (slide.stageZUm ?? 0)) * scale;
-    const limit = 2 * waist * scale;
+    const u = width / 2 + (x + (slide.stageYUm ?? 0)) * pixelsPerUm;
+    const v = height / 2 - (z + (slide.stageZUm ?? 0)) * pixelsPerUm;
+    const limit = 2 * waist * pixelsPerUm;
     for (
       let j = Math.max(0, Math.floor(v - limit));
       j < Math.min(height, v + limit);
@@ -294,7 +298,10 @@ function pointScan(
         i < Math.min(width, u + limit);
         i++
       )
-        image[j * width + i] += point((i - u) / scale, (v - j) / scale);
+        image[j * width + i] += point(
+          (i - u) / pixelsPerUm,
+          (v - j) / pixelsPerUm,
+        );
   }
   return image;
 }

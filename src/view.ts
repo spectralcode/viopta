@@ -53,8 +53,7 @@ import {
   type BeamPath,
 } from "./simulation";
 import type { Measurement } from "./builder";
-import { scanPixels } from "./samples";
-import type { microscope } from "./microscope";
+import { scanSize, type microscope } from "./microscope";
 import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
@@ -320,8 +319,7 @@ paths.onclick = () => {
     "aria-pressed",
     String(paths.getAttribute("aria-pressed") !== "true"),
   );
-  dirty = true;
-  draw();
+  requestSimulation();
 };
 const meterList = byId("meterList");
 const plot = createPlot(byId("livePlot"), meterList);
@@ -597,14 +595,16 @@ function drawSlide(
   result: ReturnType<typeof microscope>,
   gain: number,
 ) {
-  canvas.width = result.span ? scanPixels : 432;
-  canvas.height = result.span ? scanPixels : 270;
+  const { width, height } = scanSize(result.span);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext("2d")!;
   if (!result.image) {
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, width, height);
     return;
   }
-  const bitmap = ctx.createImageData(canvas.width, canvas.height);
+  const bitmap = ctx.createImageData(width, height);
   const data = bitmap.data;
   const nm = result.wavelengthNm;
   const tint = !nm
@@ -631,18 +631,12 @@ function drawSlide(
   ctx.putImageData(bitmap, 0, 0);
   if (result.span) {
     ctx.fillStyle = "white";
-    ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
+    ctx.fillRect(16, height - 18, width / 8, 4);
     ctx.font = "bold 17px system-ui";
-    ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
+    ctx.fillText(result.span / 8 + " µm", 16, height - 26);
   }
   ctx.beginPath();
-  ctx.arc(
-    canvas.width / 2,
-    canvas.height / 2,
-    result.span ? 6 : 14,
-    0,
-    Math.PI * 2,
-  );
+  ctx.arc(width / 2, height / 2, result.span ? 6 : 14, 0, Math.PI * 2);
   ctx.strokeStyle = "#ffffffaa";
   ctx.stroke();
 }
@@ -725,16 +719,6 @@ function updateSimulation() {
   const volume = items.find(
     (a) => a.optic === "Slide" && a.specimen !== "points",
   );
-  const layout = models;
-  function show(data: Simulation, frame: number) {
-    if (layout !== models || frame <= shown) return;
-    shown = frame;
-    clearBeams();
-    for (const beam of data.paths) showPath(beam);
-    if (volume && (dirty || frame < submitted))
-      showScans(data.results, scanWidthUm(volume));
-    else display(data);
-  }
   if (canUseWorker && volume) {
     try {
       let worker = solvers.find((w) => !w.onmessage);
@@ -749,12 +733,16 @@ function updateSimulation() {
         };
       }
       dirty = false;
-      const frame = ++submitted;
+      const layout = models,
+        frame = ++submitted;
       worker.onmessage = ({ data }: MessageEvent<Simulation>) => {
         worker.onmessage = null;
-        show(data, frame);
+        if (layout === models && frame > shown) {
+          shown = frame;
+          display(data, dirty || frame < submitted ? volume : undefined);
+          draw();
+        }
         if (dirty) updateSimulation();
-        else draw();
       };
       worker.postMessage([project, selected]);
       byId("microscope").setAttribute("aria-busy", "true");
@@ -768,7 +756,7 @@ function updateSimulation() {
   for (const worker of solvers) worker.terminate();
   solvers.length = 0;
   dirty = false;
-  show(simulate(project, selected), ++submitted);
+  display(simulate(project, selected));
 }
 
 function clearBeams() {
@@ -776,7 +764,11 @@ function clearBeams() {
   beams.clear();
   beamSegments.length = 0;
 }
-function display(result: Simulation) {
+function display(result: Simulation, pendingVolume?: Assembly) {
+  clearBeams();
+  for (const beam of result.paths) showPath(beam);
+  if (pendingVolume)
+    return showScans(result.results, scanWidthUm(pendingVolume));
   byId("microscope").removeAttribute("aria-busy");
   button("exportPaths").disabled = false;
   const { focus, results } = result;
@@ -1587,7 +1579,7 @@ export function sync(
   const portable = list.some((a) => a.kit === "handles");
   if (surface.table !== table || surface.portable !== portable)
     buildTable(portable);
-  requestSimulation();
+  dirty = true;
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
     rotationTarget = "";
