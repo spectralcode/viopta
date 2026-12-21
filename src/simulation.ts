@@ -2,6 +2,7 @@ import { type Assembly, type Table, isDetectorHead, title } from "./catalog.ts";
 import { automaticMeasurement } from "./builder.ts";
 import type { Project } from "./project.ts";
 import {
+  xyz,
   traceBranches,
   traceFree,
   incident,
@@ -41,7 +42,7 @@ export function pathData(beam: TracedPath, size: Table, guideNm?: number) {
   } = beam;
   const fade = stop === "" ? Math.hypot(size.width, size.depth) / 2 : 0;
   return {
-    path,
+    path: path.map(xyz),
     radii,
     heights,
     sections,

@@ -296,7 +296,7 @@ function showPath(beam: BeamPath, group = beams) {
     );
     glow.material.forceSinglePass = true;
     glow.scale.setScalar(Math.max(5, spot.radius * 5));
-    glow.position.copy(spot.point).addScaledVector(spot.normal, 0.14);
+    glow.position.copy(spot.normal).multiplyScalar(0.14).add(spot.point);
     glow.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), spot.normal);
     if (beam.line && Math.abs(spot.normal.z) < 0.001) {
       glow.rotation.set(

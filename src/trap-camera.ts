@@ -57,10 +57,11 @@ export function showTrap(t: Trap) {
     state.diameter !== t.diameter ||
     state.stage.cream !== t.stage.cream;
   if (!reset && state.slideOffsetUm && t.slideOffsetUm) {
-    const shift = t.slideOffsetUm.clone().sub(state.slideOffsetUm);
+    const dx = t.slideOffsetUm.x - state.slideOffsetUm.x;
+    const dy = t.slideOffsetUm.y - state.slideOffsetUm.y;
     for (const bead of beads) {
-      bead.x += shift.x;
-      bead.y += shift.y;
+      bead.x += dx;
+      bead.y += dy;
     }
   }
   state = t;

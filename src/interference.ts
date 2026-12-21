@@ -1,4 +1,12 @@
-import { Box3, Euler, Line3, Quaternion, Ray, Vector3 as V } from "three";
+import {
+  Box3,
+  Euler,
+  Line3,
+  Quaternion,
+  Ray,
+  Vector3 as V,
+  type Vector3Like,
+} from "three";
 import { amplitudeAt, spatialField } from "./wave.ts";
 import {
   ghostPlane,
@@ -160,6 +168,9 @@ export function throughLens(
 export const mirrorPoint = (a: Assembly) =>
   center(a).addScaledVector(facing(a), centeredMirror(a) ? 0 : mirrorOffsetMm);
 
+// Use plain coordinates for geometry that crosses the worker boundary.
+export const xyz = ({ x, y, z }: V) => ({ x, y, z });
+
 type Medium = "air" | "glass" | "objective";
 export function beamPath(start: V, source: Assembly) {
   const light = lightFor(source);
@@ -175,7 +186,12 @@ export function beamPath(start: V, source: Assembly) {
     heights = [vertical.radius],
     path = [start.clone()],
     radii = [wave.radius];
-  const spots: { point: V; radius: number; normal: V; index: number }[] = [];
+  const spots: {
+    point: Vector3Like;
+    radius: number;
+    normal: Vector3Like;
+    index: number;
+  }[] = [];
   const sections: {
     verticalSpread: number;
     weight: number;
@@ -183,8 +199,8 @@ export function beamPath(start: V, source: Assembly) {
     fraction: number;
     medium: Medium;
     profile: ReturnType<typeof transverse.profile>;
-    right: V;
-    up: V;
+    right: Vector3Like;
+    up: Vector3Like;
   }[] = [];
   const beam = {
     path,
@@ -243,8 +259,8 @@ export function beamPath(start: V, source: Assembly) {
         medium === "air"
           ? transverse.profile(wave.gouyAt(-length / 2))
           : undefined,
-      right: right.clone(),
-      up: up.clone(),
+      right: xyz(right),
+      up: xyz(up),
     });
     path.push(p.clone());
     radii.push(wave.radius);
@@ -350,9 +366,9 @@ export function beamPath(start: V, source: Assembly) {
     if (normal)
       spots.push({
         index: path.length - 1,
-        point: p.clone(),
+        point: xyz(p),
         radius: wave.radius,
-        normal: normal.clone(),
+        normal: xyz(normal),
       });
   }
   function inside(p: V, medium: Exclude<Medium, "air">, n = 1) {
@@ -1735,10 +1751,10 @@ function fieldProfile({
   const { radius, curvature, gouy } = wave;
   transverse.advance(gouy);
   return {
-    spot,
-    exit,
-    right,
-    up,
+    spot: xyz(spot),
+    exit: xyz(exit),
+    right: xyz(right),
+    up: xyz(up),
     opticalLength,
     radius,
     curvature,
@@ -1748,7 +1764,7 @@ function fieldProfile({
 function detectorField(
   {
     spot,
-    exit,
+    exit: direction,
     right,
     up,
     opticalLength,
@@ -1759,7 +1775,8 @@ function detectorField(
   horizontal: V,
 ) {
   const delta = new V();
-  const slope = new V().copy(exit).dot(horizontal);
+  const exit = new V().copy(direction);
+  const slope = exit.dot(horizontal);
   return function field(p: V) {
     delta.copy(p).sub(spot);
     const axial = delta.dot(exit);
@@ -1859,7 +1876,13 @@ export function screenData({ a, b, ...plane }: Fields) {
       path;
     return { profile, weight, gouy, length, opticalLength, clipped, total };
   };
-  return { ...plane, a: arm(a), b: arm(b) };
+  return {
+    ...plane,
+    screen: xyz(plane.screen),
+    horizontal: xyz(plane.horizontal),
+    a: arm(a),
+    b: arm(b),
+  };
 }
 export type ScreenData = ReturnType<typeof screenData>;
 const dark = { re: 0, im: 0, path: 0, dx: 0, dz: 0 };
@@ -1869,7 +1892,8 @@ export function pattern(
   size: number,
   { spanMm, xMm, zMm } = fullDetector,
 ) {
-  const { a, b, screen, light, horizontal, transmission } = result;
+  const { a, b, screen, light, transmission } = result;
+  const horizontal = new V().copy(result.horizontal);
   const p = new V(),
     { rgb } = spectrum(light.wavelengthNm);
   const power = output(light) * transmission;

@@ -9,7 +9,7 @@ import {
   slideOffset,
   type KitPart,
 } from "./kit.ts";
-import { beamPath, nearest, trapFocus } from "./interference.ts";
+import { beamPath, nearest, trapFocus, xyz } from "./interference.ts";
 import { axis, defaults, launch } from "./source.ts";
 
 const magnification = 100 / objectiveF;
@@ -141,7 +141,7 @@ export function trapOptics(items: Assembly[]) {
     beam,
     light,
     stage,
-    slideOffsetUm,
+    slideOffsetUm: slideOffsetUm && xyz(slideOffsetUm),
     issue,
     image,
     x,

@@ -20,8 +20,8 @@ import {
   mirrorPoint,
   nearest,
   traceBranches,
-  type Path,
 } from "./interference.ts";
+import type { BeamPath } from "./simulation.ts";
 import { axis, defaults } from "./source.ts";
 import type { CageSlide } from "./kit.ts";
 import { adjustKnob, type Knob } from "./knobs.ts";
@@ -186,7 +186,7 @@ export function walk(
 }
 
 export type BeamSegment = {
-  beam: Pick<Path, "path" | "sections" | "radii" | "heights" | "line">;
+  beam: Pick<BeamPath, "path" | "sections" | "radii" | "heights" | "line">;
   index: number;
 };
 
@@ -200,7 +200,8 @@ export function entersBeam(from: V, to: V, segments: BeamSegment[]) {
     span = new Line3();
   return segments.some(({ beam, index: i }) => {
     const section = beam.sections[i - 1];
-    span.set(beam.path[i - 1], beam.path[i]);
+    span.start.copy(beam.path[i - 1]);
+    span.end.copy(beam.path[i]);
     for (let j = 0; j <= steps; j++) {
       eye.lerpVectors(from, to, j / steps);
       const t = span.closestPointToPointParameter(eye, false);

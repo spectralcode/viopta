@@ -21,7 +21,8 @@ test("the simulation returns transferable data for every example without editing
       table: exampleTable(name),
     };
     const original = structuredClone(project);
-    const result = structuredClone(simulate(project));
+    const result = simulate(project);
+    assert.deepEqual(structuredClone(result), result, name);
     assert.deepEqual(project, original, name);
     assert.ok(result.readings.length, name);
     assert.ok(
