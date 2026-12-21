@@ -608,6 +608,22 @@ function partColors(root: T.Group, a: Assembly) {
   return colors;
 }
 
+// The pointer's origin is the aperture. Its barrel extends toward the camera.
+export function makePointer(real: boolean) {
+  const root = new T.Group();
+  const grip = finish(0x1c242c, 0.48, 0.52, real, "satin");
+  const head = finish(0x384556, 0.66, 0.39, real);
+  const steel = finish(0xb8c3ce, 0.85, 0.33, real);
+  const led = new T.MeshBasicMaterial();
+  mesh(root, ring(1.7, 0.45, 2), head, 0, 0, -2);
+  mesh(root, ring(1.8, 0, 0.7), steel, 0, 0, -2.7);
+  mesh(root, ring(1.9, 0, 0.85), led, 0, 0, -3.4);
+  mesh(root, ring(2.1, 0, 5, true), grip, 0, 0, -8.3);
+  mesh(root, ring(2, 0, 16), head, 0, 0, -24);
+  root.traverse((part) => part.layers.set(1));
+  return { root, led };
+}
+
 export function makeAssembly(
   a: Assembly,
   real: boolean,
@@ -921,7 +937,7 @@ export function makeAssembly(
       const back = part("mount", housing);
       back.rotation.y = Math.PI / 4;
       pad(back, 0, 0, -10, 49, 42, 5);
-      tube(back, 0, 0, -5, 13, 5, steel);
+      tube(back, 0, 0, -5, 13, 5, steel).name = "mirror";
       tube(back, 0, 0, -12, 9, 2, steel);
       for (const i of sides) {
         const k = addKnob(back, i > 0 ? "yawRad" : "pitchRad", 8, 5);
@@ -2200,7 +2216,10 @@ export function makeAssembly(
     for (const group of [mount, optic]) {
       group.rotation.z = mountRotation(data);
       group.position.z = data.heightMm;
-      if (centeredMirror(data)) group.translateY(mirrorOffsetMm);
+      if (centeredMirror(data)) {
+        if (!onStage) group.position.set(0, 0, data.heightMm);
+        group.translateY(mirrorOffsetMm);
+      }
     }
     moveSlide?.(data);
     if (data.optic === "Galvo") optic.rotation.z += scanAngle(data);

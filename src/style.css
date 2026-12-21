@@ -174,27 +174,33 @@ header {
 #file {
   flex-direction: row-reverse;
 }
-#fileMenu,
+header [popover],
 .float,
 dialog {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
 }
-#fileMenu,
+header [popover],
 .float,
 #add,
 #grip,
 #message {
   box-shadow: var(--shadow);
 }
-#fileMenu {
+header [popover] {
   inset: 56px 16px auto auto;
   margin: 0;
   padding: 4px;
   color: var(--text);
 }
-#fileMenu button {
+#more .icon {
+  stroke-width: 4;
+}
+#moreMenu {
+  right: 88px;
+}
+header [popover] button {
   justify-content: flex-start;
   width: 100%;
 }
@@ -1467,7 +1473,7 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1540px) {
+@media (max-width: 1600px) {
   #oct span,
   #confocal span {
     display: none;
@@ -1482,7 +1488,7 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1270px) {
+@media (max-width: 1330px) {
   header .divider,
   .name {
     display: none;
@@ -1633,7 +1639,7 @@ dialog::backdrop {
     font-size: 16px;
   }
 }
-@media (max-width: 1140px) {
+@media (max-width: 1190px) {
   #lineOct,
   #leafOct,
   #confocal,
@@ -1680,10 +1686,121 @@ dialog::backdrop {
   .compass {
     top: 56px;
   }
-}
-@media (max-width: 370px) {
   .brand {
     font-size: 0;
     gap: 0;
   }
+}
+
+body.walking :is(header, aside, footer),
+.walking #view > :not(canvas, #walk) {
+  display: none !important;
+}
+.walking #view {
+  position: fixed;
+  inset: 0;
+}
+.walking #view > canvas {
+  cursor: default !important;
+  outline: none;
+}
+#walk {
+  position: absolute;
+  inset: 0;
+  padding: 20px;
+  color: white;
+  font-size: 13px;
+  pointer-events: none;
+}
+.walk-bar,
+.walk-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.walk-bar {
+  justify-content: space-between;
+}
+.walk-panel {
+  background: #101923e8;
+  border: 1px solid #ffffff36;
+  border-radius: var(--panel-radius);
+  padding: 8px 12px;
+  box-shadow: var(--shadow);
+}
+.walk-panel kbd {
+  display: inline-block;
+  font:
+    600 12px/18px "Segoe UI",
+    sans-serif;
+  padding: 0 5px;
+  border: 1px solid #ffffff4d;
+  border-radius: 3px;
+  background: #ffffff14;
+}
+#eyeHeight {
+  font-variant-numeric: tabular-nums;
+  color: #a9d8fa;
+}
+#leaveWalk {
+  pointer-events: auto;
+}
+#leaveWalk:hover {
+  background: var(--accent);
+}
+#walkHelp {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  max-width: min(568px, calc(100% - 40px));
+}
+#walkHelp span {
+  white-space: nowrap;
+}
+#walkTarget {
+  position: absolute;
+  left: 50%;
+  top: 20px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(640px, 100% - 488px);
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+}
+#walkTarget small {
+  color: #c4deef;
+}
+@media (max-width: 840px) {
+  #walkTarget {
+    top: 72px;
+    max-width: 92%;
+  }
+}
+#walkTarget.blocked {
+  border-color: #ffba71;
+}
+#reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  background:
+    linear-gradient(white, white) center/2px 100% no-repeat,
+    linear-gradient(white, white) center/100% 2px no-repeat;
+  mask: radial-gradient(circle, transparent 4px, black 4px);
+  filter: drop-shadow(0 1px 2px #000);
+}
+#walk.firing #reticle {
+  background-color: #ff6051;
+  mask: radial-gradient(
+    circle,
+    transparent 7px,
+    black 7px 8.5px,
+    transparent 9px
+  );
 }

@@ -1,4 +1,6 @@
+import { Vector3 as V } from "three";
 import type { Assembly } from "./catalog.ts";
+import { axis } from "./source.ts";
 
 // Portable tweezers. Position, footprint and occupied height are in mm.
 // The vertical intervals let independently removable optics share one axis.
@@ -118,6 +120,26 @@ export const kitTable = {
 } as const;
 export const turningMirror = (a: Assembly) =>
   a.kit === "upper" || a.kit === "lower";
+// The trap beam and free-space rays see the same tilted cage optics.
+export const objectiveF = 165 / 63;
+export function cagePlane(a: Assembly) {
+  const id = a.kit;
+  const point = new V(a.xMm, a.yMm, a.heightMm);
+  if (id === "objective")
+    return { point, normal: axis, f: 0, clear: 0.8 * objectiveF };
+  const f = id === "short" ? 20 : id === "long" || id === "tube" ? 100 : 0;
+  if (!f && !turningMirror(a) && id !== "splitter") return;
+  if (id === "short") point.x += a.lensShiftMm ?? 0;
+  const normal = (
+    id === "tube"
+      ? axis.clone()
+      : new V(1, 0, f ? 0 : id === "splitter" ? -1 : 1)
+  )
+    .normalize()
+    .applyAxisAngle(new V(0, 1, 0), a.pitchRad ?? 0)
+    .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
+  return { point, normal, f, clear: id === "short" ? 5.5 : 11.5 };
+}
 export const slideOffset = kit.objective.y - kit.stage.y;
 export function kitPart(id: KitPart): Assembly {
   const { x, y, z } = kit[id];

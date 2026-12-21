@@ -1,21 +1,23 @@
 import { Vector3 as V } from "three";
 import { clamp, type Assembly } from "./catalog.ts";
 import {
+  cagePlane,
   kit,
   kitDefaults,
   ledLevel,
+  objectiveF,
   slideOffset,
   type KitPart,
 } from "./kit.ts";
-import { beamPath, nearest } from "./interference.ts";
+import { beamPath, nearest, trapFocus } from "./interference.ts";
 import { axis, defaults, launch } from "./source.ts";
 
-const objectiveF = 165 / 63,
-  magnification = 100 / objectiveF;
+const magnification = 100 / objectiveF;
 export const fieldUm = 4968 / magnification;
 export function trapOptics(items: Assembly[]) {
   const parts: Partial<Record<KitPart, Assembly>> = {};
   for (const a of items) if (a.kit) parts[a.kit] = a;
+  const others = items.filter((a) => !a.kit);
   const { laser, driver, objective, splitter, stage, camera, led, tube, stop } =
     parts;
   const light = {
@@ -78,24 +80,12 @@ export function trapOptics(items: Assembly[]) {
     ] as const) {
       const a = parts[id];
       if (!a) return "Add " + kit[id].name.toLowerCase();
-      const c = point(a);
-      if (id === "short") c.x += a.lensShiftMm ?? 0;
-      const lens = id === "short" || id === "long";
       const pupil = id === "objective";
-      const n = (
-        lens
-          ? new V(1, 0, 0)
-          : pupil
-            ? new V(0, 0, 1)
-            : new V(1, 0, id === "splitter" ? -1 : 1)
-      )
-        .normalize()
-        .applyAxisAngle(new V(0, 1, 0), a.pitchRad ?? 0)
-        .applyAxisAngle(axis, a.rotationRad + (a.yawRad ?? 0));
+      const { point: c, normal: n, f, clear } = cagePlane(a)!;
       const distance = c.clone().sub(p).dot(n) / d.dot(n);
       if (!(distance > 0 && distance < 1000))
         return "Check " + kit[id].name.toLowerCase();
-      const obstruction = nearest(p, d, distance, items);
+      const obstruction = nearest(p, d, distance, others);
       if (obstruction.hit) {
         beam.advance(
           p.addScaledVector(d, obstruction.distance),
@@ -106,7 +96,6 @@ export function trapOptics(items: Assembly[]) {
       p.addScaledVector(d, distance);
       beam.advance(p, n);
       const delta = p.clone().sub(c);
-      const clear = pupil ? 0.8 * objectiveF : id === "short" ? 5.5 : 11.5;
       if (delta.length() > clear)
         return "Beam misses " + kit[id].name.toLowerCase();
       if (pupil) {
@@ -116,25 +105,13 @@ export function trapOptics(items: Assembly[]) {
           (1 - Math.exp(-2 * (clear / radius) ** 2)) *
           Math.exp(-2 * (delta.length() / clear) ** 2);
         power = light.powerMw * 0.78 * throughput * fill ** 2;
-        x = d.x * objectiveF * 1000;
-        y = d.y * objectiveF * 1000;
-        focus = clamp(1000 * objectiveF ** 2 * beam.wave.curvature, -20, 20);
-        const waist = new V(
-          c.x + x / 1000,
-          c.y + y / 1000,
-          kit.stage.z + focus / 1000,
-        );
-        beam.inside(waist.clone().add(new V(0, 0, 0.3)), "objective");
-        beam.radii[beam.radii.length - 1] = 0.24;
-        beam.inside(waist, "glass");
-        beam.radii[beam.radii.length - 1] = 0.0004;
+        ({ x, y, focus } = trapFocus(beam, c, d));
         if (!stage || !inView) return "Check sample position";
         if (!centered(splitter) || Math.hypot(x, y) > fieldUm / 2)
           return "Align the two turning mirrors";
         return "";
       }
-      if (lens) {
-        const f = id === "short" ? 20 : 100;
+      if (f) {
         d.addScaledVector(delta, -1 / f).normalize();
         beam.wave.thinLens(f);
       } else {

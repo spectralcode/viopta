@@ -1,5 +1,6 @@
 import { Box3, Euler, Line3, Quaternion, Ray, Vector3 as V } from "three";
 import { spatialField } from "./wave.ts";
+import { cagePlane, kit, objectiveF } from "./kit.ts";
 import {
   diffract,
   prismHit,
@@ -135,7 +136,7 @@ export function throughLens(
   return true;
 }
 
-const mirrorPoint = (a: Assembly) =>
+export const mirrorPoint = (a: Assembly) =>
   center(a).addScaledVector(facing(a), centeredMirror(a) ? 0 : mirrorOffsetMm);
 
 type Medium = "air" | "glass" | "objective";
@@ -458,6 +459,22 @@ function throughObjective(
   return true;
 }
 
+export function trapFocus(beam: Path, c: V, d: V) {
+  const x = d.x * objectiveF * 1000;
+  const y = d.y * objectiveF * 1000;
+  const focus = clamp(1000 * objectiveF ** 2 * beam.wave.curvature, -20, 20);
+  const waist = new V(
+    c.x + x / 1000,
+    c.y + y / 1000,
+    kit.stage.z + focus / 1000,
+  );
+  beam.inside(waist.clone().add(new V(0, 0, 0.3)), "objective");
+  beam.radii[beam.radii.length - 1] = 0.24;
+  beam.inside(waist, "glass");
+  beam.radii[beam.radii.length - 1] = 0.0004;
+  return { x, y, focus };
+}
+
 function diskCenter(a: Assembly, port?: DetectorPort) {
   const { diskYMm, spacingMm } = receiverFor(a);
   const x = ((port === "Detector −" ? -1 : 1) * spacingMm) / 2;
@@ -552,14 +569,17 @@ function surface(a: Assembly) {
     y = a.yMm + shift.y;
   const mirror = type === "Mirror" ? mirrorPlane(a) : undefined;
   const detector = isDetectorHead(a);
+  const cage = a.kit && cagePlane(a);
   const plane =
-    isObjective(a.optic) || mirror || detector ? undefined : opticPlane(a);
+    isObjective(a.optic) || mirror || detector || a.kit
+      ? undefined
+      : opticPlane(a);
   let radius = isMicroscopy(a) ? Infinity : 22 + mirrorOffsetMm;
   if (detector) {
     const { widthMm, frontMm, depthMm } = receiverFor(a);
     radius = Math.hypot(widthMm / 2, frontMm + depthMm);
   }
-  return { a, x, y, type, mirror, detector, plane, radius };
+  return { a, x, y, type, mirror, detector, plane, cage, radius };
 }
 
 export function nearest(
@@ -594,7 +614,23 @@ function nextHit(
   const speed = Math.sqrt(horizontal);
   for (const s of surfaces) {
     const { a, type } = s;
-    if ((a === skip && a.optic !== "Roof") || a.kit) continue;
+    if (a === skip && a.optic !== "Roof") continue;
+    if (a.kit) {
+      const face = s.cage;
+      if (!face) continue;
+      const t = intersection(p, d, face.point, face.normal);
+      if (
+        t > 0.001 &&
+        t < distance &&
+        p.clone().addScaledVector(d, t).distanceTo(face.point) <= face.clear
+      ) {
+        distance = t;
+        normal = face.normal;
+        hit = a;
+        kind = "Cage optic";
+      }
+      continue;
+    }
     const x = s.x - p.x,
       y = s.y - p.y;
     const along = x * d.x + y * d.y;
@@ -771,6 +807,24 @@ function flight(
       continue;
     }
     beam?.advance(p, normal);
+    if (kind === "Cage optic" && hit && normal) {
+      const { point, f } = cagePlane(hit)!;
+      if (hit.kit === "objective") {
+        if (beam && d.z < 0) trapFocus(beam, point, d);
+        return "Objective";
+      } else if (f) {
+        d.addScaledVector(p.clone().sub(point), -1 / f).normalize();
+        beam?.wave.thinLens(f);
+        beam?.vertical.thinLens(f);
+      } else if (
+        hit.kit !== "splitter" ||
+        lightFor(source).wavelengthNm > 605
+      ) {
+        d.reflect(normal);
+        beam?.reflect(normal);
+      }
+      continue;
+    }
     if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
       const cube = kind === "Beam splitter";
       const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
@@ -1101,13 +1155,17 @@ export function traceFree(
   };
 }
 
-export function traceBranches(source: Assembly, items: Assembly[]) {
+export function traceBranches(
+  source: Assembly,
+  items: Assembly[],
+  chiefOnly = false,
+) {
   const pending = [{ choices: "", skip: 0 }];
   const fork = (choices: string, skip: number) =>
     pending.push({ choices, skip });
   const beams = [];
   for (const { choices, skip } of pending)
-    beams.push({ ...traceFree(source, items, choices, fork), skip });
+    beams.push({ ...traceFree(source, items, choices, fork, chiefOnly), skip });
   return beams;
 }
 

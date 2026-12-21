@@ -30,6 +30,8 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | --- | --- | --- |
 | Compatibility reference | `reference` | Code for comparing nominal dimensions or function. Physical compatibility requires independent verification. |
 | Project | `project` | Experiment, including its layout and optical settings. |
+| First-person view | `firstPerson` | Walk on the table, aim a laser pointer and move assemblies. |
+| Laser pointer | `pointer` | Temporary handheld beam in first-person view. It leaves project sources and measurements unchanged. |
 | Measurement | `measurement` | Display chosen with **Measure**. Its input comes from the parts on the table. |
 | Interferogram | `Interferogram` | Intensity image on a screen, including interference between overlapping paths. |
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |

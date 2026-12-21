@@ -37,6 +37,14 @@ Click the table dimensions at the bottom left or choose **File → Table and bac
 
 Choose a table size or enter **Width** and **Depth** from 150 to 2400 mm in 25 mm steps. **Apply size** keeps the grid and existing positions wherever possible. If a smaller table requires a shift, viopta shows the distance first and moves all assemblies together by whole grid steps. If the layout cannot fit, choose a larger size. Table dimensions are saved with the project and support **Undo** and **Redo**.
 
+## First-person view
+
+Open **… → First-person view** in the top bar. Aim at a mirror and hold the **left mouse button** to shine a red laser. Follow the reflected beam or try a lens and beam splitter. The pointer uses the optical tracer and leaves the saved sources and measurements unchanged.
+
+- Use **WASD** to move on the table, **Space** to jump and **C** to crouch. Look around with the mouse or arrow keys. If the browser blocks mouse capture, drag with the right button to look.
+- Aim at an assembly and press **E** to pick it up. Walk or turn to move it, scroll to change its distance and press **Q** or **R** to rotate it. Hold **Shift** for fine adjustment.
+- Press **E** to place the assembly or **X** to cancel. Press **H** to hide or show the controls. **Esc** returns to the editor and cancels any unfinished move. Each placement can be undone in the editor.
+
 ## Build from an empty table
 
 1. Choose **File → New project**. You can undo this action.

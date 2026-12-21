@@ -117,6 +117,7 @@ import {
   type Light,
 } from "./source";
 import * as view from "./view";
+import { firstPerson } from "./first-person";
 import {
   kitIds,
   kitDefaults,
@@ -2310,6 +2311,23 @@ button("save").onclick = view.saveImage;
 button("add").onclick = () => catalog();
 button("beam").onclick = () => beamHeight();
 button("info").onclick = () => document.querySelector("dialog")!.showModal();
+const moreMenu = byId("moreMenu");
+moreMenu.addEventListener("click", () => moreMenu.hidePopover(), true);
+button("moreTable").onclick = tableMenu;
+button("moreInfo").onclick = button("info").onclick;
+button("firstPerson").onclick = () => {
+  cancelDrag?.();
+  cancelPlacement();
+  close();
+  notice();
+  firstPerson({
+    project: () => project,
+    selected,
+    select: inspectPart,
+    place: edit,
+    problem: placementProblem,
+  });
+};
 button("frame").onclick = () => view.frame();
 button("fit").onclick = () => view.frame("Top", true);
 button("in").onclick = () => view.zoom(1.2);

@@ -1,6 +1,13 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { dispose, makeAssembly, makeTable, rounded } from "./hardware";
+import {
+  dispose,
+  makeAssembly,
+  makePointer,
+  makeTable,
+  rounded,
+} from "./hardware";
+import { pointerRay, shine } from "./walk";
 import {
   measureDepth,
   releaseDepth,
@@ -94,12 +101,17 @@ const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
-function showPath(beam: Path & { stop?: string }, light: Light, skip = 0) {
+function showPath(
+  beam: Path & { stop?: string },
+  light: Light,
+  skip = 0,
+  group = beams,
+) {
   const power = output(light);
   if (!power) return;
   const color = new T.Color(spectrum(light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
-  if (paths.getAttribute("aria-pressed") === "true") {
+  if (group !== beams || paths.getAttribute("aria-pressed") === "true") {
     const oct = light.sweepNm > 0 || beam.line;
     const heights = beam.line ? beam.heights : radii;
     for (let i = skip + 1; i < path.length; i++) {
@@ -245,7 +257,7 @@ function showPath(beam: Path & { stop?: string }, light: Light, skip = 0) {
       const volume = new T.Mesh(geometry, material);
       volume.quaternion.copy(rotation);
       volume.position.copy(a).addScaledVector(direction, length / 2);
-      beams.add(volume);
+      group.add(volume);
     }
   }
   for (const spot of spots) {
@@ -291,7 +303,7 @@ function showPath(beam: Path & { stop?: string }, light: Light, skip = 0) {
         1,
       );
     }
-    beams.add(glow);
+    group.add(glow);
   }
 }
 const paths = byId("paths");
@@ -979,6 +991,9 @@ room.visible = false;
 scene.add(walls, room);
 const perspective = new T.PerspectiveCamera(29, 1, 1, 4000);
 perspective.layers.enable(1);
+const walkCamera = new T.PerspectiveCamera(66, 1, 0.4);
+walkCamera.layers.enable(1);
+walkCamera.up.set(0, 0, 1);
 const orthographic = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
 let camera: T.PerspectiveCamera | T.OrthographicCamera = perspective;
 camera.up.set(0, 0, 1);
@@ -1191,7 +1206,7 @@ function buildTable(portable = items.some((a) => a.kit === "handles")) {
   shadow.far = 1800 * scale;
   shadow.updateProjectionMatrix();
   controls.maxDistance = 4000 * scale;
-  for (const cam of [perspective, orthographic]) {
+  for (const cam of [perspective, orthographic, walkCamera]) {
     cam.far = controls.maxDistance * 1.5;
     cam.updateProjectionMatrix();
   }
@@ -1232,14 +1247,16 @@ function resize() {
   const bufferHeight = Math.round(h * scale);
   if (canvas.width !== bufferWidth || canvas.height !== bufferHeight)
     renderer.setSize(bufferWidth, bufferHeight, false);
-  perspective.aspect = width / height;
-  perspective.updateProjectionMatrix();
+  for (const cam of [perspective, walkCamera]) {
+    cam.aspect = width / height;
+    cam.updateProjectionMatrix();
+  }
   orthographic.left = (-width / height) * 100;
   orthographic.right = -orthographic.left;
   orthographic.top = 100;
   orthographic.bottom = -100;
   orthographic.updateProjectionMatrix();
-  if (changed && overview) {
+  if (changed && overview && camera !== walkCamera) {
     if (width < 640) for (const panel of panels) panel.open = false;
     frame(overview, true);
   } else draw();
@@ -1341,7 +1358,7 @@ export function select(
     items.some((a, i) => i !== index && a.optic === "Camera")
   )
     dirty = true;
-  outline.visible = index >= 0;
+  outline.visible = index >= 0 && camera !== walkCamera;
   if (index >= 0) {
     const { width: w, depth: d } = footprint(
       items[index],
@@ -1626,7 +1643,7 @@ export function draw() {
         if (status.textContent !== text) status.textContent = text;
       }
       camera.updateMatrixWorld();
-      overlay();
+      if (camera !== walkCamera) overlay();
       renderScene();
       if (previews.length) draw();
     });
@@ -1755,15 +1772,77 @@ function setPointerRay(e: PointerEvent) {
     camera,
   );
 }
+function hitModel() {
+  for (const hit of ray.intersectObjects(models.map((m) => m.root))) {
+    let part = hit.object;
+    while (part.visible && part.parent && part.parent.parent !== scene)
+      part = part.parent;
+    if (!part.visible) continue;
+    const index = models.findIndex((m) => m.root === part.parent);
+    if (index >= 0)
+      return { index, knob: hit.object.parent?.name, part: part.name, hit };
+  }
+}
+
+export function firstPersonView() {
+  const original = camera;
+  camera = walkCamera;
+  controls.enabled = outline.visible = false;
+  const pointer = makePointer(real);
+  const laser = new T.Group();
+  scene.add(pointer.root, laser);
+  resize();
+  return {
+    aim(
+      eye: T.Vector3,
+      direction: T.Vector3,
+      firing: boolean,
+      holding: boolean,
+    ) {
+      camera.position.copy(eye);
+      camera.lookAt(eye.clone().add(direction));
+      ray.set(eye, direction);
+      const target = holding && !firing ? undefined : hitModel();
+      const tableDistance = direction.z < 0 ? -eye.z / direction.z : Infinity;
+      const distance = Math.min(
+        target?.hit.distance ?? Infinity,
+        tableDistance,
+        1500,
+      );
+      const shot = pointerRay(eye, direction, distance);
+      pointer.root.visible = !holding || firing;
+      pointer.root.position.copy(shot.tip);
+      pointer.root.lookAt(shot.tip.clone().add(shot.aim));
+      pointer.root.scale.setScalar(shot.scale);
+      pointer.led.color.set(firing ? 0xff3d22 : 0x741717);
+      retired.push(...laser.children);
+      laser.clear();
+      const metal =
+        target && target.part !== "optic" && target.hit.object.name !== "mirror"
+          ? target.hit
+          : undefined;
+      const rays = firing ? shine(shot, items, metal) : [];
+      for (const beam of rays) showPath(beam, beam.light, beam.skip, laser);
+      for (const part of laser.children) part.layers.set(1);
+      draw();
+      return { index: target?.index ?? -1, rays };
+    },
+    exit() {
+      scene.remove(pointer.root, laser);
+      dispose(pointer.root);
+      dispose(laser);
+      camera = original;
+      controls.enabled = true;
+      outline.visible = selected >= 0;
+      resize();
+    },
+  };
+}
+
 export function hit(e: PointerEvent) {
   setPointerRay(e);
-  for (const { object } of ray.intersectObjects(models.map((m) => m.root))) {
-    if (!object.visible) continue;
-    let root = object;
-    while (root.parent && root.parent !== scene) root = root.parent;
-    const index = models.findIndex((m) => m.root === root);
-    if (index >= 0) return { index, knob: object.parent?.name };
-  }
+  const target = hitModel();
+  if (target) return { index: target.index, knob: target.knob };
   const { screw, root } = surface;
   // Only test the threaded hole for occlusion on a close-up hit.
   const close =

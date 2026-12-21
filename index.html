@@ -79,6 +79,18 @@
       </div>
       <button id="theme" data-icon="moon" aria-label="Dark theme"></button>
       <button
+        id="more"
+        popovertarget="moreMenu"
+        data-icon="more"
+        aria-label="More"
+        title="More"
+      ></button>
+      <div id="moreMenu" popover>
+        <button id="firstPerson" data-icon="aim">First-person view</button>
+        <button id="moreTable" data-icon="grid">Table and background</button>
+        <button id="moreInfo" data-icon="info">Model details</button>
+      </div>
+      <button
         class="primary"
         id="file"
         popovertarget="fileMenu"
@@ -116,6 +128,29 @@
           tabindex="0"
           aria-label="Drag a part to move its assembly. Select a part for blue arrows along the table rows and red arrows for rotation. Hold Shift for fine adjustment. Drag the table to orbit, right drag to pan, scroll to zoom around the pointer."
         ></canvas>
+        <div id="walk" hidden>
+          <div class="walk-bar">
+            <div class="walk-panel" data-icon="aim">
+              First-person view <span id="eyeHeight"></span>
+            </div>
+            <button id="leaveWalk" class="walk-panel">
+              <kbd>Esc</kbd> Exit
+            </button>
+          </div>
+          <div id="reticle" aria-hidden="true"></div>
+          <div id="walkTarget" class="walk-panel" hidden></div>
+          <div id="walkHelp" class="walk-panel">
+            <span><kbd>WASD</kbd> Move</span>
+            <span><kbd>Space</kbd> Jump</span>
+            <span><kbd>C</kbd> Crouch</span>
+            <span id="lookHelp">Mouse to look</span>
+            <span><kbd>Left click</kbd> Hold to fire</span>
+            <span><kbd>E</kbd> Pick up / place</span>
+            <span><kbd>Q</kbd> <kbd>R</kbd> Rotate</span>
+            <span><kbd>Shift</kbd> Fine</span>
+            <span><kbd>H</kbd> Hide keys</span>
+          </div>
+        </div>
         <svg id="guide" aria-hidden="true"><path /></svg>
         <div id="translate" hidden></div>
         <svg id="rotationGuide" aria-hidden="true">

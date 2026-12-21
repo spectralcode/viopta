@@ -1,0 +1,105 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Vector3 as V } from "three";
+import { leafOct, michelson } from "../src/builder.ts";
+import { fineScale, rotate, table } from "../src/catalog.ts";
+import { dispose, makeAssembly } from "../src/hardware.ts";
+import { mirrorPoint } from "../src/interference.ts";
+import { tweezers } from "../src/kit.ts";
+import {
+  forward,
+  grab,
+  look,
+  pointerRay,
+  shine,
+  spawn,
+  walk,
+} from "../src/walk.ts";
+
+test("the pointer crosses the reticle and obeys the law of reflection at the stage mirror", () => {
+  const items = michelson();
+  const original = structuredClone(items);
+  const player = spawn(items, 0, 105);
+  const face = mirrorPoint(items[0]);
+  const shot = pointerRay(
+    player.position,
+    forward(player),
+    face.distanceTo(player.position),
+  );
+  const [beam] = shine(shot, items);
+  assert.equal(beam.light.wavelengthNm, 638);
+  assert.deepEqual(beam.route, [items[0]]);
+  assert.ok(beam.path[1].distanceTo(face) < 1e-8);
+  assert.ok(
+    beam.exit.distanceTo(shot.aim.clone().reflect(beam.spots[0].normal)) < 1e-8,
+  );
+  assert.deepEqual(items, original);
+});
+
+test("a handheld beam can focus, split and return along both Michelson arms", () => {
+  const items = michelson();
+  const rays = shine(
+    { tip: new V(145, 187.5, 105), aim: new V(1, 0, 0) },
+    items,
+  );
+  assert.equal(rays.length, 4);
+  const screen = rays.filter((r) => r.receiver === items[4]);
+  assert.equal(screen.length, 2);
+  for (const arm of items.slice(0, 2)) {
+    const beam = screen.find((b) => b.route.includes(arm));
+    assert.deepEqual(beam.route.slice(0, 2), [items[5], items[3]]);
+    assert.ok(Math.min(...beam.radii) < beam.radii[0] / 10);
+  }
+});
+
+test("an external ray follows both turning mirrors and the dichroic down to the trap", () => {
+  const [beam] = shine(
+    { tip: new V(445, 162.5, 115), aim: new V(-1, 0, 0) },
+    tweezers(),
+  );
+  assert.deepEqual(
+    beam.route.map((a) => a.kit),
+    ["short", "long", "lower", "upper", "splitter", "objective"],
+  );
+  assert.ok(beam.path.at(-1).distanceTo(new V(162.5, 162.5, 100)) < 0.001);
+});
+
+test("walking respects the table, crouch, jump and fine movement", () => {
+  const p = spawn([], -1, 105);
+  const start = p.position.clone();
+  walk(p, new Set(["KeyW", "KeyD", "ShiftLeft"]), 1, []);
+  assert.ok(Math.abs(start.distanceTo(p.position) - 105 * fineScale) < 1e-8);
+  walk(p, new Set(["KeyS", "KeyC"]), 10, []);
+  assert.ok(p.position.y > 0 && p.position.z < p.height);
+  p.speedZ = 270;
+  walk(p, new Set(), 0.01, []);
+  assert.ok(p.position.z > p.height);
+  for (let i = 0; i < 100; i++) walk(p, new Set(), 0.01, []);
+  assert.equal(p.position.z, p.height);
+  look(p, 0, 10);
+  const d = forward(p);
+  const [beam] = shine(pointerRay(p.position, d, -p.position.z / d.z), []);
+  assert.equal(beam.stop, "Table");
+  assert.ok(Math.abs(beam.path.at(-1).z) < 1e-8);
+});
+
+test("grabbing preserves the starting position and turns the whole assembly without drift", () => {
+  const part = leafOct().find((a) => a.centered);
+  const p = spawn([part], 0, part.heightMm);
+  const held = grab(p, part);
+  assert.deepEqual(held.candidate(false), part);
+  p.position.x += table.pitch;
+  held.angle = Math.PI / 2;
+  const next = held.candidate(false);
+  assert.deepEqual(next, {
+    ...rotate(part, held.angle),
+    xMm: part.xMm + table.pitch,
+  });
+  const model = makeAssembly(part, false);
+  const optic = model.root.getObjectByName("optic");
+  const original = optic.position.clone();
+  for (let i = 0; i < 10; i++) model.update(next);
+  model.update(part);
+  assert.ok(original.distanceTo(optic.position) < 1e-8);
+  dispose(model.root);
+});
