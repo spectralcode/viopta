@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { Vector3 as V } from "three";
 import * as C from "cannon-es";
 import { assemblyFor, leafOct, michelson } from "../src/builder.ts";
-import { makeAssembly, dispose } from "../src/hardware.ts";
+import { makeAssembly, makeTable, dispose } from "../src/hardware.ts";
 import { pulseTable } from "../src/pulse.ts";
+import { reactions } from "../src/jokes.ts";
 import { shine } from "../src/walk.ts";
 
 function strikes(items) {
@@ -95,8 +96,47 @@ test("both reference mirrors on the same stage move together and can fall off th
   assert.deepEqual(roots[0].position, roots[1].position);
   for (let i = 0; i < 360; i++) sandbox.step(1 / 60);
   assert.ok(sandbox.empty);
+  assert.deepEqual(sandbox.fallen, new Set(mirrors));
   assert.ok(roots.every((r) => !r.visible));
   sandbox.restore();
   assert.ok(roots.every((r) => r.visible));
   roots.forEach(dispose);
+});
+
+test("a pulse vaporizes only the screw in its path and restoring preserves hand pickups", () => {
+  const { root, screws } = makeTable(false);
+  screws[1].visible = false;
+  const sandbox = pulseTable(C, [], [], screws);
+  assert.ok(screws.every((s) => s.visible));
+  const fire = (s, offset = 0) =>
+    sandbox.fire({
+      tip: s.position.clone().setZ(105).addScalar(offset),
+      aim: new V(0.001, 0, -1).normalize(),
+    }).hits[0].kind;
+  assert.equal(fire(screws[0], 8), "Table");
+  for (const [i, screw] of screws.entries()) {
+    assert.equal(fire(screw), "Screw");
+    assert.equal(fire(screw), "Table");
+    assert.equal(sandbox.vaporized, i === 3);
+    assert.equal(screws.filter((s) => s.visible).length, 3 - i);
+  }
+  assert.ok(!sandbox.empty, "a blank table cannot win by itself");
+  sandbox.restore();
+  assert.deepEqual(
+    screws.map((s) => s.visible),
+    [true, false, true, true],
+  );
+  dispose(root);
+});
+test("pulse jokes distinguish missed shots, chain reactions and the two interferometer mirrors", () => {
+  const rig = michelson();
+  const lines = reactions(rig);
+  for (let i = 0; i < 4; i++) assert.equal(lines.shot([], 0), undefined);
+  assert.match(lines.shot([], 0), /aligning/);
+  const hits = strikes(rig);
+  assert.match(lines.shot(hits, 4), /Multiphoton/);
+  assert.match(lines.motion(new Set(), 5), /energy transfer/);
+  const mirrors = new Set(rig.slice(0, 2));
+  assert.equal(lines.motion(mirrors, 5), "No more interference.");
+  assert.equal(lines.motion(mirrors, 5), undefined);
 });

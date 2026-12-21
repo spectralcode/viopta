@@ -44,6 +44,8 @@ import {
   xyzStage,
   focalLength,
   foldMirror,
+  footprint,
+  footprintOffset,
   galvo,
   adapter,
   mirrorMount,
@@ -152,7 +154,11 @@ function finish(
 }
 
 // A single tile includes the tabletop, countersink and dark thread ridges.
-export function makeTable(real: boolean, portable = false) {
+export function makeTable(
+  real: boolean,
+  portable = false,
+  items: Assembly[] = [],
+) {
   const group = new T.Group();
   const positions: number[] = [],
     colors: number[] = [],
@@ -275,9 +281,44 @@ export function makeTable(real: boolean, portable = false) {
       z,
     );
   const screw = grubScrew(real);
-  screw.position.set(width - 5 * r + 0.62, 5 * r - 0.46, -1.77);
-  group.add(screw);
-  return { root: group, screw, table, portable };
+  const screws = [screw, screw.clone(), screw.clone(), screw.clone()];
+  scatterScrews(screws, items);
+  group.add(...screws);
+  return { root: group, screws, table, portable };
+}
+
+// The corner screw always lands in the same bore. Draw the other holes
+// without replacement, preferring clear space even on crowded tables.
+export function scatterScrews(screws: T.Group[], items: Assembly[]) {
+  const { width, depth, pitch } = table;
+  const r = pitch / 2;
+  const holes: T.Vector3[] = [];
+  const occupied: T.Vector3[] = [];
+  const bases = items
+    .filter((a) => a.kit !== "handles")
+    .map((a) => {
+      const size = footprint(a),
+        shift = footprintOffset(a);
+      return { x: a.xMm + shift.x, y: a.yMm + shift.y, ...size };
+    });
+  const corner = new T.Vector3(width - 5 * r, 5 * r, 0);
+  for (let x = r; x < width; x += pitch)
+    for (let y = r; y < depth; y += pitch) {
+      if (x === corner.x && y === corner.y) continue;
+      const covered = bases.some(
+        (b) =>
+          Math.abs(x - b.x) <= b.width / 2 && Math.abs(y - b.y) <= b.depth / 2,
+      );
+      (covered ? occupied : holes).push(new T.Vector3(x, y, 0));
+    }
+  screws.forEach((screw, i) => {
+    const pool = holes.length ? holes : occupied;
+    const hole = i
+      ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0]
+      : corner;
+    screw.position.set(hole.x + 0.62, hole.y - 0.46, -1.77);
+    screw.visible = true;
+  });
 }
 
 // The tip rests on the bore floor with the socket leaning toward the rim.

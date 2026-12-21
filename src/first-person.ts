@@ -1,5 +1,6 @@
 import { degrees, fineScale, title, type Assembly } from "./catalog";
 import { byId } from "./controls";
+import * as jokes from "./jokes";
 import { cageSlide } from "./kit";
 import { knobReading, knobs } from "./knobs";
 import type { Physics } from "./pulse";
@@ -16,67 +17,6 @@ import {
   spawn,
   walk,
 } from "./walk";
-
-function jokes<T>(lines: T[]) {
-  let last: T;
-  return () => {
-    const choices = lines.filter((line) => line !== last);
-    last = choices[Math.floor(Math.random() * choices.length)];
-    return last;
-  };
-}
-
-const laserJoke = jokes<[string, boolean?]>([
-  ["Free LASIK! Woohoo!"],
-  ["Ouch! That was the good eye!", true],
-  ["I can see the wavelength now."],
-  ["Alignment confirmed."],
-  ["Retina successfully calibrated."],
-  ["New blind spot unlocked!", true],
-  ["Who needs a beam profiler anyway?"],
-  ["The human eye is a remarkably sensitive detector."],
-  ["Safety glasses were in the budget, right?"],
-  ["Looks like my career in optics just got a little darker."],
-]);
-
-const trailJoke = jokes([
-  "Ah, good old retinal laser surgery.",
-  "I smell burnt laser safety goggles.",
-]);
-
-const unlockJoke = jokes([
-  "Laser safety officer has left the building.",
-  "Laser safety is now optional.",
-  "Peer review this.",
-  "Unsupervised access granted.",
-  "The interlock was just a suggestion.",
-]);
-const impactJoke = jokes([
-  "Alignment complete.",
-  "One less degree of freedom.",
-  "Problem removed.",
-  "Successfully reduced optical complexity.",
-  "This is why we can’t have nice optics.",
-  "Manufacturer warranty voided.",
-  "Good luck explaining this to your supervisor.",
-]);
-
-const fallJoke = jokes([
-  ["Quantum jump to the ground state!", "Excited state restored."],
-  ["Industry, here I come!", "Your application was unsuccessful."],
-  ["Goodbye, optical engineering!", "Ah, here we go again."],
-  ["I quit academia!", "Your contract has been extended."],
-  [
-    "Finally, a real-world application of gravity.",
-    "Experiment successfully reproduced.",
-  ],
-  ["I’m leaving this field!", "You are still in the field."],
-  ["My PhD ends here!", "Reviewer 2 requests another experiment."],
-  [
-    "I should have gone into software engineering.",
-    "Welcome back to hardware.",
-  ],
-]);
 
 let warned = false,
   nextFlash = 0;
@@ -156,7 +96,7 @@ export function firstPerson(editor: {
 
   // A stationary beam leaves a disk even if the camera never renders another frame.
   function mark() {
-    editor.notice(trailJoke());
+    editor.notice(jokes.trail());
     if (!spot || reducedMotion) return;
     trail.height = 480;
     trail.width = Math.round(
@@ -175,7 +115,7 @@ export function firstPerson(editor: {
     const previous = spot;
     spot = point && { x: (1 + point.x) / 2, y: (1 - point.y) / 2 };
     if (reflected && !inReflection && performance.now() >= nextFlash)
-      flash(...laserJoke());
+      flash(...jokes.laser());
     inReflection = reflected;
     if (!spot) {
       if (!previous) return;
@@ -199,7 +139,6 @@ export function firstPerson(editor: {
   let aim: ReturnType<typeof scene.aim>;
   let physics: Physics | undefined;
   let loading = false,
-    cleared = false,
     respawn = 0;
   let sound: AudioContext | undefined;
   try {
@@ -209,9 +148,47 @@ export function firstPerson(editor: {
     );
   } catch {}
 
+  const award = byId("achievement");
+  let awardTimer = 0,
+    level = 0,
+    resets = 0;
+  let reactions = jokes.reactions(items());
+
+  function hideAward() {
+    clearTimeout(awardTimer);
+    award.hidden = true;
+  }
+  function celebrate(secret: boolean) {
+    const [title, subtitle] = secret ? jokes.secret : jokes.achievement();
+    byId("awardKind").textContent = secret
+      ? "Secret achievement"
+      : "Achievement unlocked";
+    byId("awardTitle").textContent = title;
+    byId("awardText").textContent = subtitle;
+    award.hidden = false;
+    view.celebrate();
+    if (sound) {
+      const ctx = sound;
+      [523, 659, 784, 1047].forEach((frequency, i) => {
+        const note = ctx.createOscillator(),
+          gain = ctx.createGain(),
+          t = ctx.currentTime + i * 0.095;
+        note.connect(gain).connect(ctx.destination);
+        note.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.035, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+        note.start(t);
+        note.stop(t + 0.55);
+      });
+    }
+    awardTimer = window.setTimeout(hideAward, 4500);
+  }
+
   function equip(engine?: Physics) {
     firing = false;
-    cleared = false;
+    hideAward();
+    level = 0;
+    reactions = jokes.reactions(items());
     respawn = 0;
     onBeam(undefined, false);
     scene.equip(engine);
@@ -236,7 +213,7 @@ export function firstPerson(editor: {
       try {
         localStorage.setItem("viopta.pulse", "1");
       } catch {}
-      editor.notice(unlockJoke());
+      editor.notice(jokes.unlock());
     } catch {
       if (!lifetime.signal.aborted)
         editor.notice("Couldn’t load the pulsed laser. Press P to retry.");
@@ -246,6 +223,7 @@ export function firstPerson(editor: {
   }
 
   function discharge() {
+    const screw = aim.hits.some((h) => h.kind === "Screw");
     if (!sound && window.AudioContext) {
       try {
         sound = new AudioContext();
@@ -257,10 +235,13 @@ export function firstPerson(editor: {
         now = sound.currentTime;
       tone.connect(gain).connect(sound.destination);
       tone.frequency.setValueAtTime(930, now);
-      tone.frequency.exponentialRampToValueAtTime(58, now + 0.13);
-      tone.frequency.exponentialRampToValueAtTime(1420, now + 0.69);
+      tone.frequency.exponentialRampToValueAtTime(screw ? 38 : 58, now + 0.13);
+      tone.frequency.exponentialRampToValueAtTime(
+        screw ? 84 : 1420,
+        now + 0.69,
+      );
       gain.gain.setValueAtTime(0.065, now);
-      gain.gain.exponentialRampToValueAtTime(0.004, now + 0.21);
+      gain.gain.exponentialRampToValueAtTime(screw ? 0.05 : 0.004, now + 0.21);
       gain.gain.linearRampToValueAtTime(0, now + 0.7);
       tone.start();
       tone.stop(now + 0.7);
@@ -276,7 +257,10 @@ export function firstPerson(editor: {
           },
           1950,
         );
-    } else if (aim.struck) editor.notice(impactJoke());
+    } else {
+      const line = reactions.shot(aim.hits, scene.sandbox!.loose.size);
+      if (line) editor.notice(line);
+    }
   }
 
   function render() {
@@ -344,7 +328,9 @@ export function firstPerson(editor: {
         <div class="walk-dials">${settings}</div><small>${tuning.keys.length > 1 ? "Tab Next knob · " : ""}Wheel or Q / R to turn · E Apply · X Cancel</small>`;
     } else if (physics && !reply) {
       label =
-        "<strong>High-power pulsed laser</strong><small>Temporary · P Switch back and restore</small>";
+        aim.screw && !firing
+          ? "<strong>Loose grub screw</strong><small>Left click to vaporize</small>"
+          : "<strong>High-power pulsed laser</strong><small>Temporary · P Switch back and restore</small>";
       target.style.setProperty("--charge", String(aim.charge));
       if (firing) {
         firing = false;
@@ -377,11 +363,16 @@ export function firstPerson(editor: {
       keys.clear();
       equip(physics);
     }
-    if (scene.empty && !cleared && !respawn && !reply) {
-      cleared = true;
-      editor.notice(
-        "Congratulations! You have successfully eliminated all sources of optical misalignment.",
-      );
+    const sandbox = scene.sandbox;
+    if (sandbox && !respawn && !reply) {
+      const line = reactions.motion(sandbox.fallen, sandbox.loose.size);
+      if (line) editor.notice(line);
+      const next = sandbox.empty ? (sandbox.vaporized ? 2 : 1) : 0;
+      if (next > level) {
+        level = next;
+        clearTimeout(awardTimer);
+        awardTimer = window.setTimeout(() => celebrate(next === 2), 800);
+      }
     }
     previous.copy(player.position);
     if (!respawn)
@@ -391,7 +382,7 @@ export function firstPerson(editor: {
         finish(true);
         firing = false;
         prizeUntil = 0;
-        const [line, response] = fallJoke();
+        const [line, response] = jokes.fall();
         reply = response;
         editor.notice(line);
       }
@@ -446,6 +437,7 @@ export function firstPerson(editor: {
   }
   function exit() {
     lifetime.abort();
+    hideAward();
     void sound?.close();
     hud.classList.remove("pulsed");
     onBeam(undefined, false);
@@ -470,7 +462,7 @@ export function firstPerson(editor: {
     if (prizeUntil > performance.now()) return;
     const { index, knob, keys } = aim;
     if (aim.screw && !adjust) {
-      scene.collect();
+      scene.collect(aim.screw);
       prizeUntil = performance.now() + 2400;
       return;
     }
@@ -532,7 +524,11 @@ export function firstPerson(editor: {
           if (physics) {
             if (e.code === "KeyR" && !e.repeat) {
               equip(physics);
-              editor.notice("Setup restored.");
+              editor.notice(
+                ++resets % 3 === 0
+                  ? "The beauty of numerical simulations."
+                  : "Setup restored.",
+              );
             }
             return;
           }

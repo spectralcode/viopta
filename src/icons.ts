@@ -1,4 +1,6 @@
 const icons: Record<string, string> = {
+  trophy:
+    "M6 3h12v5a6 6 0 0 1-12 0V3M6 5H2v1a6 6 0 0 0 6 6m10-7h4v1a6 6 0 0 1-6 6m-4 2v5m-4 2h8",
   beam: "M3 9h5v6H3zM8 12h13M11 8l10-3m-10 11 10 3",
   undo: "M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2",
   redo: "m15 5 6 6-6 6m6-6H10a6 6 0 0 0-6 6v2",

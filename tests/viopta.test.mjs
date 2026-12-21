@@ -106,9 +106,26 @@ test("each sidebar part lights only its own meshes, including shared OCT hardwar
   }
 });
 
-test("the M4 setscrew leans in one bore and rests just above its floor", () => {
+test("four M4 setscrews lean in separate bores with one fixed near the bottom right", () => {
   for (const real of [false, true]) {
-    const { root, screw } = makeTable(real);
+    const { root, screws } = makeTable(real);
+    assert.equal(screws.length, 4);
+    const [screw] = screws;
+    assert.equal(screw.position.x, table.width - 2.5 * table.pitch + 0.62);
+    assert.equal(screw.position.y, 2.5 * table.pitch - 0.46);
+    assert.equal(
+      new Set(screws.map((s) => s.position.toArray().join())).size,
+      4,
+    );
+    for (const { position: p } of screws) {
+      assert.ok(p.x > 0 && p.x < table.width && p.y > 0 && p.y < table.depth);
+      assert.ok(
+        Math.abs(((p.x - 0.62) % table.pitch) - table.pitch / 2) < 1e-8,
+      );
+      assert.ok(
+        Math.abs(((p.y + 0.46) % table.pitch) - table.pitch / 2) < 1e-8,
+      );
+    }
     root.updateMatrixWorld();
     const bounds = new Box3().setFromObject(screw, true);
     assert(bounds.min.z > -7 && bounds.min.z < -6.97 && bounds.max.z < 0);
@@ -245,7 +262,10 @@ test("the hole grid, snap limits and ray endpoints follow a resized table", (t) 
   assert.equal(edge.xMm, 2362.5);
   assert.equal(edge.yMm, 287.5);
   assert.equal(traceFree(source, [source], table).spot.x, table.width);
-  const { root, screw } = makeTable(false);
+  const {
+    root,
+    screws: [screw],
+  } = makeTable(false);
   assert.equal(root.children.find((o) => o.isInstancedMesh).count, 96 * 12);
   assert.ok(screw.position.x > 2300);
   dispose(root);

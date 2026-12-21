@@ -1,13 +1,14 @@
 /// <reference types="vite/client" />
 import ScanWorker from "./scan-worker.ts?worker&inline";
 import * as T from "three";
-import { burst, pulseTable, type Physics } from "./pulse";
+import { burst, pulseTable, screwAt, type Physics } from "./pulse";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   dispose,
   makeAssembly,
   makePointer,
   makeTable,
+  scatterScrews,
   rounded,
 } from "./hardware";
 import {
@@ -1652,7 +1653,15 @@ export function setMode(realistic: boolean) {
   sync(items, selected, measurement, true);
 }
 
-function buildTable(portable = items.some((a) => a.kit === "handles")) {
+export function resetScrews() {
+  scatterScrews(surface.screws, items);
+  updateLighting();
+}
+
+function buildTable(
+  portable = items.some((a) => a.kit === "handles"),
+  layout = items,
+) {
   const { width, depth } = table;
   const scale = Math.max(
     1,
@@ -1681,14 +1690,18 @@ function buildTable(portable = items.some((a) => a.kit === "handles")) {
     cam.far = controls.maxDistance * 1.5;
     cam.updateProjectionMatrix();
   }
-  const lost = surface?.screw.visible ?? true;
+  const previous = surface?.table === table ? surface.screws : undefined;
   if (surface) {
     scene.remove(surface.root);
     dispose(surface.root);
   }
-  surface = makeTable(real, portable);
+  surface = makeTable(real, portable, layout);
   if (real) shadeTable(surface.root, light);
-  surface.screw.visible = lost;
+  previous?.forEach((part, index) => {
+    const screw = surface.screws[index];
+    screw.position.copy(part.position);
+    screw.visible = part.visible;
+  });
   scene.add(surface.root);
   updateLighting();
 }
@@ -1753,7 +1766,7 @@ export function sync(
   measurement = active;
   const portable = list.some((a) => a.kit === "handles");
   if (surface.table !== table || surface.portable !== portable)
-    buildTable(portable);
+    buildTable(portable, list);
   dirty = true;
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
@@ -2337,6 +2350,7 @@ export function firstPersonView(
           engine,
           items,
           models.map((m) => m.root),
+          surface.screws,
         )
       : undefined;
     beams.visible = true;
@@ -2406,8 +2420,8 @@ export function firstPersonView(
     get ready() {
       return !cooldown;
     },
-    get empty() {
-      return sandbox?.empty;
+    get sandbox() {
+      return sandbox;
     },
     step(dt: number) {
       if (!sandbox) return false;
@@ -2426,11 +2440,11 @@ export function firstPersonView(
         return bounds.get(a)!;
       });
     },
-    collect() {
-      prize = surface.screw.clone();
+    collect(screw: T.Group) {
+      prize = screw.clone();
       prize.traverse((part) => part.layers.set(1));
       scene.add(prize);
-      recoverScrew();
+      recoverScrew(screw);
     },
     aim(
       eye: T.Vector3,
@@ -2483,18 +2497,19 @@ export function firstPersonView(
         }
       }
       ray.set(eye, direction);
-      const target =
-        (action === "free" && !sandbox) || firing ? hitModel() : undefined;
       const tableDistance =
         direction.z < 0 && eye.z > 0 ? -eye.z / direction.z : Infinity;
-      // Allow aiming at the hole rim. The recessed screw is only 4 mm wide.
-      const screw =
-        action === "free" &&
-        !target &&
-        surface.screw.visible &&
-        tableDistance < 200 &&
-        ray.ray.at(tableDistance, vector).distanceTo(surface.screw.position) <
-          cageScrew.diameterMm * 1.5;
+      const candidate =
+        action === "free" && tableDistance < (sandbox ? Infinity : 200)
+          ? screwAt(surface.screws, ray.ray.at(tableDistance, vector))
+          : undefined;
+      // Skip the full model raycast between pulses unless there is a screw to aim at.
+      const model =
+        firing || candidate || (!sandbox && action === "free")
+          ? hitModel()
+          : undefined;
+      const target =
+        model && model.hit.distance < tableDistance ? model : undefined;
       const distance = Math.min(
         target?.hit.distance ?? Infinity,
         tableDistance,
@@ -2530,6 +2545,7 @@ export function firstPersonView(
       if (sandbox && pulse) {
         cooldown = recharge;
         for (const hit of pulse.hits) {
+          if (hit.kind === "Screw") renderer.shadowMap.needsUpdate = real;
           sandbox.strike(hit);
           const effect = burst(hit, reducedMotion);
           effects.push(effect);
@@ -2547,11 +2563,11 @@ export function firstPersonView(
         index,
         knob: isKnob(target?.knob) ? target.knob : undefined,
         keys,
-        screw,
+        screw: target ? undefined : candidate,
         rays,
         charge,
         returned,
-        struck: !!pulse?.hits.length,
+        hits: pulse?.hits ?? [],
       };
     },
     exit() {
@@ -2576,26 +2592,26 @@ export function hit(e: PointerEvent) {
   setPointerRay(e);
   const target = hitModel();
   if (target) return { index: target.index, knob: target.knob };
-  const { screw, root } = surface;
   // Only test the threaded hole for occlusion on a close-up hit.
-  const close =
-    camera === perspective
-      ? camera.position.distanceTo(screw.position) < 600
-      : orthographic.zoom > 0.65;
-  if (
-    close &&
-    screw.visible &&
-    ray.intersectObject(screw).length &&
-    ray.intersectObject(root)[0]?.object.parent === screw
-  )
-    return { index: -1, knob: "", screw: true };
-  return { index: -1, knob: "" };
+  const screw = surface.screws.find(
+    (s) =>
+      s.visible &&
+      (camera === perspective
+        ? camera.position.distanceTo(s.position) < 600
+        : orthographic.zoom > 0.65) &&
+      ray.intersectObject(s).length &&
+      ray.intersectObject(surface.root)[0]?.object.parent === s,
+  );
+  return { index: -1, knob: "", screw };
 }
-export function recoverScrew(e?: PointerEvent) {
-  surface.screw.visible = false;
+export function recoverScrew(screw: T.Group, e?: PointerEvent) {
+  screw.visible = false;
   updateLighting();
   canvas.style.cursor = "grab";
   draw();
+  celebrate(e);
+}
+export function celebrate(e?: PointerEvent) {
   const layer = byId(e ? "view" : "walk");
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const colors = [
@@ -2622,8 +2638,8 @@ export function recoverScrew(e?: PointerEvent) {
         opacity: Math.min(1, 4 * (1 - t)),
       };
     });
-    bit.animate(frames, 950 + Math.random() * 400).onfinish = () =>
-      bit.remove();
+    const animation = bit.animate(frames, 950 + Math.random() * 400);
+    animation.oncancel = animation.onfinish = () => bit.remove();
   }
 }
 export function point(

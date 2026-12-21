@@ -2075,6 +2075,37 @@ body.walking :is(header, aside, footer),
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+#achievement {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: max(160px, 24%);
+  transform: translateX(-50%);
+  max-width: 92%;
+  width: max-content;
+  gap: 16px;
+  padding: 14px 20px;
+  border-color: #ffcd52;
+  background: linear-gradient(110deg, #3b3020, #101923 42%);
+}
+#achievement .icon,
+#awardKind {
+  color: #ffcd52;
+}
+#achievement .icon {
+  width: 36px;
+  height: 36px;
+}
+#awardKind {
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-weight: 600;
+}
+#awardTitle {
+  display: block;
+  margin: 3px 0;
+  font-size: 18px;
+}
 #walkTarget small {
   color: #c4deef;
   flex-basis: 100%;

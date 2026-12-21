@@ -2242,8 +2242,8 @@ canvas.addEventListener("pointerup", (e) => {
   canvasPress = undefined;
   if (e.button !== 0 || start?.pointerId !== e.pointerId) return;
   const { index, screw } = view.hit(e);
-  if (screw && view.hit(start).screw) {
-    view.recoverScrew(e);
+  if (screw && view.hit(start).screw === screw) {
+    view.recoverScrew(screw, e);
     notice("Finally got the screw out of there!");
   } else if (index === -1 && current()) inspectPart(-1);
 });
@@ -2552,6 +2552,7 @@ function showProject(next: Project) {
   });
   if (selected < 0 && next.assemblies.length) selected = 0;
   commit(name ? { ...next, workspace: project.workspace ?? project } : next);
+  view.resetScrews();
   panel.parentElement!.scrollTop = 0;
   const active = measurement();
   if (active !== "Off")
@@ -2771,4 +2772,5 @@ try {
 view.prepareScan(exampleProject("Confocal microscope"));
 mode(realistic);
 refresh();
+view.resetScrews();
 view.frame();

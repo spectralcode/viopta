@@ -1,5 +1,6 @@
 import * as T from "three";
 import {
+  cageScrew,
   clamp,
   foldMirror,
   isLens,
@@ -14,9 +15,22 @@ import { dispose } from "./hardware.ts";
 
 export type Physics = typeof import("cannon-es");
 
+// Allow aiming at the rim of the hole around a recessed M4 screw.
+export function screwAt(screws: T.Group[], point: T.Vector3) {
+  return screws.find(
+    (s) =>
+      s.visible && s.position.distanceTo(point) < cageScrew.diameterMm * 1.5,
+  );
+}
+
 // Keep all poses outside the project. Each mounted assembly, shared stage or
 // rod assembly moves as a single body with approximate inertia in table units.
-export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
+export function pulseTable(
+  C: Physics,
+  items: Assembly[],
+  roots: T.Group[],
+  screws: T.Group[] = [],
+) {
   const { Body, Box, Vec3 } = C;
   const world = new C.World({
     gravity: new Vec3(0, 0, -gravity),
@@ -71,11 +85,18 @@ export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
     body.sleep();
     return { body, center, members };
   });
+  const collected = screws.filter((s) => !s.visible);
+  for (const screw of screws) screw.visible = true;
+  const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
   const rotation = new T.Quaternion();
   let active = false;
   return {
     loose,
+    fallen,
+    get vaporized() {
+      return screws.length > 0 && screws.every((s) => !s.visible);
+    },
     get empty() {
       return (
         bodies.length > 0 && bodies.every(({ body }) => body.position.z < 0)
@@ -89,9 +110,18 @@ export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
       // Dislodged hardware can still take a direct hit, but its old optical
       // surface must no longer redirect pulses from an empty position.
       const fixed = items.filter((a) => !loose.has(a));
-      const hits = new Map<Assembly | undefined, SurfaceHit>();
+      const hits = new Map<Assembly | T.Group | undefined, SurfaceHit>();
       const rays = shine(shot, fixed, metal, (strike) => {
-        if (!hits.has(strike.hit)) hits.set(strike.hit, strike);
+        const screw =
+          strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
+        if (screw) {
+          screw.visible = false;
+          hits.set(screw, {
+            ...strike,
+            kind: "Screw",
+            point: screw.position.clone().setZ(0),
+          });
+        } else if (!hits.has(strike.hit)) hits.set(strike.hit, strike);
       });
       if (target && (metal || !hits.size)) {
         const hit = items[target.index];
@@ -113,6 +143,7 @@ export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
         members.some((p) => p.item === hit),
       );
       if (!group) return;
+      for (const { item } of group.members) loose.add(item);
       const { body } = group;
       const force = (kind === "mirror" ? 345 : 620) * Math.sqrt(fraction);
       const arm = new Vec3(point.x, point.y, point.z).vsub(body.position);
@@ -138,6 +169,7 @@ export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
         rotation.copy(body.quaternion);
         for (const { root, position, rotation: original, item } of members) {
           loose.add(item);
+          if (body.position.z < 0) fallen.add(item);
           root.position
             .subVectors(position, center)
             .applyQuaternion(rotation)
@@ -149,6 +181,7 @@ export function pulseTable(C: Physics, items: Assembly[], roots: T.Group[]) {
       return active;
     },
     restore() {
+      for (const screw of screws) screw.visible = !collected.includes(screw);
       for (const { root, position, rotation } of parts) {
         root.position.copy(position);
         root.quaternion.copy(rotation);
@@ -174,14 +207,17 @@ export function burst(
     (isLens(hit) ||
       hit.role === "Beam splitter" ||
       opticType(hit.optic) === "Mirror");
-  const tableHit = kind === "Table";
+  const screw = kind === "Screw";
+  const tableHit = kind === "Table" || screw;
   const group = new T.Group();
   group.position.copy(point);
   const flash = new T.ShaderMaterial({
     transparent: true,
+    depthTest: !screw,
     depthWrite: false,
     uniforms: {
       age: { value: 0 },
+      screw: { value: screw },
       tint: {
         value: new T.Color(
           glass ? 0x43faff : kind === "Anodized" ? 0xff8945 : 0x478eff,
@@ -199,6 +235,7 @@ export function burst(
     fragmentShader: `
       varying vec2 p;
       uniform float age, intensity;
+      uniform bool screw;
       uniform vec3 tint;
       void main(){
         float r=length(p);
@@ -209,16 +246,22 @@ export function burst(
         vec2 q=p-vec2(.07*sin(age*7.),.62)*age;
         q += sin(q.yx*28. + age*8.)*.033 + cos(q*55.)*.012;
         float mist=exp(-dot(q,q)/(.01+.065*age))*(1.-age)*.85;
+        if(screw){
+          float cap=length(q*vec2(.65,1.8));
+          float stem=exp(-abs(q.x)*18.)*step(-.6*age,q.y)*step(q.y,0.);
+          mist=(exp(-cap*cap/(.01+.08*age))+stem)*(1.-age);
+        }
         gl_FragColor=vec4(mix(vec3(.59,.62,.65),glow,min(1.,hot*4.)),min(1.,hot+mist));
       }`,
   });
-  group.add(new T.Mesh(new T.PlaneGeometry(104, 104), flash));
+  const diameter = screw ? 158 : 104;
+  group.add(new T.Mesh(new T.PlaneGeometry(diameter, diameter), flash));
   const sparks = new T.InstancedMesh(
     glass
       ? new T.OctahedronGeometry(0.72).scale(1, 0.55, 1.9)
       : new T.ConeGeometry(0.38, 6, 6).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ transparent: true, depthWrite: false }),
-    reduced || sample ? 0 : 38,
+    reduced || sample ? 0 : screw ? 90 : 38,
   );
   sparks.frustumCulled = false;
   const velocities = Array.from({ length: sparks.count }, (_, i) => {
