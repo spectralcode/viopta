@@ -24,7 +24,7 @@ Select a screen and choose **Match arm lengths**. For two returning paths throug
 
 In **Confocal microscope**, try a filter between the dichroic and objective. The default excitation filter passes 488 nm toward the sample and blocks 520 nm on return. Widen it to include both wavelengths to restore the scan. A part inside the objective barrel invalidates the path.
 
-The tracer intersects the passbands along each branch. It integrates Gaussian broadband power or the fraction of time inside a sweep. OCT uses the surviving band at each sampled wavelength. Geometry and fluorescence excitation efficiency still use the nominal wavelength. The screen uses the source coherence envelope and the fraction common to both arms. The model omits spectral phase, coating leakage and angle-dependent edge shifts.
+The tracer intersects the passbands along each branch, including the cage filters and the built-in filters on the bucket detector and time-tagging camera. It integrates Gaussian broadband power or the fraction of time inside a sweep. OCT uses the surviving band at each sampled wavelength. Geometry and fluorescence excitation efficiency still use the nominal wavelength. The screen uses the source coherence envelope and the fraction common to both arms. The model omits spectral phase, coating leakage and angle-dependent edge shifts.
 
 ## Polarization
 

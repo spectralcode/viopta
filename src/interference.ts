@@ -22,11 +22,17 @@ import {
   ghostPlane,
   ghostPump,
   pairSources,
-  signalNm,
   type Pair,
   type GhostPlane,
 } from "./ghost.ts";
-import { cagePlane, kit, objectiveF, trapLaser } from "./kit.ts";
+import {
+  cagePlane,
+  kit,
+  objectiveF,
+  trapLaser,
+  cageSplitNm,
+  cageStopNm,
+} from "./kit.ts";
 import {
   diffract,
   fractionIn,
@@ -55,6 +61,7 @@ import {
   modelEye,
   retinaDistanceMm,
   filterClearRadiusMm,
+  photonPort,
   pinholeMountRadiusMm,
   holderRadiusMm,
   sampleClearRadiusMm,
@@ -909,6 +916,7 @@ type Flight = {
   p: V;
   d: V;
   n: number;
+  light: Light;
   beam?: Path;
   size: Table;
   route: Assembly[];
@@ -922,8 +930,40 @@ function reflectRay({ d, beam }: Flight, normal: V): undefined {
   else d.reflect(normal);
 }
 
+// Wavelength selection acts on the surviving spectrum, including on return passes.
+function passFilter(ray: Flight, range: Band, stop: string) {
+  const field = ray.beam ?? ray;
+  const pass = intersectBand(range, field.passband);
+  const fraction = fractionIn(ray.light, pass);
+  if (!fraction) return stop;
+  if (ray.beam)
+    ray.beam.weight *= fraction / fractionIn(ray.light, field.passband);
+  field.passband = pass;
+}
+
+function dichroic(ray: Flight, normal: V, [lo, hi]: Band, shortpass: boolean) {
+  const low: Band = [0, lo],
+    high: Band = [hi, Infinity];
+  const reflected = shortpass ? high : low,
+    transmitted = shortpass ? low : high;
+  const passes = (range: Band) =>
+    fractionIn(ray.light, intersectBand(range, (ray.beam ?? ray).passband)) > 0;
+  // A single line exactly on a shared edge goes to transmission only.
+  const broadband = ray.light.sweepNm > 0 || ray.light.bandwidthNm > 0;
+  const reflect =
+    !passes(transmitted) || (broadband && passes(reflected) && ray.split());
+  if (reflect === undefined) return "Split limit";
+  const stop = passFilter(
+    ray,
+    reflect ? reflected : transmitted,
+    "Dichroic mirror",
+  );
+  if (stop) return stop;
+  if (reflect) reflectRay(ray, normal);
+}
+
 function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
-  const { p, d, beam, source, n, scatter } = ray;
+  const { p, d, beam, light, n, scatter } = ray;
   const point = center(hit);
   const offset = p.clone().sub(point);
   const side = axis.clone().cross(normal);
@@ -991,7 +1031,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       const reflect = ray.split();
       if (reflect === undefined) return "Split limit";
       if (beam && hit.optic === "PBS") {
-        if (throughput(beam) && output(lightFor(source)))
+        if (throughput(beam) && output(light))
           beam.splitterInput ??= beam.polarization;
         Object.assign(beam, project(beam, reflect ? 0 : 90));
       } else if (beam) splitField(beam, reflect, 0.04);
@@ -1093,7 +1133,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
       const dispersion = diffract(
         d,
         normal,
-        lightFor(source).wavelengthNm,
+        light.wavelengthNm,
         hit.grooves ?? spectralDefaults.grooves,
       );
       if (!dispersion) return "No transmitted first order";
@@ -1125,8 +1165,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
 }
 
 function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
-  const { p, d, beam, source, route } = ray;
-  const light = lightFor(source);
+  const { p, d, beam, source, route, light } = ray;
   const nm = light.wavelengthNm;
   const { point } = opticPlane(hit, d);
   if (hit.optic === "SPDC") {
@@ -1153,8 +1192,15 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       return;
     }
     const camera = hit.optic === "TimeCamera";
-    if (camera ? Math.abs(nm - signalNm) > 3 : nm < 850)
-      return "Detector filter";
+    const { cameraNm, bandwidthNm, bucketNm } = photonPort;
+    const stop = passFilter(
+      ray,
+      camera
+        ? [cameraNm - bandwidthNm / 2, cameraNm + bandwidthNm / 2]
+        : [bucketNm, Infinity],
+      "Detector filter",
+    );
+    if (stop) return stop;
     if (beam) {
       beam.receiver = hit;
       beam.sensorPlane = plane;
@@ -1216,32 +1262,10 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       break;
     case "Excitation":
     case "Emission":
+      return passFilter(ray, band(hit)!, hit.optic + " filter");
     case "Dichroic":
-    case "Channel": {
-      const field = beam ?? ray;
-      const edges = band(hit)!;
-      const splitter = hit.optic === "Dichroic" || hit.optic === "Channel";
-      const clip = (range: Band) => intersectBand(range, field.passband);
-      let pass = clip(edges);
-      if (splitter) {
-        const low = clip([0, edges[0]]),
-          high = clip([edges[1], Infinity]);
-        const [reflected, transmitted] =
-          hit.optic === "Dichroic" ? [low, high] : [high, low];
-        const reflect =
-          fractionIn(light, reflected) > 0 &&
-          (fractionIn(light, transmitted) > 0 ? ray.split() : true);
-        if (reflect === undefined) return "Split limit";
-        if (reflect) reflectRay(ray, normal);
-        pass = reflect ? reflected : transmitted;
-      }
-      const fraction = fractionIn(light, pass);
-      if (!fraction)
-        return splitter ? "Dichroic mirror" : hit.optic + " filter";
-      if (beam) beam.weight *= fraction / fractionIn(light, field.passband);
-      field.passband = pass;
-      break;
-    }
+    case "Channel":
+      return dichroic(ray, normal, band(hit)!, hit.optic === "Channel");
     case "Slide":
       return "Fluorescent sample";
   }
@@ -1252,7 +1276,7 @@ function interact(
   ray: Flight,
   { hit, kind, distance, normal, port }: ReturnType<typeof nextHit>,
 ) {
-  const { p, d, n, beam, route, source } = ray;
+  const { p, d, n, beam, route } = ray;
   if (hit && kind !== "shadow") route.push(hit);
   if (hit && (kind === "lens" || (beam && kind === "Lens mount"))) {
     const entry = new V();
@@ -1302,13 +1326,13 @@ function interact(
           beam.thinLens(f);
           beam.lensCount++;
         }
-      } else if (
-        hit.kit !== "splitter" ||
-        lightFor(source).wavelengthNm > 605
-      ) {
-        reflectRay(ray, normal);
+        return;
       }
-      return;
+      if (hit.kit === "stop")
+        return passFilter(ray, [0, cageStopNm], "Laser rejection filter");
+      if (hit.kit === "splitter")
+        return dichroic(ray, normal, [cageSplitNm, cageSplitNm], true);
+      return reflectRay(ray, normal);
     }
     case "Beam splitter":
     case "Sample": {
@@ -1470,7 +1494,7 @@ export function traceFree(
   }
   // Skip the emitting aperture only on departure. A return can hit its housing.
   const surfaces = items.map(surface);
-  const initial = { n, size, source };
+  const initial = { n, light, size, source };
   const stop = flight(surfaces, { ...initial, p, d: exit, beam, route, split });
   let clipped = 0;
   const diffuse = route.some((a) => a.optic === "Diffuser");

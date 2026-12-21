@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { assemblyFor, lineOct, michelson, oct } from "../src/builder.ts";
 import { defaultTable, sensor } from "../src/catalog.ts";
 import { trace, traceBranches, traceFree } from "../src/interference.ts";
+import { kitPart, kitTable } from "../src/kit.ts";
 import { lineImage } from "../src/line-oct.ts";
 import { scan } from "../src/oct.ts";
 import { defaults } from "../src/source.ts";
@@ -78,5 +79,46 @@ test("a line camera loses only the filtered spectral columns", () => {
   assert.ok(image.raw.every((value, i) => i % cols > cols / 3 || value === 0));
   assert.ok(
     image.raw.some((value, i) => i % cols > (2 * cols) / 3 && value > 0),
+  );
+});
+
+test("detector filters integrate the surviving spectrum even when the center misses", () => {
+  const source = {
+    ...michelson()[2],
+    yMm: 237.5,
+    light: { ...defaults, wavelengthNm: 848, sweepNm: 20, linearK: false },
+  };
+  const sensor = { ...filter(262.5), optic: "Bucket" };
+  const read = (...parts) =>
+    traceFree(source, [...parts, sensor], defaultTable);
+  near(read().weight, 0.4);
+  near(read(filter(187.5, [841, 854])).weight, 0.2);
+  assert.equal(read(filter(187.5, [840, 846])).stop, "Detector filter");
+  source.light.wavelengthNm = 548;
+  sensor.optic = "TimeCamera";
+  near(read().weight, 0.3);
+});
+
+test("the cage dichroic separates a sweep and its rejection filter blocks the trap laser", () => {
+  const splitter = kitPart("splitter");
+  const source = {
+    ...michelson()[2],
+    xMm: 237.5,
+    yMm: splitter.yMm,
+    heightMm: splitter.heightMm,
+    rotationRad: Math.PI,
+    light: { ...defaults, wavelengthNm: 605, sweepNm: 20, linearK: false },
+  };
+  const [low, high] = traceBranches(source, [splitter], kitTable);
+  near(low.weight, 0.5);
+  near(high.weight, 0.5);
+  near(high.exit.z, -1);
+  source.light.sweepNm = 0;
+  assert.equal(traceBranches(source, [splitter], kitTable).length, 1);
+  source.xMm = splitter.xMm;
+  source.light = { ...defaults, wavelengthNm: 658, elevationDeg: 90 };
+  assert.equal(
+    traceFree(source, [kitPart("stop")], kitTable).stop,
+    "Laser rejection filter",
   );
 });

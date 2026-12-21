@@ -332,6 +332,12 @@ export const aoOptics = {
   ),
 };
 export const sorghumTilt = 0.2; // radians from vertical in the leaf clip
+export const photonPort = {
+  radiusMm: 6,
+  cameraNm: 543,
+  bandwidthNm: 6,
+  bucketNm: 850,
+};
 export const ghostOptics = {
   SPDC: microscopy(
     "Photon-pair source",
@@ -346,12 +352,12 @@ export const ghostOptics = {
   Bucket: microscopy(
     "Bucket detector",
     "SPAD bracket",
-    "InGaAs SPAD · 850 nm longpass · Single pixel",
+    `InGaAs SPAD · ${photonPort.bucketNm} nm longpass · Single pixel`,
   ),
   TimeCamera: microscopy(
     "Time-tagging camera",
     "Camera relay",
-    "40× relay · 543/6 nm bandpass · Photon positions and times",
+    `40× relay · ${photonPort.cameraNm}/${photonPort.bandwidthNm} nm bandpass · Photon positions and times`,
   ),
 };
 export const optics = {

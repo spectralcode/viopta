@@ -21,6 +21,8 @@ const na = 0.8;
 export const objectiveF = 165 / 63;
 export const trapPupilMm = na * objectiveF;
 export const tubeF = 100;
+export const cageSplitNm = 605;
+export const cageStopNm = 650;
 export const kit = {
   handles: part(
     "Portable breadboard",
@@ -243,6 +245,7 @@ export function cagePlane(a: Assembly) {
   const point = new V(a.xMm, a.yMm, a.heightMm);
   if (id === "objective")
     return { point, normal: axis, f: 0, clear: trapPupilMm };
+  if (id === "stop") return { point, normal: axis, f: 0, clear: 11.5 };
   const f = id === "short" ? 20 : id === "long" || id === "tube" ? tubeF : 0;
   if (!f && !turningMirror(a) && id !== "splitter") return;
   if (id === "short")
