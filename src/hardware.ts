@@ -1,13 +1,5 @@
 import * as T from "three";
-import {
-  frameHalfMm,
-  prismHalfMm,
-  scanAngle,
-  slitHeight,
-  slitWidth,
-  pixelPitch,
-  sensor,
-} from "./spectral.ts";
+import { scanAngle, slitWidth, pixelPitch } from "./spectral.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -22,6 +14,13 @@ import {
   dmRadiusMm,
   retinaDistanceMm,
   filterClearRadiusMm,
+  isolatorRadiusMm,
+  sampleClearRadiusMm,
+  delayMirror,
+  spectralFrame,
+  prism,
+  sensor,
+  slitHeightMm,
   shackSensor,
   ndThicknessMm,
   cubeWidthMm,
@@ -1471,7 +1470,7 @@ export function makeAssembly(
   }
   function addSensor() {
     const sample = a.role === "Sample" || a.optic === "GhostLeaf";
-    const port = sample ? 12 : diodeRadiusMm;
+    const port = sample ? sampleClearRadiusMm : diodeRadiusMm;
     mesh(
       mount,
       plate(rounded(-9, -5, 18, 16, 1.2), 12, edge),
@@ -2039,7 +2038,8 @@ export function makeAssembly(
         }
     } else if (a.optic === "DelayMirror") {
       block(mount, 124, 10, 35, 0, 9, 0);
-      block(optic, 120, 4, 24, 0, 2, 0, silver);
+      const { widthMm, heightMm } = delayMirror;
+      block(optic, widthMm, 4, heightMm, 0, 2, 0, silver);
       for (const x of [-52, 52])
         for (const z of [-14, 14]) face(ring(2, 1, 2), steel, x, 4, z);
     } else if (a.optic === "Probe" || a.optic === "Reference") {
@@ -2136,7 +2136,8 @@ export function makeAssembly(
           Math.PI / 2;
     } else if (a.optic === "Knife" || a.optic === "Roof") {
       const roof = a.optic === "Roof",
-        w = prismHalfMm;
+        w = prism.halfWidthMm,
+        h = prism.heightMm;
       const y = roof ? -6 : 0;
       mesh(
         mount,
@@ -2156,15 +2157,15 @@ export function makeAssembly(
         shape.lineTo(w, w / 2);
         shape.lineTo(-w, w / 2);
         shape.closePath();
-        mesh(optic, plate(shape, 25, 0), glass, 0, 0, -12.5);
-      } else block(mount, 36, 3, 25, 0, 3.7, 0);
+        mesh(optic, plate(shape, h, 0), glass, 0, 0, -h / 2);
+      } else block(mount, 2 * w, 3, h, 0, 3.7, 0);
       for (const sign of [-1, 1]) {
         const angle = ((roof ? -1 : 1) * sign * Math.PI) / 4;
         const arm = part("face", optic);
         arm.rotation.z = angle;
         arm.position.set((sign * w) / 2, roof ? -w / 2 : 0, 0);
-        if (roof) block(arm, w * Math.SQRT2, 2.4, 25, 0, 1.2, 0, glass);
-        block(arm, w * Math.SQRT2, 0.08, 25, 0, -0.04, 0, silver);
+        if (roof) block(arm, w * Math.SQRT2, 2.4, h, 0, 1.2, 0, glass);
+        block(arm, w * Math.SQRT2, 0.08, h, 0, -0.04, 0, silver);
       }
     } else if (a.optic === "Camera") {
       block(mount, 30, 26, 4, 0, -8, -16);
@@ -2194,9 +2195,9 @@ export function makeAssembly(
           face(ring(1.3, 0.7, 1), steel, x, 0, z, optic);
       if (real) marking(optic, "CMOS", 19, 0, -25.1, 4);
     } else {
-      const h = frameHalfMm;
+      const { halfMm: h, clearHalfMm: r } = spectralFrame;
       const frame = rounded(-h, -h, 2 * h, 2 * h, 2);
-      frame.holes.push(rounded(-11.5, -11.5, 23, 23, 0.6));
+      frame.holes.push(rounded(-r, -r, 2 * r, 2 * r, 0.6));
       face(plate(frame, 7, edge), anodized, 0, 3.5, 0);
       for (const x of [-14, 14])
         for (const z of [-14, 14]) face(ring(1.6, 0.8, 1), steel, x, -3.5, z);
@@ -2214,9 +2215,9 @@ export function makeAssembly(
         block(optic, 25, 2, 25, 0, 0, 0, glass);
         if (real)
           for (let x = -11; x <= 11; x += 0.7)
-            block(optic, 0.055, 0.06, 23, x, 1, 0, silver);
+            block(optic, 0.055, 0.06, 2 * r, x, 1, 0, silver);
       } else {
-        const stop = (24 - slitHeight) / 2;
+        const stop = (24 - slitHeightMm) / 2;
         for (const sign of [-1, 1])
           block(
             optic,
@@ -2225,11 +2226,11 @@ export function makeAssembly(
             stop,
             0,
             0,
-            (sign * (slitHeight + stop)) / 2,
+            (sign * (slitHeightMm + stop)) / 2,
             steel,
           );
         const blades = [-1, 1].map(() =>
-          block(optic, 12, 0.8, slitHeight, 0, 0, 0, steel),
+          block(optic, 12, 0.8, slitHeightMm, 0, 0, 0, steel),
         );
         positionOptic = (data) => {
           const x = 6 + slitWidth(data) / 2;
@@ -2261,10 +2262,11 @@ export function makeAssembly(
     const foot = rounded(-7.5, -6, 15, 12, 1);
     mesh(mount, plate(foot, 12, edge), black, 0, 0, -offset(a));
     if (a.optic === "Isolator") {
-      face(ring(15, 4, 30), black, 0, 15, 0, optic);
+      const r = isolatorRadiusMm;
+      face(ring(15, r, 30), black, 0, 15, 0, optic);
       for (const y of [-14, 17])
-        face(ring(12, 4, 3, true), anodized, 0, y, 0, optic);
-      face(ring(4, 0, 1), glass, 0, 0.5, 0, optic);
+        face(ring(12, r, 3, true), anodized, 0, y, 0, optic);
+      face(ring(r, 0, 1), glass, 0, 0.5, 0, optic);
       if (real) marking(optic, "OUT", 9, 0, -17.05, -6);
     } else if (isObjective(a.optic)) {
       const { frontMm, lengthMm, workingDistanceMm, pupilMm, na, stripe } =

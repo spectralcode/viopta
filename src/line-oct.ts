@@ -1,15 +1,19 @@
 import FFT from "fft.js";
-import { focalLength, isLens, type Assembly } from "./catalog.ts";
+import {
+  focalLength,
+  isLens,
+  sensor,
+  slitHeightMm,
+  type Assembly,
+} from "./catalog.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
 import { shotNoise } from "./shot-noise.ts";
 import {
   octSpectrum,
-  sensor,
   pixelPitch,
   spectralIntegral,
   slitFraction,
-  slitHeight,
   weights,
 } from "./spectral.ts";
 import { output, beamPower } from "./source.ts";
@@ -81,7 +85,7 @@ function rowPower(b: Beam, y: number, pitch: number) {
   const blur =
     slit.height *
     Math.hypot(Math.sin(phase), pitch / (Math.sqrt(3) * vertical.radius));
-  return (power * slitFraction(slitHeight / 2, offset, blur)) / slit.along;
+  return (power * slitFraction(slitHeightMm / 2, offset, blur)) / slit.along;
 }
 
 // At fringe frequency ω (rad/mm), the two copies of the slit field in

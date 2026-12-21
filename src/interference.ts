@@ -19,12 +19,9 @@ import {
 import { cagePlane, kit, objectiveF } from "./kit.ts";
 import {
   diffract,
-  frameHalfMm,
   prismHit,
   scanAngle,
-  sensor,
   slitField,
-  slitHeight,
   slitWidth,
   spectralDefaults,
   pixelPitch,
@@ -45,9 +42,16 @@ import {
   modelEye,
   retinaDistanceMm,
   filterClearRadiusMm,
+  isolatorRadiusMm,
+  sampleClearRadiusMm,
+  delayMirror,
+  spectralFrame,
+  sensor,
+  slitHeightMm,
   shackSensor,
   ndThicknessMm,
   cubeWidthMm,
+  splitterClearRadiusMm,
   ndTransmission,
   type DetectorPort,
   screenWidthMm,
@@ -90,7 +94,6 @@ import {
   visibility,
 } from "./source.ts";
 
-const splitterClearMm = 11.45;
 const splitterNormal = (a: Assembly) =>
   new V(1, -1, 0).normalize().applyAxisAngle(axis, a.rotationRad);
 function center(a: Assembly) {
@@ -834,7 +837,7 @@ function nextHit(
         if (
           a.optic === "Slit"
             ? Math.max(Math.hypot(delta.x, delta.y), Math.abs(delta.z)) <=
-              frameHalfMm
+              spectralFrame.halfMm
             : radial < radius
         ) {
           kind = lens
@@ -899,7 +902,11 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
   const side = axis.clone().cross(normal);
   const x = offset.dot(side);
   if (hit.optic === "DelayMirror") {
-    if (d.dot(normal) >= 0 || Math.abs(x) > 60 || Math.abs(offset.z) > 12)
+    if (
+      d.dot(normal) >= 0 ||
+      Math.abs(x) > delayMirror.widthMm / 2 ||
+      Math.abs(offset.z) > delayMirror.heightMm / 2
+    )
       return "Mirror bracket";
     reflectRay(d, normal, beam);
     return;
@@ -923,7 +930,8 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
     reflectRay(d, normal, beam);
     return;
   }
-  if (Math.abs(x) > 11.5 || Math.abs(offset.z) > 11.5) return "Mount";
+  if (Math.max(Math.abs(x), Math.abs(offset.z)) > spectralFrame.clearHalfMm)
+    return "Mount";
   if (
     hit.optic === "Probe" ||
     hit.optic === "Reference" ||
@@ -1028,7 +1036,7 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
   } else if (hit.optic === "Slit") {
     const half = slitWidth(hit) / 2;
     if (!beam) {
-      if (Math.abs(x) > half || Math.abs(offset.z) > slitHeight / 2)
+      if (Math.abs(x) > half || Math.abs(offset.z) > slitHeightMm / 2)
         return "Slit blades";
     } else {
       const projection = Math.abs(d.dot(normal));
@@ -1092,7 +1100,8 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
     hit.optic === "GhostLeaf"
   ) {
     const delta = p.clone().sub(point);
-    if (delta.length() > 11.5 || d.dot(normal) < 0.9) return "Housing";
+    if (delta.length() > filterClearRadiusMm || d.dot(normal) < 0.9)
+      return "Housing";
     const plane =
       beam &&
       ghostPlane(hit, delta, normal, beam.wave.magnification, beam.wave.radius);
@@ -1237,7 +1246,7 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
     if ((kind === "Beam splitter" || kind === "Sample") && normal && hit) {
       const cube = kind === "Beam splitter";
       const point = center(hit).addScaledVector(normal, -(hit.depthMm ?? 0));
-      const clear = cube ? splitterClearMm : 12;
+      const clear = cube ? splitterClearRadiusMm : sampleClearRadiusMm;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
       beam?.aperture(p, d, point, normal, clear, cube);
       if (beam) {
@@ -1307,7 +1316,8 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
       continue;
     }
     if (kind === "Filter" && hit && normal) {
-      const radius = hit.optic === "ND" ? filterClearRadiusMm : 4;
+      const radius =
+        hit.optic === "ND" ? filterClearRadiusMm : isolatorRadiusMm;
       const point = center(hit);
       beam?.aperture(p, d, point, normal, radius);
       if (p.distanceTo(point) > radius) return "Filter mount";

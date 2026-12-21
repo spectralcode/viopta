@@ -397,6 +397,25 @@ test("the live plot leaves time before the first reading blank", () => {
   assert.ok(result.scale < 0.001);
 });
 
+test("the chief ray respects rectangular and circular clear apertures", () => {
+  function ray(id, y, z = 0) {
+    const optic = standardAssembly("direct", id, 105);
+    optic.rotationRad = id === "DelayMirror" ? -Math.PI / 2 : Math.PI / 2;
+    const source = standardAssembly("direct", "Source", optic.heightMm + z);
+    source.xMm = 100;
+    source.yMm = optic.yMm + y;
+    return traceFree(source, [optic], table, true);
+  }
+  assert.ok(ray("DelayMirror", 59.9, 11.9).exit.x < 0);
+  assert.equal(ray("DelayMirror", 60.1).stop, "Mirror bracket");
+  assert.equal(ray("DelayMirror", 0, 12.1).stop, "Mirror bracket");
+  assert.equal(ray("Cylinder", 11.4, 11.4).stop, "");
+  assert.equal(ray("Cylinder", 11.6).stop, "Mount");
+  assert.equal(ray("ND", 11.4, 11.4).stop, "Filter mount");
+  assert.equal(ray("Isolator", 3.9).stop, "");
+  assert.equal(ray("Isolator", 4.1).stop, "Filter mount");
+});
+
 test("the photodetector integrates the front aperture even when the beam center misses", () => {
   const source = {
     ...standardAssembly("direct", "Source"),

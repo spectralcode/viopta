@@ -1,6 +1,6 @@
 import { Vector3 as V } from "three";
 import { axis, cdf, type envelope, type Light } from "./source.ts";
-import type { Assembly } from "./catalog.ts";
+import { prism, slitHeightMm, type Assembly } from "./catalog.ts";
 
 export const spectralDefaults = {
   grooves: 1200,
@@ -9,11 +9,8 @@ export const spectralDefaults = {
   pixelUm: 10,
   scatterDeg: 2,
 };
-export const sensor = { columns: 512, rows: 128 };
 export const pixelPitch = (camera: Assembly) =>
   (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
-export const frameHalfMm = 17;
-export const slitHeight = 10;
 export const slitWidth = (a: Assembly) =>
   (a.slitUm ?? spectralDefaults.slitUm) / 1000;
 
@@ -111,7 +108,7 @@ export function slitField(
 ) {
   const { radius, gouy } = wave;
   const across = slitFraction(half, x, radius);
-  const along = slitFraction(slitHeight / 2, z, vertical.radius);
+  const along = slitFraction(slitHeightMm / 2, z, vertical.radius);
   return {
     half,
     x,
@@ -133,7 +130,6 @@ export const period = 32768;
 export const cosine = Float64Array.from({ length: period }, (_, i) =>
   Math.cos((2 * Math.PI * i) / period),
 );
-export const prismHalfMm = 18;
 export const spectrometerBend = Math.atan2(2, 1);
 export const scanAngle = (a: Assembly) =>
   ((a.scanDeg ?? spectralDefaults.scanDeg) * Math.PI) / 180;
@@ -149,7 +145,7 @@ export function prismHit(a: Assembly, p: V, d: V) {
   const side = axis.clone().cross(front);
   const ridge = new V(a.xMm, a.yMm, a.heightMm);
   const roof = a.optic === "Roof";
-  if (!roof) ridge.addScaledVector(front, prismHalfMm / 2);
+  if (!roof) ridge.addScaledVector(front, prism.halfWidthMm / 2);
   const delta = ridge.sub(p);
   for (const sign of [-1, 1]) {
     const normal = front
@@ -163,8 +159,8 @@ export function prismHit(a: Assembly, p: V, d: V) {
     const x = sign * (d.dot(side) * distance - delta.dot(side));
     if (
       x >= -1e-8 &&
-      x <= prismHalfMm &&
-      Math.abs(d.z * distance - delta.z) <= 12.5
+      x <= prism.halfWidthMm &&
+      Math.abs(d.z * distance - delta.z) <= prism.heightMm / 2
     )
       return { distance, normal, ridge: Math.abs(x) < 1e-8 };
   }

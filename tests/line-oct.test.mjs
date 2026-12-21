@@ -12,8 +12,7 @@ import { parseProject, serializeProject } from "../src/project.ts";
 import { lineImage, cameraPower } from "../src/line-oct.ts";
 import { leafSection } from "../src/leaf.ts";
 import { makeAssembly, dispose } from "../src/hardware.ts";
-import { sensor } from "../src/spectral.ts";
-import { defaultTable, standardAssembly } from "../src/catalog.ts";
+import { defaultTable, sensor, standardAssembly } from "../src/catalog.ts";
 
 const near = (a, b, tolerance = 1e-7) =>
   assert.ok(Math.abs(a - b) < tolerance, `${a} vs ${b}`);

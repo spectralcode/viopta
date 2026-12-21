@@ -89,6 +89,15 @@ export const dmRadiusMm = 7.5;
 export const shackSensor = { widthMm: 4.8, heightMm: 3.6 };
 export const ndThicknessMm = 2;
 export const cubeWidthMm = 25.4;
+export const splitterClearRadiusMm = 11.45;
+export const sampleClearRadiusMm = 12;
+export const diodeRadiusMm = 2;
+export const isolatorRadiusMm = 4;
+export const delayMirror = { widthMm: 120, heightMm: 24 };
+export const spectralFrame = { halfMm: 17, clearHalfMm: 11.5 };
+export const slitHeightMm = 10;
+export const sensor = { columns: 512, rows: 128 };
+export const prism = { halfWidthMm: 18, heightMm: 25 };
 export const opticalDensity = (a: Assembly) => a.opticalDensity ?? 2.4;
 export const ndTransmission = (a: Assembly) => 10 ** -opticalDensity(a);
 type Profile = {
@@ -249,7 +258,7 @@ export const aoOptics = {
   DelayMirror: spectral(
     "Multipass mirror",
     "Long mirror bracket",
-    "120 mm clear width · Folded reference",
+    `${delayMirror.widthMm} mm clear width · Folded reference`,
   ),
   Compensator: spectral(
     "Dispersion compensator",
@@ -361,7 +370,7 @@ export const optics = {
   Camera: spectral(
     "2D camera",
     "Camera bracket",
-    "Area sensor · 512 × 128 pixels",
+    `Area sensor · ${sensor.columns} × ${sensor.rows} pixels`,
   ),
   Diffuser: spectral(
     "Ground glass diffuser",
@@ -371,7 +380,7 @@ export const optics = {
   Window: spectral(
     "Compensation window",
     "Window holder",
-    "2 mm crown glass · Match the ND substrate",
+    `${ndThicknessMm} mm crown glass · Match the ND substrate`,
   ),
   Source: {
     name: "Light source",
@@ -442,7 +451,7 @@ export const optics = {
   Photodiode: microscopy(
     "Photodetector",
     "Detector bracket",
-    "Silicon photodiode · Ø4 mm",
+    `Silicon photodiode · Ø${2 * diodeRadiusMm} mm`,
   ),
 } as const;
 export type Optic = keyof typeof optics;
@@ -561,7 +570,6 @@ export const mirrorMount = {
     [-21, -24.6],
   ],
 } as const;
-export const diodeRadiusMm = 2;
 // The active disk is at the origin. The housing extends behind it.
 const detectorHead = {
   widthMm: 38,
