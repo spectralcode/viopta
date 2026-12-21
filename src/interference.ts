@@ -31,6 +31,9 @@ import {
   mountRotation,
   receiverFor,
   centeredMirror,
+  dmRadiusMm,
+  filterClearRadiusMm,
+  shackSensor,
   ndThicknessMm,
   cubeWidthMm,
   ndTransmission,
@@ -1013,8 +1016,8 @@ function flight(
         if (
           sensor
             ? d.dot(normal) < 0.99 ||
-              Math.abs(x) > 2.4 ||
-              Math.abs(offset.z) > 1.8
+              Math.abs(x) > shackSensor.widthMm / 2 ||
+              Math.abs(offset.z) > shackSensor.heightMm / 2
             : d.dot(normal) > -0.99999 || offset.length() > 1
         )
           return "Missed receiver";
@@ -1052,9 +1055,9 @@ function flight(
           if (!reflect) continue;
         }
         if (hit.optic === "DM") {
-          if (d.dot(normal) >= 0 || offset.length() > 7.5)
+          if (d.dot(normal) >= 0 || offset.length() > dmRadiusMm)
             return "Membrane mount";
-          beam?.aperture(p, d, center(hit), normal, 7.5);
+          beam?.aperture(p, d, center(hit), normal, dmRadiusMm);
           if (hit.defocusUm) {
             // The nominal 2:1 pupil relay quadruples the mirror's vergence.
             const f = (-4000 * (1.33 * 17) ** 2) / hit.defocusUm;
@@ -1159,7 +1162,7 @@ function flight(
       continue;
     }
     if (kind === "Filter" && hit && normal) {
-      const radius = hit.optic === "ND" ? 11.5 : 4;
+      const radius = hit.optic === "ND" ? filterClearRadiusMm : 4;
       const point = center(hit);
       beam?.aperture(p, d, point, normal, radius);
       if (p.distanceTo(point) > radius) return "Filter mount";
@@ -1220,7 +1223,8 @@ function flight(
           return "Mount";
         continue;
       }
-      const radius = hit.optic === "Pinhole" ? pinholeUm(hit) / 2000 : 11.5;
+      const radius =
+        hit.optic === "Pinhole" ? pinholeUm(hit) / 2000 : filterClearRadiusMm;
       if (
         beam &&
         source.collectionNa &&

@@ -19,6 +19,9 @@ import {
   receiverFor,
   balancedReceiver,
   centeredMirror,
+  dmRadiusMm,
+  filterClearRadiusMm,
+  shackSensor,
   ndThicknessMm,
   cubeWidthMm,
   diodeRadiusMm,
@@ -1991,14 +1994,34 @@ export function makeAssembly(
         [71, 15.2, 1, steel],
       ] as const)
         mesh(mount, ring(r, 0, l), m, x).rotation.y = Math.PI / 2;
-      block(optic, 18.6, 1.5, 14.4, 0, 0.75, 0, silver);
+      block(
+        optic,
+        galvo.mirrorWidthMm,
+        galvo.thicknessMm,
+        galvo.mirrorHeightMm,
+        0,
+        galvo.thicknessMm / 2,
+        0,
+        silver,
+      );
     } else if (a.optic === "DM" || a.optic === "Shack") {
       const dm = a.optic === "DM";
+      const radius = dm ? dmRadiusMm : 5;
       block(mount, 38, 36, 6, 0, 14, -18);
       block(optic, 38, 34, 32, 0, 19, 0, anodized);
-      face(ring(15, dm ? 7.5 : 5, 3), black, 0, 2, 0, optic);
-      face(ring(dm ? 7.5 : 5, 0, 1), dm ? silver : dark, 0, 1, 0, optic);
-      if (!dm) block(optic, 4.8, 0.2, 3.6, 0, -0.1, 0, glass);
+      face(ring(15, radius, 3), black, 0, 2, 0, optic);
+      face(ring(radius, 0, 1), dm ? silver : dark, 0, 1, 0, optic);
+      if (!dm)
+        block(
+          optic,
+          shackSensor.widthMm,
+          0.2,
+          shackSensor.heightMm,
+          0,
+          -0.1,
+          0,
+          glass,
+        );
       for (const i of [-1, 1])
         for (const j of [-1, 1])
           face(ring(1.7, 0.8, 1.5), steel, 15 * i, 2, 12 * j, optic);
@@ -2276,7 +2299,7 @@ export function makeAssembly(
           : a.optic === "Excitation"
             ? 5
             : 3.5;
-      face(ring(16, 11.5, 9), black, 0, 4.5, 0);
+      face(ring(16, filterClearRadiusMm, 9), black, 0, 4.5, 0);
       face(ring(12.5, 0, t), glass, 0, t / 2, 0, optic);
       face(ring(13, 11.6, 1.5), anodized, 0, -3.3, 0);
     }

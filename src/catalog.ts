@@ -82,6 +82,9 @@ export const directions = [
 export type Direction = (typeof directions)[number];
 export const defaultFocalLengthMm = 100;
 export const lensMount = { radiusMm: 15.25, clearRadiusMm: 11.45 };
+export const filterClearRadiusMm = 11.5;
+export const dmRadiusMm = 7.5;
+export const shackSensor = { widthMm: 4.8, heightMm: 3.6 };
 export const ndThicknessMm = 2;
 export const cubeWidthMm = 25.4;
 export const opticalDensity = (a: Assembly) => a.opticalDensity ?? 2.4;
@@ -274,12 +277,12 @@ export const aoOptics = {
   DM: spectral(
     "Deformable mirror",
     "Membrane mount",
-    "15 mm pupil · 52 actuators · Modal control",
+    `${2 * dmRadiusMm} mm pupil · 52 actuators · Modal control`,
   ),
   Shack: spectral(
     "Shack–Hartmann sensor",
     "Sensor cradle",
-    "40 × 32 lenslets · 4.8 × 3.6 mm",
+    `40 × 32 lenslets · ${shackSensor.widthMm} × ${shackSensor.heightMm} mm`,
   ),
   Pickoff: spectral(
     "Monitor pickoff",
