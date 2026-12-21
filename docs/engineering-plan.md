@@ -82,7 +82,7 @@ Check the [beam splitter phase convention](https://www.pas.rochester.edu/~howell
 
 ### Rendering checks
 
-- **Appearance** — Compare a fixed close-up of the first assembly with a reference photo at a similar angle. Check steel highlights, black mount detail, glass edges and contact shadows. In a full-table view check silhouettes, holes and beam readability.
+- **Appearance** — Compare a fixed close-up of the first assembly with a reference photo at a similar angle. Check steel highlights, black mount detail, glass edges and contact shadows. In a full-table view check silhouettes, holes and beam readability. Switch examples and check that all posts show their reflections on the first Realistic frame.
 - **Consistency** — Toggle modes with a mirror selected. Compare camera, selection, part positions, occupied holes, clearances, beam hits and path lengths. The project file and undo history must stay unchanged.
 - **Speed** — Test both modes on the same integrated GPU at 1920 × 1080 with 50 mounted optics and live paths. Record the device and browser. Aim for at least 30 frames/s during a drag in Fast and a path update within 100 ms. Verify a fresh Fast load skips detailed assets and an idle view stops drawing.
 - **Confocal image** — Open the example and check that the first frame shows the setup, beams and scan together. Edit the pinhole, exit and reopen. Check that the original scan returns. Drag the XYZ stage, pinhole and tube lens. Change the pinhole diameter and offsets. Check that each adjustment updates the image at the same resolution during movement and at rest. Pause, then release and compare the final scan and center signal with a typed position. Repeat with both channels on the mature root.

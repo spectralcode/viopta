@@ -1483,36 +1483,35 @@ const vector = new T.Vector3();
 const ray = new T.Raycaster();
 const plane = new T.Plane(new T.Vector3(0, 0, 1));
 
-// Capture the bench from the exposed part of each post. The camera can
-// then move freely without rebuilding either reflections or shadows.
-const postMaps = new Map<number, T.WebGLRenderTarget>();
+// Glass allocates a transmission buffer per camera. Move one cube camera
+// between posts and keep only the filtered reflection for each shaft.
+const postCube = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType });
+const postCamera = new T.CubeCamera(0.1, perspective.far, postCube);
 let pmrem: T.PMREMGenerator;
 let refresh = 0;
-function polish(material: T.MeshStandardMaterial, map: T.WebGLRenderTarget) {
-  material.envMap = map.texture;
-  material.envMapIntensity = 1.2;
-  material.roughness = 0.27;
-  material.needsUpdate = true;
-}
 function reflectPost(i: number) {
   const { polished, post, holder } = models[i];
   if (!polished) return;
   const top = holder.position.z + items[i].postHolder;
-  const position = post.localToWorld(
-    new T.Vector3(0, 0, (top - post.position.z) / 2),
-  );
+  post.localToWorld(postCamera.position.set(0, 0, (top - post.position.z) / 2));
   const showOutline = outline.visible;
   beams.visible = outline.visible = post.visible = holder.visible = false;
   room.visible = true;
+  // The depth pass already updated the transforms for all six cube faces.
+  scene.matrixWorldAutoUpdate = false;
   try {
-    const target = pmrem.fromScene(scene, 0, 0.1, perspective.far, {
-      size: 128,
-      position,
-    });
-    postMaps.get(i)?.dispose();
-    postMaps.set(i, target);
-    polish(polished, target);
+    postCamera.update(renderer, scene);
+    const target = polished.envMap?.renderTarget;
+    if (target instanceof T.WebGLRenderTarget) {
+      pmrem.fromCubemap(postCube.texture, target);
+      return;
+    }
+    polished.envMap = pmrem.fromCubemap(postCube.texture).texture;
+    polished.envMapIntensity = 1.2;
+    polished.roughness = 0.27;
+    polished.needsUpdate = true;
   } finally {
+    scene.matrixWorldAutoUpdate = true;
     room.visible = false;
     beams.visible = post.visible = holder.visible = true;
     outline.visible = showOutline;
@@ -1525,19 +1524,18 @@ function updateLighting() {
 }
 
 function refreshPosts() {
-  const queue = models.map((_, i) => i).filter((i) => models[i].polished);
-  // Give a new post its reflection before the first visible frame. Limit
-  // this to one capture so opening a full table stays responsive.
-  const fresh = queue.findIndex((i) => !postMaps.has(i));
-  if (fresh >= 0 && !highlighted) reflectPost(queue.splice(fresh, 1)[0]);
-
-  // Reuse cached reflections during a drag, then refresh them in stages.
+  // New posts need a local reflection on their first frame. During a drag,
+  // keep existing reflections and update them once the layout settles.
+  const queue: number[] = [];
+  models.forEach(({ polished }, i) => {
+    if (!polished) return;
+    if (polished.envMap) queue.push(i);
+    else reflectPost(i);
+  });
   const next = () => {
-    if (!highlighted) {
-      reflectPost(queue.shift()!);
-      if (!queue.length) return draw();
-    }
-    refresh = window.setTimeout(next, highlighted ? 150 : 16);
+    reflectPost(queue.shift()!);
+    if (queue.length) refresh = window.setTimeout(next, 16);
+    else draw();
   };
   if (queue.length) refresh = window.setTimeout(next, 120);
 }
@@ -1589,6 +1587,7 @@ export function setMode(realistic: boolean) {
   } else {
     scene.environment = null;
     releaseDepth();
+    postCube.dispose();
     pmrem?.dispose();
     environment?.dispose();
     environment = undefined;
@@ -1623,7 +1622,10 @@ function buildTable(portable = items.some((a) => a.kit === "handles")) {
   shadow.far = 1800 * scale;
   shadow.updateProjectionMatrix();
   controls.maxDistance = 4000 * scale;
-  for (const cam of [perspective, orthographic, walkCamera]) {
+  const faces = postCamera.children.filter(
+    (c) => c instanceof T.PerspectiveCamera,
+  );
+  for (const cam of [perspective, orthographic, walkCamera, ...faces]) {
     cam.far = controls.maxDistance * 1.5;
     cam.updateProjectionMatrix();
   }
@@ -1706,12 +1708,9 @@ export function sync(
     rotationTarget = "";
   // Starting or canceling placement changes only the last model.
   const keep = (i: number) => !rebuild && list[i] === items[i];
-  models.forEach(({ root }, i) => {
+  models.forEach(({ root, polished }, i) => {
     if (keep(i)) return;
-    if (!real || !list[i]?.post) {
-      postMaps.get(i)?.dispose();
-      postMaps.delete(i);
-    }
+    polished?.envMap?.renderTarget?.dispose();
     scene.remove(root);
     retired.push(root);
   });
@@ -1719,8 +1718,6 @@ export function sync(
     if (keep(i)) return models[i];
     const model = makeAssembly(a, real);
     if (real) shadeAssembly(model.root, scene);
-    const previous = postMaps.get(i);
-    if (previous && model.polished) polish(model.polished, previous);
     scene.add(model.root);
     return model;
   });
@@ -1820,9 +1817,7 @@ export function previewLight(i: number, light: Light) {
 export function highlight(name: string) {
   const next = models[partOwner(items, selected, name)]?.colors?.get(name);
   if (next === highlighted) return;
-  highlighted?.set(0);
   highlighted = next;
-  highlighted?.set(0x0e639c);
   draw();
 }
 
@@ -2088,10 +2083,12 @@ function renderScene() {
     if (lightingChanged) refreshPosts();
   }
   scene.userData.frame++;
-  // Apply the carry tint only to the visible frame, outside the reflection captures.
+  // Keep selection tints out of the post reflections.
+  highlighted?.set(0x0e639c);
   for (const color of carried)
     color.copy(outline.material.color).multiplyScalar(0.12);
   renderer.render(scene, camera);
+  highlighted?.set(0);
   for (const color of carried) color.set(0);
   for (const root of retired) dispose(root);
   retired.length = 0;
