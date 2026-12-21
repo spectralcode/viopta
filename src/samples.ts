@@ -301,10 +301,10 @@ export function blur(data: Float32Array, size: number, sigma: number) {
   return data;
 }
 
-// Reuse the sample when only the optics change. Coarser samples suffice
-// for distant, strongly defocused slices.
+// Keep preview and full-resolution slices for just the current sample view.
+// Recompute the optical response for each adjustment, including pinhole motion.
 let lastView = "";
-const slices = new Map<number, Float32Array>();
+const slices = new Map<string, Float32Array>();
 export function volumeScan(
   slide: Assembly,
   section: (depth: number) => ReturnType<typeof response>,
@@ -314,7 +314,6 @@ export function volumeScan(
   const span = scanWidthUm(slide);
   const view = [
     slide.specimen,
-    pixels,
     span,
     slide.focusUm,
     slide.stageYUm,
@@ -337,7 +336,7 @@ export function volumeScan(
       size = pixels / stride,
       pitch = span / size;
     const thickness = k === 0 ? 1.5 : k + 1;
-    const key = chlorophyll ? i + 35 : i;
+    const key = [size, chlorophyll, i].join();
     if (!slices.has(key))
       slices.set(
         key,

@@ -104,7 +104,7 @@ test("beam readings use the modeled envelope and optical length before display r
   assert.equal(beamCsv([]), "");
 });
 
-test("confocal previews track the stage and leave the final scan unchanged", () => {
+test("confocal previews follow the optical path and preserve the final scan", () => {
   const assemblies = exampleLayout("Confocal microscope");
   const slide = assemblies.find((a) => a.optic === "Slide");
   const scan = (preview = false) =>
@@ -113,6 +113,23 @@ test("confocal previews track the stage and leave the final scan unchanged", () 
   const live = scan(true);
   assert.equal(live.span, final.span);
   assert.ok(live.image.length < final.image.length);
+  const pinhole = assemblies.find((a) => a.optic === "Pinhole");
+  pinhole.offsetUm = 15;
+  assert.ok(scan(true).signal < live.signal / 2);
+  assert.ok(scan().signal < final.signal / 2);
+  pinhole.offsetUm = 0;
+  // Add a second lens between the tube lens and the pinhole.
+  const tube = assemblies.find((a) => a.optic === "Generic");
+  const extra = {
+    ...tube,
+    xMm: (tube.xMm + pinhole.xMm) / 2,
+    focalLengthMm: 200,
+  };
+  assemblies.push(extra);
+  assert.ok(scan(true).signal < live.signal / 2);
+  assert.ok(scan().signal < final.signal / 2);
+  extra.yMm += 50;
+  assert.deepEqual(scan(true), live);
   assert.deepEqual(scan(), final);
   // A positive lateral translation moves the center of fluorescence right.
   function center({ image, span }) {

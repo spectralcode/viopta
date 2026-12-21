@@ -709,31 +709,36 @@ function showReadings(rows: Simulation["readings"]) {
   update();
 }
 
-// Refine as soon as the edit is committed or the stage comes to rest.
-let stageTimer = 0;
-function endPreview() {
-  clearTimeout(stageTimer);
-  stageTimer = 0;
+const volumeSample = () =>
+  items.find((a) => a.optic === "Slide" && a.specimen !== "points");
+
+// Any optic can change the confocal image. Refine on commit or after a pause.
+let previewTimer = 0;
+function requestSimulation(live = false) {
+  clearTimeout(previewTimer);
+  previewTimer =
+    live && volumeSample() ? window.setTimeout(requestSimulation, 100) : 0;
+  dirty = true;
+  draw();
 }
 
 let solver: Worker | undefined;
 let canUseWorker = typeof Worker !== "undefined";
 function updateSimulation() {
   const project = { assemblies: items, table, measurement };
-  const volume = items.find(
-    (a) => a.optic === "Slide" && a.specimen !== "points",
-  );
+  const volume = volumeSample();
   if (volume && canUseWorker && solver?.onmessage) return;
   dirty = false;
-  const preview = stageTimer ? volume : undefined;
+  const preview = previewTimer ? volume : undefined;
   const layout = models;
   function show(data: Simulation) {
-    // Let previews follow the drag, even when a newer position is pending.
-    // Only the final scan can replace the measurements and exported data.
-    if (preview) {
-      if (stageTimer && layout === models)
-        showScans(data.results, scanWidthUm(preview));
-    } else if (!dirty) display(data);
+    // A newer position can be waiting while we show this preview. Discard
+    // old layouts and publish measurements only for a settled position.
+    if (layout !== models || (dirty && !preview)) return;
+    clearBeams();
+    for (const beam of data.paths) showPath(beam);
+    if (preview) showScans(data.results, scanWidthUm(preview));
+    else display(data);
   }
   if (volume && (canUseWorker || preview)) {
     byId("microscope").setAttribute("aria-busy", "true");
@@ -757,7 +762,7 @@ function updateSimulation() {
         if (solver !== active) return;
         show(data);
         if (dirty) updateSimulation();
-        else if (!preview) draw();
+        else draw();
       };
       active.postMessage([project, selected, !!preview]);
       return;
@@ -779,7 +784,6 @@ function clearBeams() {
 function display(result: Simulation) {
   byId("microscope").removeAttribute("aria-busy");
   button("exportPaths").disabled = false;
-  clearBeams();
   const { focus, results } = result;
   paths.hidden = !result.hasSource && !result.hasKit;
   byId("beamReadout").hidden = paths.hidden;
@@ -788,7 +792,6 @@ function display(result: Simulation) {
   if (result.trap) showTrap(result.trap);
   if (result.ao) showFibers();
   if (result.adaptive) showAdaptive(result.adaptive);
-  for (const beam of result.paths) showPath(beam);
   showInstruments(result);
   if (result.ghost) showGhost(result.ghost);
   sampleBeam = focus && {
@@ -1578,7 +1581,6 @@ export function sync(
   active = measurement,
   rebuild = false,
 ) {
-  endPreview();
   if (measurement !== active) {
     sampleBeam = undefined;
     detector.show(undefined);
@@ -1590,7 +1592,7 @@ export function sync(
   const portable = list.some((a) => a.kit === "handles");
   if (surface.table !== table || surface.portable !== portable)
     buildTable(portable);
-  dirty = true;
+  requestSimulation();
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
     rotationTarget = "";
@@ -1694,28 +1696,18 @@ export function select(
   draw();
 }
 export function update(a: Assembly) {
-  endPreview();
-  if (a.optic === "Slide" && a.specimen !== "points") {
-    stageTimer = window.setTimeout(() => {
-      stageTimer = 0;
-      dirty = true;
-      draw();
-    }, 100);
-  }
-  dirty = true;
-  if (items[selected] === a) return draw();
+  if (items[selected] === a) return requestSimulation();
   const next = replaceAssembly(items, selected, a);
   next.forEach((item, i) => {
     if (items[i] !== item) models[i].update(item);
   });
   items = next;
   updateLighting();
-  draw();
+  requestSimulation(true);
 }
 export function previewLight(i: number, light: Light) {
   items[i] = { ...items[i], light };
-  dirty = true;
-  draw();
+  requestSimulation(true);
 }
 export function highlight(name: string) {
   const next = models[partOwner(items, selected, name)]?.colors?.get(name);

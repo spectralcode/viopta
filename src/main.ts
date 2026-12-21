@@ -969,13 +969,14 @@ function place(a: Assembly) {
   placementPointer = undefined;
   alignLens = alignToBeam(a) ? lensAlignment(project.assemblies) : undefined;
   placing = alignLens?.(a) ?? a;
+  const scan = measurement() === "Confocal image" && !byId("slideScan").hidden;
   byId("detector").hidden = true;
-  byId("microscope").hidden = true;
+  byId("microscope").hidden = !scan;
   byId("trap").hidden = true;
   view.sync(
     [...project.assemblies, ...placement(placing)],
     project.assemblies.length,
-    "Off",
+    scan ? "Confocal image" : "Off",
   );
   view.frame("Top", true);
   panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Click to place on the grid. Hold <kbd>Shift</kbd> to place between holes.${alignLens ? " The optic aligns to the nearest beam. Rotate manually to override." : ""}</p><p id="coordinates"></p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
