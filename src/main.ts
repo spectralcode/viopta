@@ -254,8 +254,7 @@ function refresh(moved?: Assembly) {
     byId("aoStudy").hidden = project.example !== "Adaptive optics OCT";
   }
   button("demo").setAttribute("aria-pressed", String(demo));
-  button("demo").innerHTML =
-    icon(demo ? "back" : "orbit") + (demo ? "Exit demo" : "Michelson");
+  button("demo").innerHTML = demo ? icon("back") + "Exit demo" : "Michelson";
   const visible = active === "Off" ? undefined : measurementPanel(active);
   for (const panel of view.panels) panel.hidden = panel !== visible;
   for (const reset of resets)
