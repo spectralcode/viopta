@@ -296,8 +296,11 @@ export function beamPath(start: V, source: Emitter) {
       fraction: transverse.power,
       medium,
       profile:
-        medium === "air"
-          ? transverse.profile(wave.gouyAt(-length / 2))
+        medium === "air" && length > 0
+          ? transverse.profile(
+              wave.gouyAt(-length / 2),
+              vertical.gouyAt(-length / 2),
+            )
           : undefined,
       right: xyz(right),
       up: xyz(up),
@@ -357,7 +360,7 @@ export function beamPath(start: V, source: Emitter) {
       beam.weight *= passed / total;
       return;
     }
-    transverse.advance(wave.gouy);
+    transverse.advance(wave.gouy, vertical.gouy);
     const q = new V();
     transverse.sampleMask((x, y) => {
       q.copy(offset).addScaledVector(h, x).addScaledVector(v, y);
@@ -375,11 +378,11 @@ export function beamPath(start: V, source: Emitter) {
     const side = axis.clone().cross(d).normalize(),
       q = new V(),
       offset = p.clone().sub(center(post));
-    transverse.advance(wave.gouy);
+    transverse.advance(wave.gouy, vertical.gouy);
     transverse.sampleMask((x, y) => {
       q.copy(offset)
         .addScaledVector(right, x * wave.radius)
-        .addScaledVector(up, y * wave.radius);
+        .addScaledVector(up, y * vertical.radius);
       return q.z <= 0 && Math.abs(q.dot(side)) < holderRadiusMm ? 0 : 1;
     });
   }
@@ -1047,8 +1050,24 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
         beam.line ? beam.vertical : beam.wave,
       );
       if (!beam.dispersion) beam.slit = slit;
-      beam.weight *= slit.transmission;
       if (slit.transmission < 1e-8) return "Slit blades";
+      // Line imaging uses the integrated slit transfer function. For a round
+      // Gaussian, resolve the aperture before propagating to the next optic.
+      if (!beam.line && !beam.transverse.samples) {
+        const { half, radius, gouy } = slit;
+        // Use the central half of the grid, leaving room for diffraction.
+        const span = Math.min(radius, (half + Math.abs(slit.x)) / 2);
+        beam.transverse.advance(gouy);
+        beam.transverse.slit(
+          span / radius,
+          half / span,
+          (slit.x * Math.sign(side.dot(beam.right))) / span,
+        );
+        beam.wave.rescale(span / radius);
+        beam.line = true;
+        beam.weight *= slit.along;
+        beam.advance(p); // The incident and transmitted radii differ here.
+      } else beam.weight *= slit.transmission;
       return;
     }
     case "Grating": {
@@ -1291,7 +1310,7 @@ function interact(
         beam.scanMm = p.clone().sub(point).dot(axis.clone().cross(normal));
         beam.lineCenterMm = p.z - point.z;
         beam.lineRadius = beam.vertical.radius;
-        beam.lineFocus = beamFocus(beam.wave);
+        if (beam.line) beam.lineFocus = beamFocus(beam.wave);
         beam.wave.startImage();
         beam.vertical.startImage();
         beam.weight *= hit.reflectivity!;
@@ -1800,6 +1819,8 @@ export function lensAlignment(items: Assembly[], size: Table) {
 
 function fieldProfile({
   wave,
+  vertical,
+  line,
   transverse,
   spot,
   exit,
@@ -1808,8 +1829,11 @@ function fieldProfile({
   opticalLength,
 }: Beam) {
   const { radius, curvature, gouy } = wave;
-  transverse.advance(gouy);
+  const height = line ? vertical : wave;
+  transverse.advance(gouy, height.gouy);
   return {
+    height: height.radius,
+    verticalCurvature: height.curvature,
     spot: xyz(spot),
     exit: xyz(exit),
     right: xyz(right),
@@ -1828,7 +1852,9 @@ function detectorField(
     up,
     opticalLength,
     radius,
+    height,
     curvature,
+    verticalCurvature,
     samples,
   }: ReturnType<typeof fieldProfile>,
   horizontal: V,
@@ -1836,20 +1862,23 @@ function detectorField(
   const delta = new V();
   const exit = new V().copy(direction);
   const slope = exit.dot(horizontal);
+  const scale = Math.sqrt(radius * height);
+  const h = curvature * horizontal.dot(right),
+    v = verticalCurvature * horizontal.dot(up);
   return function field(p: V) {
     delta.copy(p).sub(spot);
     const axial = delta.dot(exit);
     delta.addScaledVector(exit, -axial);
-    const r2 = delta.lengthSq();
-    const path = opticalLength + axial + (curvature * r2) / 2;
-    const { re, im } = amplitudeAt(
-      samples,
-      delta.dot(right) / radius,
-      delta.dot(up) / radius,
-    );
-    const dx = slope + curvature * delta.dot(horizontal);
-    const dz = exit.z + curvature * delta.z;
-    return { re: re / radius, im: im / radius, path, dx, dz };
+    const x = delta.dot(right),
+      z = delta.dot(up);
+    const path =
+      opticalLength +
+      axial +
+      (curvature * x * x + verticalCurvature * z * z) / 2;
+    const { re, im } = amplitudeAt(samples, x / radius, z / height);
+    const dx = slope + h * x + v * z;
+    const dz = exit.z + curvature * x * right.z + verticalCurvature * z * up.z;
+    return { re: re / scale, im: im / scale, path, dx, dz };
   };
 }
 
@@ -1901,7 +1930,10 @@ export function incident(
           project(beam, detector.analyzerDeg)),
         profile,
         lost: beam.clipped,
-        gouy: beam.wave.gouy - phase,
+        gouy:
+          (beam.line
+            ? (beam.wave.gouy + beam.vertical.gouy) / 2
+            : beam.wave.gouy) - phase,
         field: detectorField(profile, plane.horizontal),
       };
     });

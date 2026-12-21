@@ -256,7 +256,7 @@ function showPath(beam: BeamPath, group = beams) {
               float r2=dot(p.xz,p.xz)/widths.x+pow(abs(dot(p,up)),2.)*(1./widths.y-1./widths.x);
               float value=gaussian?exp(-2.*r2):0.5*step(r2,1.);
               if(fieldWidth>0.){
-                vec2 uv=vec2(dot(p,right),dot(p,up))/(sqrt(radius2)*fieldWidth)+0.5;
+                vec2 uv=vec2(dot(p,right),dot(p,up))/(sqrt(widths)*fieldWidth)+0.5;
                 float field=texture2D(densityMap,uv).r*1.328125;
                 value=field*field;
               }

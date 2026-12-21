@@ -162,6 +162,14 @@ export function envelope(light: Light) {
     get magnification() {
       return height;
     },
+    // Change the reference radius without changing wavefront curvature or phase.
+    rescale(ratio: number) {
+      const curvature = this.curvature;
+      u = (u - curvature * x) / ratio + curvature * x * ratio;
+      v = (v - curvature * y) / ratio + curvature * y * ratio;
+      x *= ratio;
+      y *= ratio;
+    },
     scatter(slope: number) {
       // Approximate a diffuser by adding angular variance to the beam.
       const scale = Math.hypot(u, v, slope) / Math.max(1e-12, Math.hypot(u, v));

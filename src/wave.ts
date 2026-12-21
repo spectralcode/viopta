@@ -30,23 +30,20 @@ function rotate(row: Float64Array, phase: Float64Array) {
 // Scaled Fresnel propagation is a fractional Fourier transform in the
 // Gaussian frame. Apply a phase, a convolution and a phase along each axis.
 // Transposing after each axis keeps all transforms contiguous.
-function propagate(data: Float64Array, angle: number) {
-  const turns = Math.round(angle / Math.PI);
-  const a = angle - turns * Math.PI;
-  const before = phaseTable(
-    (i) => -Math.tan(a / 2) * ((i - half) * pitch) ** 2,
-  );
-  const kernel = phaseTable(
-    (i) =>
-      a / 2 -
-      Math.sin(a) * ((Math.PI * Math.min(i, size - i)) / (size * pitch)) ** 2,
-  );
+function propagate(data: Float64Array, horizontal: number, vertical: number) {
   const scratch = grid(),
     spectrum = new Float64Array(2 * size);
-  for (const [src, dest] of [
-    [data, scratch],
-    [scratch, data],
-  ]) {
+  function axis(src: Float64Array, dest: Float64Array, angle: number) {
+    const turns = Math.round(angle / Math.PI);
+    const a = angle - turns * Math.PI;
+    const before = phaseTable(
+      (i) => -Math.tan(a / 2) * ((i - half) * pitch) ** 2,
+    );
+    const kernel = phaseTable(
+      (i) =>
+        a / 2 -
+        Math.sin(a) * ((Math.PI * Math.min(i, size - i)) / (size * pitch)) ** 2,
+    );
     for (let i = 0; i < size; i++) {
       const row = src.subarray(i * size * 2, (i + 1) * size * 2);
       rotate(row, before);
@@ -61,11 +58,14 @@ function propagate(data: Float64Array, angle: number) {
       }
     }
   }
+  axis(data, scratch, horizontal);
+  axis(scratch, data, vertical);
 }
 
 export function spatialField(gaussian: boolean) {
   let data: Float64Array | undefined;
-  let previous = 0;
+  let previous = 0,
+    previousVertical = 0;
   let power = 1;
   function sampleMask(transmission: (x: number, y: number) => number) {
     const initial = !data;
@@ -83,20 +83,36 @@ export function spatialField(gaussian: boolean) {
       }
     power = Math.min(1, (total * pitch * pitch * 2) / Math.PI);
   }
+  // Resolve a slit even when its opening is narrower than one input pixel.
+  // Change the horizontal scale, preserving the incident Gaussian inside it.
+  function slit(ratio: number, half: number, offset: number) {
+    sampleMask((x) => {
+      const covered = (half - Math.abs(x + offset)) / pitch + 0.5;
+      return (
+        Math.sqrt(ratio * Math.max(0, Math.min(1, covered))) *
+        Math.exp((1 - ratio ** 2) * x * x)
+      );
+    });
+  }
   if (!gaussian)
     sampleMask((x, y) =>
       x * x + y * y <= 1 ? Math.exp(x * x + y * y) / Math.SQRT2 : 0,
     );
-  function advance(gouy: number) {
-    if (data && Math.abs(gouy - previous) > 1e-10)
-      propagate(data, gouy - previous);
+  function advance(gouy: number, vertical = gouy) {
+    if (
+      data &&
+      (Math.abs(gouy - previous) > 1e-10 ||
+        Math.abs(vertical - previousVertical) > 1e-10)
+    )
+      propagate(data, gouy - previous, vertical - previousVertical);
     previous = gouy;
+    previousVertical = vertical;
   }
   // Sample a display plane without changing the field used by the detector.
-  function profile(gouy: number) {
+  function profile(gouy: number, vertical = gouy) {
     if (!data) return;
     const slice = data.slice();
-    propagate(slice, gouy - previous);
+    propagate(slice, gouy - previous, vertical - previousVertical);
     const amplitude = new Uint8Array(size * size);
     for (let i = 0; i < amplitude.length; i++) {
       amplitude[i] = Math.min(
@@ -110,6 +126,7 @@ export function spatialField(gaussian: boolean) {
     advance,
     profile,
     sampleMask,
+    slit,
     at: (x: number, y: number) => amplitudeAt(data, x, y),
     get samples() {
       return data;

@@ -405,7 +405,7 @@ export function lineImage(
   if (status) return warn(status);
   if (!sample || !ref)
     return warn("Only one arm reaches the sensor. Check both returns.");
-  if (!beam.line)
+  if (!sample.lineFocus)
     return warn("Point illumination · Add a cylindrical lens for a line.");
   if (Math.abs(opd) / 2 >= image.rangeMm)
     return warn(

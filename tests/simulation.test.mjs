@@ -2,6 +2,7 @@ import { beamCsv } from "../src/detector.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  assemblyFor,
   examples,
   exampleLayout,
   exampleTable,
@@ -44,6 +45,66 @@ test("a thin lens focuses one or both axes with the expected waist and divergenc
     near(waist.horizontal.waistOffsetMm, 0);
     near(inspectBeam(p, d).horizontal.farFieldMrad, 1000 * theta);
   }
+});
+
+test("a slit gives the expected single-slit minima on an ordinary screen", () => {
+  const part = (id, xMm) => ({
+    ...assemblyFor(id, "BA1/M"),
+    xMm,
+    rotationRad: Math.PI / 2,
+  });
+  const source = {
+    ...part("Source", 87.5),
+    rotationRad: 0,
+    light: { ...defaults, diameterMm: 3 },
+  };
+  const slit = part("Slit", 187.5),
+    screen = part("Screen", 487.5);
+  for (const width of [50, 100]) {
+    slit.slitUm = width;
+    const { a, screen: origin, horizontal } = trace([source, slit, screen]);
+    const first =
+      (source.light.wavelengthNm * 1e-3 * (screen.xMm - slit.xMm)) / width;
+    function irradiance(order) {
+      const field = a.field(
+        origin.clone().addScaledVector(horizontal, first * order),
+      );
+      return field.re ** 2 + field.im ** 2;
+    }
+    const center = irradiance(0);
+    assert.ok(Math.abs(irradiance(0.5) / center - 4 / Math.PI ** 2) < 0.02);
+    for (const order of [-1, 1, 2])
+      assert.ok(irradiance(order) < 0.003 * center);
+    assert.ok(irradiance(1.43) > 0.03 * center);
+    const fraction = (Math.sqrt(2 / Math.PI) * width) / 1500;
+    assert.ok(Math.abs(a.transverse.power / fraction - 1) < 0.002);
+  }
+});
+
+test("a cylindrical lens focuses only one axis on the screen", () => {
+  const rig = michelson();
+  const lens = {
+    ...assemblyFor("Cylinder", "BA1/M"),
+    xMm: 212.5,
+    yMm: rig[2].yMm,
+    rotationRad: Math.PI / 2,
+    horizontal: true,
+    focalLengthMm: 100,
+  };
+  const screen = {
+    ...rig[4],
+    xMm: 312.5,
+    yMm: lens.yMm,
+    rotationRad: Math.PI / 2,
+  };
+  const { a, screen: p, horizontal } = trace([rig[2], lens, screen]);
+  const peak = a.field(p).re;
+  assert.ok(
+    a.field(p.clone().addScaledVector(horizontal, 0.1)).re < peak * 1e-4,
+  );
+  const above = p.clone();
+  above.z += 0.1;
+  assert.ok(a.field(above).re > peak * 0.98);
 });
 
 test("glass contributes optical distance and splitter power changes only after the coating", () => {
