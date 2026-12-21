@@ -17,6 +17,7 @@ import {
 } from "./interference.ts";
 import { axis, defaults } from "./source.ts";
 import type { CageSlide } from "./kit.ts";
+import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
 function onTable(p: V) {
@@ -126,33 +127,64 @@ export function walk(
   position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.lift;
 }
 
-// Keep the grabbed point at its original distance as the player turns. The
-// assembly stays on the table and uses the same snapping as an editor drag.
+// Aim partway up the assembly so the mount and foot both stay in view.
+// A cage plate keeps its original sight line and travels on its rods.
 export function grab(player: Player, start: Assembly, slide?: CageSlide) {
-  let distance = Math.hypot(
-    start.xMm - player.position.x,
-    start.yMm - player.position.y,
-  );
-  const anchor = () => ({
-    x: player.position.x + distance * Math.cos(player.yaw),
-    y: player.position.y + distance * Math.sin(player.yaw),
-    z: player.position.z + distance * Math.tan(player.pitch),
-  });
-  const move = translation(start, anchor(), slide);
+  const dx = start.xMm - player.position.x,
+    dy = start.yMm - player.position.y;
+  const reach = Math.hypot(dx, dy);
+  const drop = () =>
+    player.position.z - (Math.min(player.position.z, start.heightMm) * 2) / 3;
+  if (!slide) {
+    if (reach) player.yaw = Math.atan2(dy, dx);
+    player.pitch = -Math.atan2(drop(), reach);
+  }
+  const anchor = () => {
+    if (!slide)
+      player.pitch = clamp(
+        player.pitch,
+        -Math.atan2(drop(), Math.min(40, reach)),
+        -Math.atan2(drop(), Math.hypot(table.width, table.depth)),
+      );
+    const { position, pitch, yaw } = player;
+    const distance = slide ? reach : drop() / Math.tan(-pitch);
+    return {
+      x: position.x + distance * Math.cos(yaw),
+      y: position.y + distance * Math.sin(yaw),
+      z: position.z + distance * Math.tan(pitch),
+    };
+  };
+  // Walking and looking already account for Shift.
+  const move = translation(start, anchor(), slide, 1);
   return {
     start,
     slide,
     part: start,
     angle: 0,
-    reach(delta: number) {
-      distance = clamp(
-        distance + delta,
-        40,
-        Math.hypot(table.width, table.depth),
-      );
-    },
     candidate(fine: boolean) {
       return rotate(move(anchor(), fine), slide ? 0 : this.angle);
+    },
+  };
+}
+
+// Keep all turns in one preview so cancel and undo cover every axis together.
+export function adjustment(start: Assembly, keys: Knob[], first?: Knob) {
+  let index = first ? Math.max(0, keys.indexOf(first)) : 0;
+  let adjust = adjustKnob(start, keys[index]);
+  return {
+    start,
+    part: start,
+    keys,
+    get key() {
+      return keys[index];
+    },
+    select(i = (index + 1) % keys.length) {
+      if (!keys[i]) return;
+      index = i;
+      adjust = adjustKnob(this.part, this.key);
+    },
+    turn(step: number, fine: boolean, unit: "px" | "step" = "step") {
+      this.part = adjust(step, unit, fine);
     },
   };
 }

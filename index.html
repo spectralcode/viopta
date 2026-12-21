@@ -173,16 +173,20 @@
             </button>
           </div>
           <div id="reticle" aria-hidden="true"></div>
+          <div id="walkKnob" hidden></div>
           <div id="walkTarget" class="walk-panel" hidden></div>
           <div id="walkHelp" class="walk-panel">
             <span><kbd>WASD</kbd> Move</span>
             <span><kbd>Space</kbd> Jump</span>
             <span><kbd>C</kbd> Crouch</span>
             <span id="lookHelp">Mouse to look</span>
-            <span><kbd>Left click</kbd> Hold to fire</span>
-            <span><kbd>E</kbd> Pick up / place</span>
-            <span><kbd>Q</kbd> <kbd>R</kbd> Rotate</span>
-            <span><kbd>Shift</kbd> Fine</span>
+            <span class="walk-fire"><kbd>Left click</kbd> Hold for laser</span>
+            <span class="walk-free"
+              ><kbd>Right click</kbd> / <kbd>E</kbd> Pick up</span
+            >
+            <span class="walk-free"><kbd>F</kbd> Adjust</span>
+            <span id="walkTurn" hidden><kbd>Right drag</kbd> Turn</span>
+            <span class="fine-key"><kbd>Shift</kbd> Fine</span>
             <span><kbd>H</kbd> Hide keys</span>
           </div>
         </div>

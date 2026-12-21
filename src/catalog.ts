@@ -901,6 +901,7 @@ export function translation(
   a: Assembly,
   start: { x: number; y: number; z?: number },
   slide?: CageSlide,
+  sensitivity = fineScale,
 ) {
   let last = start,
     next = a,
@@ -915,7 +916,7 @@ export function translation(
         ((point.z ?? 0) - (last.z ?? 0)) * z;
       last = point;
       position = clamp(
-        position + delta * (shift ? fineScale : 1),
+        position + delta * (shift ? sensitivity : 1),
         slide.min,
         slide.max,
       );
@@ -928,7 +929,7 @@ export function translation(
       fine = shift;
     }
     last = point;
-    const scale = fine ? fineScale : 1;
+    const scale = fine ? sensitivity : 1;
     next = snap(
       a,
       a.xMm + (point.x - start.x) * scale,

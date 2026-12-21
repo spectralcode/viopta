@@ -14,10 +14,11 @@ import {
   shadeAssembly,
   shadeTable,
 } from "./contact-shadows";
-import { isKnob, type Knob } from "./knobs";
+import { isKnob, knobAngle, type Knob } from "./knobs";
 import {
   baseHeight,
   balancedReceiver,
+  cageScrew,
   opticalDensity,
   carriage,
   directions,
@@ -26,6 +27,7 @@ import {
   isObjective,
   optics,
   focalLength,
+  foldMirror,
   replaceAssembly,
   snap,
   footprint,
@@ -1590,8 +1592,7 @@ function detectorInset() {
     ? panel.offsetLeft + panel.offsetWidth
     : 0;
 }
-function knobCircle() {
-  const { group, endMm, radiusMm } = activeKnob!;
+function knobCircle({ group, endMm, radiusMm } = activeKnob!) {
   group.localToWorld(pivot.set(0, 0, endMm));
   const { x, y } = project(pivot);
   const rim = vector
@@ -1769,6 +1770,11 @@ export function rotationHandle(e: PointerEvent) {
     },
   };
 }
+function positionOutline(a: Assembly) {
+  const shift = footprintOffset(a);
+  outline.position.set(a.xMm + shift.x, a.yMm + shift.y, 0.1);
+  outline.rotation.z = a.baseRotationRad ?? 0;
+}
 function overlay() {
   const a = items[selected];
   assemblyArrows(a);
@@ -1780,9 +1786,7 @@ function overlay() {
       camera.position.distanceTo(controls.target) * 0.96;
   guide.style.display = grip.style.display = visible ? "" : "none";
   if (a) {
-    const shift = footprintOffset(a);
-    outline.position.set(a.xMm + shift.x, a.yMm + shift.y, 0.1);
-    outline.rotation.z = a.baseRotationRad ?? 0;
+    positionOutline(a);
     if (visible) {
       const { x, y } = carriage(a);
       const start = new T.Vector3(a.xMm + x, a.yMm + y, 0);
@@ -1834,7 +1838,11 @@ function renderScene() {
     if (lightingChanged) refreshPosts();
   }
   scene.userData.frame++;
+  // Apply the carry tint only to the visible frame, outside the reflection captures.
+  for (const color of carried)
+    color.copy(outline.material.color).multiplyScalar(0.12);
   renderer.render(scene, camera);
+  for (const color of carried) color.set(0);
   for (const root of retired) dispose(root);
   retired.length = 0;
 }
@@ -1993,33 +2001,97 @@ function hitModel() {
   }
 }
 
+const carried: T.Color[] = [];
 export function firstPersonView() {
   const original = camera;
+  const outlineColor = outline.material.color.clone();
   camera = walkCamera;
+  highlight("");
   controls.enabled = outline.visible = false;
   const pointer = makePointer(real);
   const laser = new T.Group();
+  const dial = byId("walkKnob");
+  let prize: T.Group | undefined;
   scene.add(pointer.root, laser);
   resize();
   return {
+    collect() {
+      prize = surface.screw.clone();
+      prize.traverse((part) => part.layers.set(1));
+      scene.add(prize);
+      recoverScrew();
+    },
     aim(
       eye: T.Vector3,
       direction: T.Vector3,
       firing: boolean,
-      holding: boolean,
+      action: "free" | "holding" | "blocked" | Knob,
+      celebration: number,
     ) {
       camera.position.copy(eye);
       camera.lookAt(eye.clone().add(direction));
+      camera.updateMatrixWorld();
+      if (prize) {
+        if (celebration >= 1) {
+          scene.remove(prize);
+          prize = undefined;
+        } else {
+          const spin = celebration * Math.PI * 4;
+          prize.quaternion.copy(camera.quaternion);
+          prize.rotateY(spin).rotateX(-0.9);
+          prize.position
+            .copy(eye)
+            .addScaledVector(direction, 19 + 2 * Math.cos(spin));
+          prize.translateZ(cageScrew.lengthMm / 2);
+        }
+      }
+      const holding = action === "holding" || action === "blocked";
+      carried.length = 0;
+      outline.visible = holding;
+      if (holding) {
+        const part = items[selected];
+        positionOutline(part);
+        outline.material.color.set(action === "blocked" ? 0xff4934 : 0x31caff);
+        items.forEach((a, i) => {
+          if (
+            a === part ||
+            (foldMirror(a) && foldMirror(part)) ||
+            (part.kit && cageSlide(a, items)?.support === part)
+          )
+            models[i].colors?.forEach((color) => carried.push(color));
+        });
+      }
+      dial.hidden = true;
+      if (isKnob(action)) {
+        const knob = models[partOwner(items, selected, action)].knobs.find(
+          (k) => k.key === action,
+        );
+        if (knob) {
+          const { x, y, r } = knobCircle(knob);
+          dial.hidden = vector.copy(pivot).sub(eye).dot(direction) <= 0;
+          dial.style.left = x + "px";
+          dial.style.top = y + "px";
+          dial.style.width = 2 * r + "px";
+          dial.style.transform = `translate(-50%, -50%) rotate(${-knobAngle(action, items[selected][action] ?? 0)}rad)`;
+        }
+      }
       ray.set(eye, direction);
-      const target = holding && !firing ? undefined : hitModel();
+      const target = action === "free" || firing ? hitModel() : undefined;
       const tableDistance = direction.z < 0 ? -eye.z / direction.z : Infinity;
+      // Allow aiming at the hole rim. The recessed screw is only 4 mm wide.
+      const screw =
+        !target &&
+        surface.screw.visible &&
+        tableDistance < 200 &&
+        ray.ray.at(tableDistance, vector).distanceTo(surface.screw.position) <
+          cageScrew.diameterMm * 1.5;
       const distance = Math.min(
         target?.hit.distance ?? Infinity,
         tableDistance,
         1500,
       );
       const shot = pointerRay(eye, direction, distance);
-      pointer.root.visible = !holding || firing;
+      pointer.root.visible = !prize && (action === "free" || firing);
       pointer.root.position.copy(shot.tip);
       pointer.root.lookAt(shot.tip.clone().add(shot.aim));
       pointer.root.scale.setScalar(shot.scale);
@@ -2034,9 +2106,24 @@ export function firstPersonView() {
       for (const beam of rays) showPath(beam, beam.light, beam.skip, laser);
       for (const part of laser.children) part.layers.set(1);
       draw();
-      return { index: target?.index ?? -1, rays };
+      const index = target?.index ?? -1;
+      const keys: Knob[] =
+        models[index]?.knobs
+          .map((k) => k.key)
+          .filter((key) => key !== "stageMm") ?? [];
+      if (items[index]?.stageMm !== undefined) keys.push("stageMm");
+      return {
+        index,
+        knob: isKnob(target?.knob) ? target.knob : undefined,
+        keys,
+        screw,
+        rays,
+      };
     },
     exit() {
+      carried.length = 0;
+      outline.material.color.copy(outlineColor);
+      if (prize) scene.remove(prize);
       scene.remove(pointer.root, laser);
       dispose(pointer.root);
       dispose(laser);
@@ -2067,11 +2154,40 @@ export function hit(e: PointerEvent) {
     return { index: -1, knob: "", screw: true };
   return { index: -1, knob: "" };
 }
-export function recoverScrew() {
+export function recoverScrew(e?: PointerEvent) {
   surface.screw.visible = false;
   updateLighting();
   canvas.style.cursor = "grab";
   draw();
+  const layer = byId(e ? "view" : "walk");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = [
+    "#0e639c",
+    "#54deff",
+    "#ffcb46",
+    "#ff657c",
+    "#50ebb0",
+    "#fff",
+  ];
+  for (let i = 0; i < 60; i++) {
+    const bit = document.createElement("i");
+    bit.className = "confetti";
+    bit.style.background = colors[i % colors.length];
+    bit.style.left = (e?.offsetX ?? width / 2) + "px";
+    bit.style.top = (e?.offsetY ?? height / 2) + "px";
+    layer.append(bit);
+    const x = (Math.random() - 0.5) * 640,
+      y = 260 + Math.random() * 560;
+    const frames = Array.from({ length: 11 }, (_, j) => {
+      const t = j / 10;
+      return {
+        transform: `translate(${x * t}px,${t * (850 * t - y)}px) rotate(${x * t * 4}deg) rotateY(${y * t * 2}deg)`,
+        opacity: Math.min(1, 4 * (1 - t)),
+      };
+    });
+    bit.animate(frames, 950 + Math.random() * 400).onfinish = () =>
+      bit.remove();
+  }
 }
 export function point(
   e: PointerEvent,

@@ -51,6 +51,18 @@ export function isKnob(key?: string): key is Knob {
 export const knobAngle = (key: Knob, value: number) =>
   (2 * Math.PI * value) / knobs[key].perTurn;
 
+export function stageReading(mm: number) {
+  return String(Number((mm * 1000).toFixed(5)));
+}
+
+export function knobReading(a: Assembly, key: Knob) {
+  const value = a[key] ?? 0;
+  if (key === "stageMm") return stageReading(value) + " µm";
+  if (key === "pitchRad" || key === "yawRad")
+    return (value * 1000).toFixed(3) + " mrad";
+  return value + " µm";
+}
+
 export function adjustKnob(a: Assembly, key: Knob) {
   const { limit, perTurn, perPixel, step, fineTurn, fineDrag } = knobs[key];
   let value = a[key] ?? 0;

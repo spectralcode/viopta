@@ -106,7 +106,14 @@ import {
   previewPart,
 } from "./parts";
 import { parseProject, serializeProject, type Project } from "./project";
-import { adjustKnob, isKnob, knobAngle, knobs, type Knob } from "./knobs";
+import {
+  adjustKnob,
+  isKnob,
+  knobAngle,
+  knobs,
+  stageReading,
+  type Knob,
+} from "./knobs";
 import { focusingOptic, lensAlignment, refocus } from "./interference";
 import {
   defaults,
@@ -1363,9 +1370,6 @@ function xyzControls(a: Assembly) {
     );
   button("centerXYZ").onclick = () => edit(centered);
 }
-function stageReading(mm: number) {
-  return String(Number((mm * 1000).toFixed(5)));
-}
 function setStage(a: Assembly, mm: number) {
   return { ...a, stageMm: clamp(mm, -micrometer.limitMm, micrometer.limitMm) };
 }
@@ -2110,36 +2114,8 @@ canvas.addEventListener("pointerup", (e) => {
   canvasPress = undefined;
   if (e.button !== 0 || start?.pointerId !== e.pointerId || !view.hit(e).screw)
     return;
-  view.recoverScrew();
+  view.recoverScrew(e);
   notice("Finally got the screw out of there!");
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const colors = [
-    "#0e639c",
-    "#54deff",
-    "#ffcb46",
-    "#ff657c",
-    "#50ebb0",
-    "#fff",
-  ];
-  for (let i = 0; i < 60; i++) {
-    const bit = document.createElement("i");
-    bit.className = "confetti";
-    bit.style.background = colors[i % colors.length];
-    bit.style.left = e.offsetX + "px";
-    bit.style.top = e.offsetY + "px";
-    byId("view").append(bit);
-    const x = (Math.random() - 0.5) * 640,
-      y = 260 + Math.random() * 560;
-    const frames = Array.from({ length: 11 }, (_, j) => {
-      const t = j / 10;
-      return {
-        transform: `translate(${x * t}px,${t * (850 * t - y)}px) rotate(${x * t * 4}deg) rotateY(${y * t * 2}deg)`,
-        opacity: Math.min(1, 4 * (1 - t)),
-      };
-    });
-    bit.animate(frames, 950 + Math.random() * 400).onfinish = () =>
-      bit.remove();
-  }
 });
 canvas.addEventListener("pointermove", (e) => {
   if (

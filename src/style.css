@@ -1810,6 +1810,7 @@ body.walking :is(header, aside, footer),
 }
 #walk {
   position: absolute;
+  --state: #60d9ff;
   inset: 0;
   padding: 20px;
   color: white;
@@ -1870,21 +1871,68 @@ body.walking :is(header, aside, footer),
   transform: translateX(-50%);
   width: max-content;
   max-width: min(640px, 100% - 488px);
-  flex-direction: column;
-  gap: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 #walkTarget small {
   color: #c4deef;
+  flex-basis: 100%;
+  font-size: 12px;
+}
+#walk[data-mode="blocked"] {
+  --state: #ff887a;
+}
+#walk:is([data-mode="adjusting"], [data-mode="prize"]) {
+  --state: #ffcf69;
+}
+#walk:not([data-mode="free"]) #walkTarget {
+  border-color: var(--state);
+}
+#walkTarget strong {
+  color: #0e1b28;
+  background: var(--state);
+  border-radius: 3px;
+  padding: 3px 7px;
+}
+.walk-dials {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 4px;
+}
+.walk-dials span {
+  padding: 3px 6px;
+  color: #b7c8db;
+}
+.walk-dials .active {
+  color: var(--state);
+  background: #ffcf691c;
+  border-radius: 4px;
+}
+#walk.fine #walkHelp .fine-key {
+  color: var(--state);
+}
+#walkKnob {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1;
+  border: 2px dashed var(--state);
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 2px #000b);
+}
+#walk:not([data-mode="free"]) .walk-free,
+#walk:is([data-mode="holding"], [data-mode="blocked"]) .walk-fire {
+  display: none;
 }
 @media (max-width: 840px) {
   #walkTarget {
     top: 72px;
     max-width: 92%;
   }
-}
-#walkTarget.blocked {
-  border-color: #ffba71;
 }
 #reticle {
   position: absolute;
@@ -1898,6 +1946,15 @@ body.walking :is(header, aside, footer),
     linear-gradient(white, white) center/100% 2px no-repeat;
   mask: radial-gradient(circle, transparent 4px, black 4px);
   filter: drop-shadow(0 1px 2px #000);
+}
+#walk:is([data-mode="holding"], [data-mode="blocked"]) #reticle {
+  mask: none;
+  background: radial-gradient(circle, var(--state) 2px, transparent 3px);
+  border: 2px solid var(--state);
+  border-radius: 5px;
+}
+#walk[data-mode="prize"] #reticle {
+  display: none;
 }
 #walk.firing #reticle {
   background-color: #ff6051;

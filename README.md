@@ -47,8 +47,9 @@ The 50 mm biconvex lens (Ref. LB1471) and unequal arms produce concentric fringe
 Open **… → First-person view** in the top bar. Aim at a mirror and hold the **left mouse button** to shine a red laser. Follow the reflected beam or try a lens and beam splitter. The pointer uses the optical tracer and leaves the saved sources and measurements unchanged.
 
 - Use **WASD** to move on the table, **Space** to jump and **C** to crouch. Look around with the mouse or arrow keys. If the browser blocks mouse capture, drag with the right button to look.
-- Aim at an assembly and press **E** to pick it up. Walk or turn to move it, scroll to change its distance and press **Q** or **R** to rotate it. Hold **Shift** for fine adjustment.
-- Press **E** to place the assembly or **X** to cancel. Press **H** to hide or show the controls. **Esc** returns to the editor and cancels any unfinished move. Each placement can be undone in the editor.
+- **Right-click** or press **E** to pick up the assembly under the crosshair. Blue means you can place it. Red marks a blocked position. Aim higher to move it away or lower to bring it closer. Turn the wheel or press **Q / R** to rotate. Click or press **E** to place. Cage plates stay on their rods.
+- **F** starts an adjustment. Aim at a knob to select it directly, or aim anywhere on the assembly and use **Tab** or **1–3** to choose a knob. Turn the wheel or press **Q / R** to adjust it. You can still fire the laser to check alignment. Press **E** to apply all changes together.
+- Hold **Shift** for fine control. With mouse capture active, you can also right-drag to rotate a held assembly or turn the selected knob. **X** cancels the current edit. **H** toggles the controls. **Esc** cancels any unfinished edit and returns to the editor. Each placement or adjustment can be undone in one step.
 
 ## Build from an empty table
 

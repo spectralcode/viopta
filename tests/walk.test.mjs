@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 as V } from "three";
-import { leafOct, michelson } from "../src/builder.ts";
-import { fineScale, rotate, table } from "../src/catalog.ts";
+import { leafOct, michelson, oct } from "../src/builder.ts";
+import { fineScale, replaceAssembly, rotate, table } from "../src/catalog.ts";
+import { knobReading } from "../src/knobs.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import { mirrorPoint } from "../src/interference.ts";
 import { tweezers } from "../src/kit.ts";
 import {
+  adjustment,
   forward,
   grab,
   look,
@@ -102,4 +104,45 @@ test("grabbing preserves the starting position and turns the whole assembly with
   model.update(part);
   assert.ok(original.distanceTo(optic.position) < 1e-8);
   dispose(model.root);
+});
+
+test("aiming up and down carries an assembly away and back without changing its height", () => {
+  const [part] = michelson();
+  const player = spawn([part], 0, part.heightMm);
+  const held = grab(player, part);
+  const distance = (a) =>
+    Math.hypot(a.xMm - player.position.x, a.yMm - player.position.y);
+  look(player, 0, -0.07);
+  const farther = held.candidate(false);
+  assert(distance(farther) > distance(part));
+  assert.equal(farther.heightMm, part.heightMm);
+  look(player, 0, 0.07);
+  assert.deepEqual(held.candidate(false), part);
+  look(player, 0, 0.1);
+  assert(distance(held.candidate(false)) < distance(part));
+});
+
+test("first-person knob changes share the editor scales and preview both OCT mirrors", () => {
+  const parts = oct();
+  const index = parts.findIndex((a) => a.role === "Reference 2");
+  const start = parts[index];
+  const session = adjustment(
+    start,
+    ["pitchRad", "yawRad", "stageMm"],
+    "yawRad",
+  );
+  session.turn(-1, true);
+  session.select();
+  session.turn(1, false);
+  session.turn(1, true);
+  session.select(0);
+  session.turn(2, false, "px");
+  assert.equal(knobReading(session.part, "pitchRad"), "0.010 mrad");
+  assert.equal(knobReading(session.part, "yawRad"), "-0.002 mrad");
+  assert.equal(knobReading(session.part, "stageMm"), "25.4254 µm");
+  const next = replaceAssembly(parts, index, session.part);
+  const other = next.find((a) => a.role === "Reference 1");
+  assert.equal(other.stageMm, session.part.stageMm);
+  assert.equal(other.pitchRad ?? 0, 0);
+  assert.deepEqual(parts, oct());
 });

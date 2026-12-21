@@ -1,9 +1,10 @@
-import { degrees, fineScale, table, title, type Assembly } from "./catalog";
+import { degrees, fineScale, title, type Assembly } from "./catalog";
 import { byId } from "./controls";
 import { cageSlide } from "./kit";
+import { knobReading, knobs } from "./knobs";
 import type { Project } from "./project";
 import * as view from "./view";
-import { forward, grab, look, spawn, walk } from "./walk";
+import { adjustment, forward, grab, look, spawn, walk } from "./walk";
 
 export function firstPerson(editor: {
   project: () => Project;
@@ -21,19 +22,22 @@ export function firstPerson(editor: {
   const keys = new Set<string>();
   const fine = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
   const lifetime = new AbortController();
-  const options = { capture: true, signal: lifetime.signal };
+  const options = { capture: true, passive: false, signal: lifetime.signal };
   let locked = false,
-    firing = false,
-    index = -1;
+    firing = false;
   let held: ReturnType<typeof grab> | undefined;
+  let tuning: ReturnType<typeof adjustment> | undefined;
   let blocked: string | undefined;
   let pending = 0,
-    last = 0;
+    last = 0,
+    prizeUntil = 0,
+    lastLabel = "";
 
   document.body.classList.add("walking");
   hud.hidden = help.hidden = false;
   canvas.focus();
   const scene = view.firstPersonView();
+  let aim: ReturnType<typeof scene.aim>;
 
   function render() {
     blocked = undefined;
@@ -42,46 +46,75 @@ export function firstPerson(editor: {
       blocked = editor.problem(next);
       const { xMm, yMm, heightMm, rotationRad } = held.part;
       if (
-        !blocked &&
-        (next.xMm !== xMm ||
-          next.yMm !== yMm ||
-          next.heightMm !== heightMm ||
-          next.rotationRad !== rotationRad)
+        next.xMm !== xMm ||
+        next.yMm !== yMm ||
+        next.heightMm !== heightMm ||
+        next.rotationRad !== rotationRad
       ) {
         held.part = next;
         view.update(next);
       }
     }
-    const result = scene.aim(player.position, forward(player), firing, !!held);
-    index = result.index;
-    const a = held?.part ?? items()[index];
+    const action = held
+      ? blocked
+        ? "blocked"
+        : "holding"
+      : (tuning?.key ?? "free");
+    const remaining = prizeUntil - performance.now();
+    const prize = remaining > 0;
+    aim = scene.aim(
+      player.position,
+      forward(player),
+      firing,
+      action,
+      prize && reducedMotion ? 0.1 : 1 - remaining / 2400,
+    );
+    hud.dataset.mode = prize ? "prize" : tuning ? "adjusting" : action;
+    byId("walkTurn").hidden = !locked || (!tuning && (!held || !!held.slide));
+    hud.classList.toggle("firing", firing);
+    hud.classList.toggle("fine", fine());
     let label = "";
-    if (held && a) {
-      const plate = cageSlide(a, items());
-      label = plate
-        ? `${title(a)} · ${plate.value} mm`
-        : `${title(a)} · ${a.xMm} × ${a.yMm} mm · ${degrees(a.rotationRad)}°`;
+    if (prize) {
+      label =
+        "<strong>+1 grub screw</strong><small>Three hours of crawling under the table saved.</small>";
+    } else if (held) {
+      const part = held.part;
+      const plate = cageSlide(part, items());
+      const position = plate
+        ? plate.value + " mm along rods"
+        : `X ${part.xMm} · Y ${part.yMm} mm · ${degrees(part.rotationRad)}°`;
+      const move = plate
+        ? "Slide along rods"
+        : "Aim to move · Wheel or Q / R to rotate";
+      label = `<strong>${blocked ? "Blocked" : "Holding"}</strong> ${title(part)}
+        <span>${position}</span><small>${blocked ?? move + " · Click or E to place"} · X Cancel</small>`;
+    } else if (tuning) {
+      const { key: active, part } = tuning;
+      const settings = tuning.keys
+        .map(
+          (key, i) =>
+            `<span class="${key === active ? "active" : ""}"><kbd>${i + 1}</kbd> ${knobs[key].label} <b>${knobReading(part, key)}</b></span>`,
+        )
+        .join("");
+      label = `<strong>Adjusting</strong> ${title(tuning.part)}
+        <div class="walk-dials">${settings}</div><small>${tuning.keys.length > 1 ? "Tab Next knob · " : ""}Wheel or Q / R to turn · E Apply · X Cancel</small>`;
     } else if (firing) {
-      const [beam] = result.rays;
+      const [beam] = aim.rays;
       const path = beam.route.map(title);
       if (path.at(-1) !== beam.stop) path.push(beam.stop || "Table edge");
       label = path.join(" → ");
-      if (result.rays.length > 1) label += ` · ${result.rays.length} paths`;
-    } else if (a) label = `E  Pick up · ${title(a)}`;
-    target.hidden = !label;
-    target.classList.toggle("blocked", !!blocked);
-    target.textContent = label;
-    if (held) {
-      const hint = document.createElement("small");
-      hint.textContent =
-        blocked ??
-        (held.slide
-          ? "Slide along rods · E Place · X Cancel"
-          : "E Place · Wheel Distance · Q / R Rotate · X Cancel");
-      target.append(hint);
+      if (aim.rays.length > 1) label += ` · ${aim.rays.length} paths`;
+    } else if (aim.screw) {
+      label = "Loose grub screw<small>Right-click or E to pick up</small>";
+    } else if (aim.index >= 0) {
+      const knob = aim.knob;
+      label =
+        title(items()[aim.index]) +
+        `<small>Right-click or E to pick up${aim.keys.length ? " · F Adjust" : ""}${knob ? " · Wheel " + knobs[knob].label : ""}</small>`;
     }
+    if (label !== lastLabel) target.innerHTML = lastLabel = label;
+    target.hidden = !label;
     byId("eyeHeight").textContent = Math.round(player.position.z) + " mm";
-    hud.classList.toggle("firing", firing);
   }
 
   function tick(time: number) {
@@ -93,6 +126,7 @@ export function firstPerson(editor: {
     last = time;
     if (
       player.lift ||
+      time < prizeUntil ||
       [...keys].some((k) => k !== "KeyC" && !k.startsWith("Shift"))
     )
       wake();
@@ -101,15 +135,58 @@ export function firstPerson(editor: {
   function wake() {
     if (!pending) pending = requestAnimationFrame(tick);
   }
+  function finish(cancel = false) {
+    const active = held ?? tuning;
+    if (!active) return;
+    if (cancel) view.update(active.start);
+    else {
+      render();
+      if (blocked) return;
+      editor.place(active.part);
+    }
+    held = tuning = undefined;
+  }
   function exit() {
     lifetime.abort();
     cancelAnimationFrame(pending);
-    if (held) view.update(held.start);
+    finish(true);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     hud.hidden = true;
     document.body.classList.remove("walking");
     scene.exit();
     canvas.focus();
+  }
+
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function interact(adjust = false) {
+    if (held || tuning) return finish();
+    render();
+    if (prizeUntil > performance.now()) return;
+    const { index, knob, keys } = aim;
+    if (aim.screw && !adjust) {
+      scene.collect();
+      prizeUntil = performance.now() + 2400;
+      return;
+    }
+    if (index < 0 || (adjust && !keys.length)) return;
+    editor.select(index);
+    const part = items()[index];
+    if (adjust) tuning = adjustment(part, keys, knob);
+    else {
+      firing = false;
+      held = grab(player, part, cageSlide(part, items()));
+    }
+  }
+
+  function turn(step: number, precise: boolean, unit: "px" | "step" = "step") {
+    if (tuning) {
+      tuning.turn(step, precise, unit);
+      view.update(tuning.part);
+    } else if (held && !held.slide) {
+      const degrees = unit === "px" ? (precise ? 0.05 : 0.5) : precise ? 1 : 15;
+      held.angle += (step * degrees * Math.PI) / 180;
+    }
+    wake();
   }
 
   window.addEventListener(
@@ -125,31 +202,25 @@ export function firstPerson(editor: {
           help.hidden = !help.hidden;
           return;
         case "KeyE":
-          if (held) {
-            render();
-            if (blocked) return;
-            editor.place(held.part);
-            held = undefined;
-          } else if (index >= 0) {
-            editor.select(index);
-            held = grab(
-              player,
-              items()[index],
-              cageSlide(items()[index], items()),
-            );
-          }
+          interact();
+          break;
+        case "KeyF":
+          if (!held) interact(true);
           break;
         case "KeyX":
-          if (held) view.update(held.start);
-          held = undefined;
+          finish(true);
+          break;
+        case "Tab":
+          tuning?.select();
+          break;
+        case "Digit1":
+        case "Digit2":
+        case "Digit3":
+          tuning?.select(+e.code.slice(-1) - 1);
           break;
         case "KeyQ":
         case "KeyR":
-          if (held)
-            held.angle +=
-              ((e.code === "KeyQ" ? 1 : -1) * (e.shiftKey ? 1 : 15) * Math.PI) /
-              180;
-          break;
+          return turn(e.code === "KeyQ" ? 1 : -1, e.shiftKey);
         case "Space":
           if (!player.lift) player.speedZ = 270;
           break;
@@ -175,25 +246,44 @@ export function firstPerson(editor: {
     (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (held) {
-        held.reach(-Math.sign(e.deltaY) * table.pitch);
-        wake();
-      }
+      if (!held && !tuning && aim.knob) interact(true);
+      turn(-Math.sign(e.deltaY || e.deltaX), e.shiftKey);
     },
-    { ...options, passive: false },
+    options,
   );
 
+  // With pointer lock unavailable, distinguish a right click from a look drag.
+  let rightDrag = 0;
   function pointer(e: PointerEvent) {
     if (e.target !== canvas) return;
     e.stopPropagation();
-    if (e.type === "pointerdown" && !locked)
-      canvas.setPointerCapture(e.pointerId);
-    if (e.type === "pointermove") {
+    if (e.type === "pointerdown") {
+      if (!locked) canvas.setPointerCapture(e.pointerId);
+      if (e.button === 2) rightDrag = 0;
+      if (e.button === 0) {
+        if (held) finish();
+        else firing = true;
+      }
+    } else if (e.type === "pointermove") {
       if (!locked && !(e.buttons & 2)) return;
+      if (e.buttons & 2) {
+        rightDrag += Math.hypot(e.movementX, e.movementY);
+        if (locked && (tuning || (held && !held.slide))) {
+          if (rightDrag >= 4)
+            turn(
+              tuning ? e.movementX - e.movementY : -e.movementX,
+              e.shiftKey,
+              "px",
+            );
+          return;
+        }
+      }
       const scale = 0.0025 * (fine() ? fineScale : 1);
       look(player, e.movementX * scale, e.movementY * scale);
+    } else {
+      if (rightDrag < 4 && e.type === "pointerup" && e.button === 2) interact();
+      if (!(e.buttons & 1)) firing = false;
     }
-    firing = !!(e.buttons & 1);
     wake();
   }
   for (const type of [
