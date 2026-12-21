@@ -4,13 +4,25 @@ import { cageSlide } from "./kit";
 import { knobReading, knobs } from "./knobs";
 import type { Project } from "./project";
 import * as view from "./view";
-import { adjustment, forward, grab, jump, look, spawn, walk } from "./walk";
+import {
+  adjustment,
+  entersBeam,
+  forward,
+  grab,
+  jump,
+  look,
+  spawn,
+  walk,
+} from "./walk";
+
+let warned = false;
 
 export function firstPerson(editor: {
   project: () => Project;
   selected: number;
   select: (index: number) => void;
   place: (a: Assembly) => void;
+  notice: (text?: string) => void;
   problem: (a: Assembly) => string | undefined;
 }) {
   const canvas = document.querySelector("canvas")!;
@@ -42,6 +54,7 @@ export function firstPerson(editor: {
     editor.project().beamHeightMm,
     scene.obstacles(),
   );
+  const previous = player.position.clone();
   let aim: ReturnType<typeof scene.aim>;
 
   function render() {
@@ -126,7 +139,17 @@ export function firstPerson(editor: {
   function tick(time: number) {
     pending = 0;
     const dt = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
+    previous.copy(player.position);
     walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
+    if (!warned && entersBeam(previous, player.position, scene.beamSegments)) {
+      warned = true;
+      if (!reducedMotion)
+        hud.animate(
+          { backgroundColor: ["#fff5ce80", "transparent"] },
+          { duration: 360, easing: "ease-out" },
+        );
+      editor.notice("Don’t look into the laser beam with your remaining eye!");
+    }
     render();
     last = time;
     if (
@@ -156,6 +179,7 @@ export function firstPerson(editor: {
     cancelAnimationFrame(pending);
     finish(true);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    editor.notice();
     hud.hidden = true;
     document.body.classList.remove("walking");
     scene.exit();

@@ -7,7 +7,7 @@ import {
   makeTable,
   rounded,
 } from "./hardware";
-import { platforms, pointerRay, shine } from "./walk";
+import { platforms, pointerRay, shine, type BeamSegment } from "./walk";
 import {
   measureDepth,
   releaseDepth,
@@ -89,6 +89,7 @@ scene.userData.frame = 0;
 // Keep shader programs alive until their replacements have drawn once.
 const retired: T.Object3D[] = [];
 const beams = new T.Group();
+const beamSegments: BeamSegment[] = [];
 scene.add(beams);
 let dirty = false;
 export const detector = createDetector(
@@ -132,6 +133,8 @@ function showPath(
         section.medium === "objective"
       )
         continue;
+      if (group === beams && section.medium === "air" && section.weight > 0)
+        beamSegments.push({ beam, index: i });
       // The table edge ends the measured path, but it doesn't absorb light.
       const fade =
         beam.stop === "" && i === path.length - 1
@@ -568,6 +571,7 @@ function simulate() {
   dirty = false;
   retired.push(...beams.children);
   beams.clear();
+  beamSegments.length = 0;
   const sources = items.filter((a) => a.optic === "Source");
   const trap = !byId("trap").hidden;
   const kitLaser = items.some((a) => a.kit === "laser");
@@ -2024,6 +2028,7 @@ export function firstPersonView() {
   scene.add(pointer.root, laser);
   resize();
   return {
+    beamSegments,
     obstacles(holding = false) {
       return items.flatMap((a, i) => {
         if (holding && carriedWithSelection(a)) return [];

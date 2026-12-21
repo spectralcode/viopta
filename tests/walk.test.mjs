@@ -5,10 +5,11 @@ import { leafOct, michelson, oct } from "../src/builder.ts";
 import { fineScale, replaceAssembly, rotate, table } from "../src/catalog.ts";
 import { knobReading } from "../src/knobs.ts";
 import { dispose, makeAssembly, makePointer } from "../src/hardware.ts";
-import { mirrorPoint } from "../src/interference.ts";
+import { mirrorPoint, traceBranches } from "../src/interference.ts";
 import { tweezers } from "../src/kit.ts";
 import {
   adjustment,
+  entersBeam,
   forward,
   grab,
   jump,
@@ -84,6 +85,18 @@ test("an external ray follows both turning mirrors and the dichroic down to the 
     ["short", "long", "lower", "upper", "splitter", "objective"],
   );
   assert.ok(beam.path.at(-1).distanceTo(new V(162.5, 162.5, 100)) < 0.001);
+});
+
+test("the eye can sprint through a thin beam, duck under it or pass beyond its end", () => {
+  const items = michelson();
+  const [beam] = traceBranches(items[2], items);
+  const segments = [{ beam, index: 1 }];
+  const eye = (y, z = 105, x = 150) => new V(x, y, z);
+  assert.ok(entersBeam(eye(182), eye(192.5), segments));
+  assert.ok(!entersBeam(eye(182, 48), eye(192.5, 48), segments));
+  assert.ok(!entersBeam(eye(182, 105, 90), eye(192.5, 105, 90), segments));
+  assert.ok(!entersBeam(eye(187.5), eye(192.5), segments));
+  assert.ok(!entersBeam(eye(187.5), eye(187.5), segments));
 });
 
 test("Shift doubles walking speed and gives fine movement while editing", () => {

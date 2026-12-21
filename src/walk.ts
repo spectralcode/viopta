@@ -1,5 +1,6 @@
 import {
   Box3,
+  Line3,
   Mesh,
   Vector3 as V,
   type Intersection,
@@ -19,6 +20,7 @@ import {
   mirrorPoint,
   nearest,
   traceBranches,
+  type Path,
 } from "./interference.ts";
 import { axis, defaults } from "./source.ts";
 import type { CageSlide } from "./kit.ts";
@@ -176,6 +178,42 @@ export function walk(
     }
   }
   position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.feet;
+}
+
+export type BeamSegment = { beam: Path; index: number };
+
+// Sample the eye's travel so even a sprint through a narrow focus counts.
+export function entersBeam(from: V, to: V, segments: BeamSegment[]) {
+  const pupilRadius = 1.5;
+  const steps = Math.ceil(from.distanceTo(to) / pupilRadius);
+  if (!steps || !segments.length) return false;
+  const eye = new V(),
+    offset = new V(),
+    span = new Line3();
+  return segments.some(({ beam, index: i }) => {
+    const section = beam.sections[i - 1];
+    span.set(beam.path[i - 1], beam.path[i]);
+    for (let j = 0; j <= steps; j++) {
+      eye.lerpVectors(from, to, j / steps);
+      const t = span.closestPointToPointParameter(eye, false);
+      if (t < 0 || t > 1) continue;
+      span.at(t, offset).sub(eye);
+      // Use the same squared beam widths as the volume shader.
+      const radius = (r: number[], spread: number) => {
+        const r2 =
+          (1 - t) * r[i - 1] ** 2 + t * r[i] ** 2 - spread * t * (1 - t);
+        return pupilRadius + Math.sqrt(Math.max(0, r2));
+      };
+      const width = radius(beam.radii, section.spread);
+      const height = beam.line
+        ? radius(beam.heights, section.verticalSpread)
+        : width;
+      const y = offset.dot(section.up);
+      const x2 = offset.lengthSq() - y * y;
+      if (x2 / width ** 2 + (y / height) ** 2 <= 1) return j > 0;
+    }
+    return false;
+  });
 }
 
 // Aim partway up the assembly so the mount and foot both stay in view.

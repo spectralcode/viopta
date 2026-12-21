@@ -2546,6 +2546,7 @@ button("firstPerson").onclick = () => {
   notice();
   firstPerson({
     project: () => project,
+    notice,
     selected,
     select: inspectPart,
     place: edit,

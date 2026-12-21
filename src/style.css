@@ -1797,8 +1797,12 @@ dialog::backdrop {
   }
 }
 body.walking :is(header, aside, footer),
-.walking #view > :not(canvas, #walk) {
+.walking #view > :not(canvas, #walk, #message) {
   display: none !important;
+}
+.walking #message {
+  bottom: 24%;
+  text-align: center;
 }
 .walking #view {
   position: fixed;
