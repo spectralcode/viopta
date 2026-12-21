@@ -621,7 +621,20 @@ export function makePointer(real: boolean) {
   mesh(root, ring(2.1, 0, 5, true), grip, 0, 0, -8.3);
   mesh(root, ring(2, 0, 16), head, 0, 0, -24);
   root.traverse((part) => part.layers.set(1));
-  return { root, led };
+  function update(
+    camera: T.Camera,
+    tip: T.Vector3,
+    scale: number,
+    firing: boolean,
+  ) {
+    // Only the ray converges on the reticle. Keep the barrel fixed in hand.
+    root.position.copy(tip);
+    root.quaternion.copy(camera.quaternion);
+    root.rotateY(Math.PI);
+    root.scale.setScalar(scale);
+    led.color.set(firing ? 0xff3d22 : 0x741717);
+  }
+  return { root, update };
 }
 
 export function makeAssembly(

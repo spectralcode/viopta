@@ -2092,10 +2092,7 @@ export function firstPersonView() {
       );
       const shot = pointerRay(eye, direction, distance);
       pointer.root.visible = !prize && (action === "free" || firing);
-      pointer.root.position.copy(shot.tip);
-      pointer.root.lookAt(shot.tip.clone().add(shot.aim));
-      pointer.root.scale.setScalar(shot.scale);
-      pointer.led.color.set(firing ? 0xff3d22 : 0x741717);
+      pointer.update(camera, shot.tip, shot.scale, firing);
       retired.push(...laser.children);
       laser.clear();
       const metal =

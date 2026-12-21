@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Vector3 as V } from "three";
+import { PerspectiveCamera, Vector3 as V } from "three";
 import { leafOct, michelson, oct } from "../src/builder.ts";
 import { fineScale, replaceAssembly, rotate, table } from "../src/catalog.ts";
 import { knobReading } from "../src/knobs.ts";
-import { dispose, makeAssembly } from "../src/hardware.ts";
+import { dispose, makeAssembly, makePointer } from "../src/hardware.ts";
 import { mirrorPoint } from "../src/interference.ts";
 import { tweezers } from "../src/kit.ts";
 import {
@@ -36,6 +36,24 @@ test("the pointer crosses the reticle and obeys the law of reflection at the sta
     beam.exit.distanceTo(shot.aim.clone().reflect(beam.spots[0].normal)) < 1e-8,
   );
   assert.deepEqual(items, original);
+});
+
+test("the pointer stays fixed in view across turns and near and far targets", () => {
+  const camera = new PerspectiveCamera(66);
+  camera.up.set(0, 0, 1);
+  const pointer = makePointer(false);
+  function pose(eye, distance) {
+    camera.position.copy(eye);
+    camera.lookAt(0, 0, 0);
+    const shot = pointerRay(eye, camera.getWorldDirection(new V()), distance);
+    pointer.update(camera, shot.tip, shot.scale, true);
+    const barrel = pointer.root.localToWorld(new V(1, 0, -6)).project(camera);
+    return barrel.setZ(0);
+  }
+  const start = pose(new V(135, 0, 0), 135);
+  assert.ok(start.distanceTo(pose(new V(-5, 2, 10), 12)) < 1e-8);
+  assert.ok(start.distanceTo(pose(new V(0, 200, -30), 1500)) < 1e-8);
+  dispose(pointer.root);
 });
 
 test("a handheld beam can focus, split and return along both Michelson arms", () => {
