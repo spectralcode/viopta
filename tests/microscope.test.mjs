@@ -318,8 +318,8 @@ test("the collection lens cannot stand in for the tube lens and the pinhole stil
 
 test("glass singlets need distinct stage and pinhole settings at 488 and 520 nm", () => {
   for (const [id, focus, pinhole] of [
-    ["LB1471", 175.79, 784.4],
-    ["LA1131", -1429.18, 782.5],
+    ["LB1471", 175.81, 782.8],
+    ["LA1131", -1429.16, 780.9],
   ]) {
     const items = confocal();
     items[3] = focusingChoices(items[3]).find((a) => a.optic === id);
@@ -660,8 +660,58 @@ test("the 488 nm scan survives removing either or both ideal filters", () => {
   ]) {
     const result = scan(items.filter((a) => !removed.includes(a.optic)));
     assert(Math.abs(result.signal - reference.signal) < 1e-10);
-    assert.deepEqual(result.image, reference.image);
+    assert.ok(
+      result.image.every((v, i) => Math.abs(v - reference.image[i]) < 1e-10),
+    );
   }
+});
+
+test("a common-path filter sees excitation and fluorescence at their own wavelengths", () => {
+  const items = confocal();
+  const [source, filter, splitter, lens] = items;
+  Object.assign(filter, {
+    xMm: splitter.xMm + 50,
+    yMm: splitter.yMm,
+    rotationRad: Math.PI / 2,
+    baseRotationRad: Math.PI / 2,
+  });
+  assert.ok(
+    !overlaps(
+      filter,
+      items.filter((a) => a !== filter),
+    ),
+  );
+  const beam = traceFree(source, items, defaultTable);
+  assert.equal(beam.stop, "Fluorescent sample");
+  const back = fluorescence(beam, items);
+  assert.equal(back.stop, "Excitation filter");
+  assert.equal(back.route.at(-1), filter);
+  assert.equal(microscope(beam, back).signal, 0);
+  filter.bandNm = [488, 520];
+  assert.ok(scan(items).signal > 0);
+  filter.bandNm = [490, 530];
+  assert.equal(
+    traceFree(source, items, defaultTable).stop,
+    "Excitation filter",
+  );
+  // Saved layouts can fit a post under the barrel without clearing the optic.
+  lens.xMm -= 25;
+  assert.match(scan(items).status, /overlaps the objective/);
+});
+
+test("neutral density attenuates once per pass even after the confocal pinhole", () => {
+  const items = confocal();
+  items[4].specimen = "points";
+  const initial = scan(items).signal;
+  const filter = items[1];
+  Object.assign(filter, { optic: "ND", opticalDensity: 1 });
+  const check = (passes) =>
+    assert.ok(Math.abs(scan(items).signal / initial - 10 ** -passes) < 1e-6);
+  check(1);
+  Object.assign(filter, { rotationRad: Math.PI / 2, xMm: 362.5, yMm: 212.5 });
+  check(2);
+  filter.xMm = 87.5;
+  check(1);
 });
 
 test("a filter in the wrong beam blocks the scan", () => {

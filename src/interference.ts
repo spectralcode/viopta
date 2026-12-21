@@ -249,6 +249,7 @@ export function beamPath(start: V, source: Emitter) {
     port: undefined as DetectorPort | undefined,
     splitterLength: 0,
     octSample: undefined as Assembly | undefined,
+    onAxis: 1,
     pinhole: undefined as
       | (Aperture & { part: Assembly; axialUm?: number; magnification: number })
       | undefined,
@@ -286,7 +287,7 @@ export function beamPath(start: V, source: Emitter) {
       verticalFocus:
         medium === "air" && beam.line ? beamFocus(vertical) : undefined,
       verticalSpread: vertical.slopeSquared * length ** 2,
-      weight: beam.weight,
+      weight: beam.weight * beam.onAxis,
       spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
       fraction: transverse.power,
       medium,
@@ -1149,7 +1150,7 @@ function throughMicroscopy(ray: Flight, hit: Assembly, normal: V) {
       wavelength: nm / 1000,
     });
     // The beam overlay shows the on-axis point. The scan integrates the volume separately.
-    beam.weight *= transmission(hole)(Math.hypot(hole.y, hole.z));
+    beam.onAxis = transmission(hole)(Math.hypot(hole.y, hole.z));
     return;
   }
   beam?.aperture(p, d, point, normal, radius);
@@ -1331,6 +1332,17 @@ function flight(surfaces: ReturnType<typeof surface>[], ray: Flight) {
       Math.max(1500, size.width + size.depth),
     );
     const step = nextHit(p, d, boundary, surfaces, previous, beam);
+    // An objective transfers the ray between its two faces in one step.
+    // Reject a part inside the barrel instead of jumping over its surface.
+    if (step.hit && isObjective(step.hit.optic) && step.normal) {
+      const length =
+        objectives[step.hit.optic].lengthMm / Math.abs(d.dot(step.normal));
+      const entry = p.clone().addScaledVector(d, step.distance);
+      if (nextHit(entry, d, length, surfaces, step.hit).hit) {
+        beam?.advance(entry);
+        return "Objective overlap";
+      }
+    }
     const stop = interact(ray, step);
     if (stop !== undefined) return stop;
     previous = step.hit;

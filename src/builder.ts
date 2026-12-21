@@ -188,7 +188,8 @@ function layout(heightMm: number) {
 
 export function confocal(heightMm = defaultHeightMm): Assembly[] {
   const place = layout(heightMm);
-  const objectiveX = 387.5;
+  // Leave a mounting position in the common excitation and collection path.
+  const objectiveX = 412.5;
   const column = (id: Optic, y: number, rotationRad = 0) => ({
     ...place(id, 312.5, y),
     rotationRad,

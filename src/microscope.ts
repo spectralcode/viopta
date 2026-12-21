@@ -18,7 +18,7 @@ import {
   type fluorescence,
   type Beam,
 } from "./interference.ts";
-import { output } from "./source.ts";
+import { beamPower, output } from "./source.ts";
 import { band } from "./channels.ts";
 import { volumeScan, scanPixels } from "./samples.ts";
 import { response } from "./pinhole.ts";
@@ -63,6 +63,10 @@ export function microscope(
     return dark(`Add a light source and set it to ${defaultLabel} nm.`);
   const { light, route, stop } = excitation;
   if (!output(light)) return dark("Turn on the light source.");
+  if (stop === "Objective overlap" || emission?.stop === "Objective overlap")
+    return dark(
+      "An optic overlaps the objective barrel. Move it outside the objective.",
+    );
   if (stop === "Excitation filter" || stop === "Dichroic mirror")
     return dark(
       `${stop} blocks ${light.wavelengthNm} nm. Check the filter set.`,
@@ -146,10 +150,7 @@ export function microscope(
   const span = scanWidthUm(slide);
   // The trace supplies collection losses through the other optics, including
   // the finite photodiode. Apply the pinhole once per emitting point.
-  const power =
-    emission.stop === "Photodetector"
-      ? (output(emission.light) * emission.transverse.power) / 5
-      : 0;
+  const power = emission.stop === "Photodetector" ? beamPower(emission) / 5 : 0;
   const section = (depth: number) =>
     response(
       hole,
