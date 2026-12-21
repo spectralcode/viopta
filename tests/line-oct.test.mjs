@@ -196,6 +196,8 @@ test("moving the sample lens trades surface signal for deeper leaf echoes", () =
 test("a point reflector broadens in the B-scan on either side of focus", () => {
   const items = lineOct();
   optic(items, "Camera").pixelUm = 2;
+  // Use a bright calibration target to measure the width above shot noise.
+  optic(items, "Source").light.powerMw = 50;
   const { sampleLens: lens, spanMm } = capture(items);
   const pitch = spanMm / sensor.rows;
   const point = (_, y) => [[0, Number(y > 0 && y < pitch)]];
@@ -263,6 +265,27 @@ test("the camera samples a stationary broadband source and a mirror moves the re
   assert.ok(withoutRef.raw.some((v) => v > 0));
   assert.equal(withoutRef.peak, 0);
   assert.match(withoutRef.status, /one arm/);
+});
+
+test("the line camera spreads fixed power across wavelengths and resolves a narrower echo", () => {
+  const items = lineOct();
+  items.find((a) => a.role === "Sample").leaf = false;
+  function scan(bandwidthNm) {
+    optic(items, "Source").light.bandwidthNm = bandwidthNm;
+    const { raw, depth, power } = capture(items);
+    const profile = depth.filter((_, i) => i % sensor.rows === sensor.rows / 2);
+    const peak = Math.max(...profile);
+    const width = profile.filter((a) => a >= peak / 2).length;
+    return { peak, width, power, total: raw.reduce((sum, v) => sum + v, 0) };
+  }
+  const narrow = scan(10),
+    wide = scan(20);
+  near(wide.total / narrow.total, 1, 0.01);
+  near(wide.peak / narrow.peak, 1, 0.02);
+  assert.ok(wide.width < narrow.width);
+  const clipped = scan(150);
+  assert.ok(clipped.total < wide.total / 2);
+  near(clipped.power / wide.power, clipped.total / wide.total, 0.01);
 });
 
 test("the galvo sits on the post and only the rotor turns during a scan", () => {

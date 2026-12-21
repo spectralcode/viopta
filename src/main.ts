@@ -1066,7 +1066,7 @@ function sourceControls(a: Assembly) {
     );
     fields.push(["dutyPercent", "Active sweep", "%"]);
   }
-  const visible = swept || line ? 6 : 4;
+  const visible = swept || line || a.optic === "SLD" ? 6 : 4;
   const controls = fields.map(([id, label, unit]) =>
     control(id, label, light[id], unit),
   );
@@ -1096,7 +1096,7 @@ function sourceControls(a: Assembly) {
       <label class="control">Samples per sweep<select id="samples">${sweepSamples.map((n) => `<option>${n}</option>`).join("")}</select></label>`
           : ""
       }
-      <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
+      <p>Mount rotation sets azimuth from +X. A negative half-angle converges. ${swept ? "Instantaneous linewidth sets coherence. Active sweep is the fraction of each period used for acquisition." : line || a.optic === "SLD" ? "A wider spectrum improves axial resolution until the camera runs out of wavelength range." : "Zero bandwidth gives full coherence. Select the screen to add an analyzer."}</p></details>
       <small id="beamStatus"></small>
       <button id="defaults" class="link">Reset source</button>
     </div>`);
@@ -2368,7 +2368,7 @@ button("tableSize").onclick = button("tableSettings").onclick = tableMenu;
 const guides: Record<Example, [string, string]> = {
   "Adaptive optics OCT": [
     "A fiber coupler splits broadband light between a folded reference and a model eye. The spectrometer records fringes from their returns. Each spectrum gives one depth profile. Scanning across the film and retina builds the cross section.",
-    "Switch to Laser / WFS to see the Shack–Hartmann wavefront sensor. Remove and reapply the mirror correction, then return to OCT. The flip mirror selects one source at a time. Based on B. Matthias (2019), Fig. 5.20, p. 103.",
+    "Select SLD and compare the film at 20 and 40 nm bandwidth. Switch to Laser / WFS to remove and reapply mirror correction, then return to OCT. Based on B. Matthias (2019), Fig. 5.20, p. 103.",
   ],
   Michelson: [
     "A beam splitter sends light to two mirrors. The returning waves overlap on the screen. Their different curvatures produce rings where the waves reinforce each other.",

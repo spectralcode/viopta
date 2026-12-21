@@ -46,6 +46,7 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | OCT signal | `OCT signal` | Balanced signal over one sweep and the reconstructed A-scan. |
 | Line-field OCT | `Line-field OCT` | Spectral-domain OCT with simultaneous acquisition along a line on a 2D sensor. |
 | AO spectral OCT | `AO spectral OCT` | Point-scanning spectral-domain OCT with adaptive optics and a fiber spectrometer. |
+| Axial resolution | `resolutionUm` | Full width at half maximum of an isolated reflector’s OCT amplitude in air after spectral windowing, in µm. |
 | Flip mirror | `flipOut` | Inserted for OCT. Lifted for the femtosecond laser and wavefront sensor. |
 | AO correction | `correctionPct` | Fraction of the calibrated wavefront correction held by the deformable mirror. |
 | Axial focus shift | `defocusUm` | Nominal focus displacement in the model eye, in µm. |

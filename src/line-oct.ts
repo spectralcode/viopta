@@ -4,10 +4,13 @@ import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
 import { shotNoise } from "./shot-noise.ts";
 import {
+  octSpectrum,
   sensor,
   spectralDefaults,
+  spectralIntegral,
   slitFraction,
   slitHeight,
+  weights,
 } from "./spectral.ts";
 import { output } from "./source.ts";
 
@@ -21,21 +24,52 @@ const synth = new FFT(size);
 let fields: Float64Array;
 const harmonics = new Float64Array(2 * size);
 
-// Six-point Lagrange weights about a fractional grid position.
-function weights(t: number, out: Float64Array, offset = 0) {
-  for (let j = -2; j <= 3; j++) {
-    let v = 1;
-    for (let k = -2; k <= 3; k++) if (k !== j) v *= (t - k) / (j - k);
-    out[offset + j + 2] = v;
-  }
-}
 let noise: Float32Array;
 const tau = 2 * Math.PI;
 const gaussian = (x: number) => Math.exp(-2 * x * x);
 const energy = (b?: Beam) =>
   b ? output(b.light) * b.weight * b.transverse.power : 0;
-export const cameraPower = (camera: Assembly, beams: Beam[]) =>
-  beams.reduce((p, b) => p + (b.receiver === camera ? energy(b) : 0), 0);
+const pixelPitch = (camera: Assembly) =>
+  (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
+const center = (b: Beam) => {
+  const camera = b.receiver!;
+  return (
+    (b.spot.x - camera.xMm) * Math.cos(camera.rotationRad) +
+    (b.spot.y - camera.yMm) * Math.sin(camera.rotationRad)
+  );
+};
+
+// Invert the first-order grating equation at the sensor.
+function wavelengthAt(beam: Beam) {
+  const lens = beam.route
+    .slice(beam.route.findIndex((a) => a.optic === "Grating") + 1)
+    .find(isLens);
+  const f = lens
+    ? Math.abs(focalLength(lens))
+    : beam.spot.distanceTo(beam.path[beam.gratingIndex]);
+  const { sinIn, sinOut, grooves } = beam.dispersion!;
+  const angle = Math.asin(sinOut),
+    offset = center(beam);
+  const pitch = pixelPitch(beam.receiver!);
+  return (j: number) =>
+    ((Math.sin(angle + Math.atan(((j - (n - 1) / 2) * pitch - offset) / f)) -
+      sinIn) *
+      1e6) /
+    grooves;
+}
+
+export function cameraPower(camera: Assembly, beams: Beam[]) {
+  let total = 0;
+  for (const b of beams) {
+    if (b.receiver !== camera) continue;
+    if (b.dispersion && b.light.bandwidthNm && !b.light.sweepNm) {
+      const nm = wavelengthAt(b);
+      const integral = spectralIntegral(b.light);
+      total += energy(b) * (integral(nm(n - 0.5)) - integral(nm(-0.5)));
+    } else total += energy(b);
+  }
+  return total;
+}
 
 // Propagate the vertical stop to each sensor row. Gaussian coordinates at
 // the two planes have correlation cos(ΔGouy), ±1 at conjugate planes.
@@ -145,10 +179,7 @@ export function lineImage(
   const { light, dispersion } = beam;
   const sample = hits.find((b) => b.source === beam.source && b.octSample);
   const ref = hits.find((b) => b.source === beam.source && !b.octSample);
-  const pitch = (camera.pixelUm ?? spectralDefaults.pixelUm) / 1000;
-  const center = (b: Beam) =>
-    (b.spot.x - camera.xMm) * Math.cos(camera.rotationRad) +
-    (b.spot.y - camera.yMm) * Math.sin(camera.rotationRad);
+  const pitch = pixelPitch(camera);
   const yAt = (row: number) => ((rows - 1) / 2 - row) * pitch;
   const xAt = (col: number) => (col - (n - 1) / 2) * pitch;
   if (!dispersion || !light.bandwidthNm || light.sweepNm) {
@@ -167,26 +198,19 @@ export function lineImage(
     );
   }
 
-  // Invert the first-order grating equation at each pixel. Wavelength increases
-  // across columns, so the uniformly spaced k grid runs in descending order.
-  const lens = beam.route
-    .slice(beam.route.findIndex((a) => a.optic === "Grating") + 1)
-    .find(isLens);
-  const f = lens
-    ? Math.abs(focalLength(lens))
-    : beam.spot.distanceTo(beam.path[beam.gratingIndex]);
-  const { sinIn, sinOut, grooves } = dispersion;
-  const angle = Math.asin(sinOut),
-    offset = center(beam);
-  const lambda = (j: number) =>
-    ((Math.sin(angle + Math.atan((xAt(j) - offset) / f)) - sinIn) * 1e6) /
-    grooves;
+  const lambda = wavelengthAt(beam);
   image.lowNm = lambda(0);
   image.highNm = lambda(n - 1);
   if (image.lowNm <= 0 || image.highNm <= image.lowNm)
     return warn("Check grating and camera alignment.");
   const k = Float64Array.from({ length: n }, (_, i) => (tau * 1e6) / lambda(i));
-  const dk = (k[0] - k[n - 1]) / (n - 1);
+  const {
+    power: envelope,
+    dk,
+    resample,
+    noiseWeight,
+    status,
+  } = octSpectrum(k, light);
   const bin = Math.PI / (n * dk);
   image.rangeMm = (n / 2) * bin;
   image.scanMm = sample?.scanMm ?? 0;
@@ -196,18 +220,6 @@ export function lineImage(
   const scale = sample ? 1 / magnification : 0;
   image.spanMm = rows * pitch * Math.abs(scale);
   image.illuminationMm = sample ? 2 * sample.lineRadius : 0;
-  const envelope = k.map((v) =>
-    gaussian(
-      (Math.sqrt(2 * Math.LN2) * ((tau * 1e6) / v - light.wavelengthNm)) /
-        light.bandwidthNm,
-    ),
-  );
-  const grid = new Float64Array(n);
-  for (let i = 0, j = 0; i < n; i++) {
-    const target = k[0] - dk * i;
-    while (j < n - 2 && k[j + 1] > target) j++;
-    grid[i] = j + Math.min(1, (k[j] - target) / (k[j] - k[j + 1]));
-  }
   const opd = sample && ref ? sample.opticalLength - ref.opticalLength : 0;
   const carrier = (k[0] + k[n - 1]) / 2;
   const step = dk / 2;
@@ -254,7 +266,7 @@ export function lineImage(
     spectrum = new Float64Array(2 * n);
   // Reuse a standard normal frame and scale the variance with photon flux.
   noise ??= Float32Array.from({ length: raw.length }, shotNoise().normal);
-  const gain = 50000; // Illustrative photoelectrons per unit of spectral intensity.
+  const gain = 12.5e6; // Illustrative photoelectrons per unit of integrated power.
   // Sum complex fields before mixing with the reference or sampling shot noise.
   // Normalize over the full line, so light outside the camera stays lost.
   function addEcho(
@@ -354,27 +366,20 @@ export function lineImage(
       if (ac[i]) resolved = true;
       const base = r + s * (re * re + im * im + unresolved[row]);
       const expected = Math.max(0, envelope[i] * (base + ac[i] * contrast));
-      shotVariance += expected / gain;
+      shotVariance += (expected / gain) * noiseWeight[i] ** 2;
       raw[pixel] = Math.max(
         0,
         expected + noise[pixel] * Math.sqrt(expected / gain),
       );
       ac[i] = raw[pixel] - envelope[i] * base;
     }
-    if (!contrast || !resolved) continue;
-    for (let i = 0; i < n; i++) {
-      const j = Math.min(n - 2, Math.floor(grid[i]));
-      line[i] =
-        (ac[j] + (grid[i] - j) * (ac[j + 1] - ac[j])) *
-        (0.5 - 0.5 * Math.cos((tau * i) / (n - 1)));
-    }
+    if (status || !contrast || !resolved) continue;
+    resample(ac, line);
     fft.realTransform(spectrum, line);
-    // Keep shot noise in the image. Report peaks above five times the
-    // estimated RMS noise after the Hann window (mean square 3/8).
-    const threshold = (5 * Math.sqrt((shotVariance * 3) / 8) * 2) / n;
+    // Only label peaks above five times the estimated RMS shot noise.
+    const threshold = 5 * Math.sqrt(shotVariance) * 2;
     for (let i = 0; i < n / 2; i++) {
-      const amplitude =
-        (Math.hypot(spectrum[i * 2], spectrum[i * 2 + 1]) * 2) / n;
+      const amplitude = Math.hypot(spectrum[i * 2], spectrum[i * 2 + 1]) * 2;
       depth[i * rows + row] = amplitude;
       if (amplitude > threshold && amplitude > image.peak) {
         image.peak = amplitude;
@@ -382,6 +387,7 @@ export function lineImage(
       }
     }
   }
+  if (status) return warn(status);
   if (!sample || !ref)
     return warn("Only one arm reaches the sensor. Check both returns.");
   if (!beam.line)

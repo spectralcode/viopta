@@ -516,6 +516,9 @@ function showAdaptive(image: ReturnType<typeof adaptiveImage>) {
   const ctx = (id: string) => (byId(id) as HTMLCanvasElement).getContext("2d")!;
   byId("aoScan").hidden = laser;
   byId("aoRange").textContent = "0–" + rangeMm.toFixed(2) + " mm ↓";
+  byId("aoAxial").textContent = image.resolutionUm
+    ? `Axial ${image.resolutionUm.toFixed(1)} µm`
+    : "";
   byId("aoPeak").textContent = peak
     ? `Peak ${Math.round(image.peakMm * 1000)} µm · X ${image.x.toFixed(2)} · Y ${image.y.toFixed(2)} mm`
     : "";
@@ -541,7 +544,7 @@ function showAdaptive(image: ReturnType<typeof adaptiveImage>) {
   const screen = ctx("aoSection"),
     frame = screen.createImageData(columns, image.depth.length);
   const level = (v: number) =>
-    Math.max(0, Math.min(1, 1 + Math.log10(v / 0.004) / 2.8));
+    Math.max(0, Math.min(1, 1 + Math.log10(v / 0.01) / 2.8));
   section.forEach((v, i) => {
     const l = level(v);
     frame.data[4 * i] = 5 + l * 250;
@@ -815,10 +818,10 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
   const image = lineImage(camera, beams);
   // Fixed camera gain for spectra so a dim return stays dim after clipping.
   const maximum = image.rangeMm
-    ? 0.07
+    ? 0.00028
     : image.raw.reduce((a, b) => Math.max(a, b), 1e-10);
   const depthLevel = (value: number) =>
-    Math.max(0, 1 + Math.log10(value / (0.16 * maximum)) / 2.5);
+    Math.max(0, 1 + Math.log10(value / 0.03) / 2.5);
   const paint = (id: string, data: Float32Array, log = false) => {
     const canvas = byId(id) as HTMLCanvasElement;
     const context = canvas.getContext("2d")!;

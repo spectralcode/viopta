@@ -1,6 +1,6 @@
 # viopta — Virtual Optical Table
 
-Arrange optical assemblies on a metric table in your browser. The [standalone build](#run-locally) runs offline with WebGL 2.
+Arrange optical assemblies on an optical table in your browser. The [standalone build](#run-locally) runs offline with WebGL 2.
 
 **Independent models.** All components are viopta simulations for planning. “Ref.” and part numbers in project files identify nominal sizes or functions for comparison. No manufacturer supplies, certifies or endorses these models. Verify fit and optical performance against the hardware you intend to use.
 
@@ -188,11 +188,14 @@ Open **AO OCT** or **Examples → Adaptive optics OCT**. For a guided build, cho
 The layout follows Ben Matthias (2019), §5.2.7, Fig. 5.20 on printed p. 103 and the [associated experiment](https://doi.org/10.1117/1.JBO.21.12.121512). The flip mirror chooses between two modes. Both use the deformable mirror, two galvos, relay lenses, lens wheel and model eye.
 
 1. In **OCT**, the 897.2 nm superluminescent diode (151.7 nm FWHM) feeds a 50/50 fiber coupler. The line camera samples 800–1030 nm on 2048 pixels. The dashed line marks the central A-scan. Click the B-scan to enlarge it or switch the plot to **Raw spectrum**.
-2. Select **Stage** and enter 100 µm. The folded delay increases the one-way reference path by 200 µm. The main peak moves from about 612 to 414 µm. Try **ND filter** to attenuate the reference twice per round trip.
-3. Switch to **Laser / WFS**. The 800 nm beam enters through a half-wave plate and polarizing cube. The return goes to the Shack–Hartmann wavefront sensor. Remove and reapply the mirror correction. Return to **OCT** to compare the image with either correction held fixed.
-4. **Mirror** adjusts correction and axial focus. **Wheel** changes vergence in diopters. **X scan** and **Y scan** shift the center of the 2.2 mm section. **Eye** changes the gap between the 11 µm film and the synthetic tissue.
+2. Select **SLD** and compare **Bandwidth (FWHM)** at 20 and 40 nm. The film surfaces become easier to distinguish as the **Axial** width falls from about 17.8 to 8.9 µm. This is the estimated full width at half maximum of an isolated reflector’s amplitude in air. The default 151.7 nm spectrum gives about 2.9 µm with dispersion compensation.
+3. Select **Stage** and enter 100 µm. The folded delay increases the one-way reference path by 200 µm. The main peak moves from about 612 to 414 µm. Try **ND filter** to attenuate the reference twice per round trip.
+4. Switch to **Laser / WFS**. The 800 nm beam enters through a half-wave plate and polarizing cube. The return goes to the Shack–Hartmann wavefront sensor. Remove and reapply the mirror correction. Return to **OCT** to compare the image with either correction held fixed.
+5. **Mirror** adjusts correction and axial focus. **Wheel** changes vergence in diopters. **X scan** and **Y scan** shift the center of the 2.2 mm section. **Eye** changes the gap between the 11 µm film and the synthetic tissue.
 
-The model traces the central rays and assumes a telecentric fast scan around them. The spectrometer simulation subtracts the background, resamples in wavenumber, applies a Hann window and Fourier transforms each line. Depth is optical distance in air. The synthetic phantom is inspired by Fig. 5.21. Its scatterers, the modal wavefront map and the assumed relay spacings are illustrative. The simulator holds an equivalent correction and does not model individual actuator voltages, pulse propagation or tissue damage.
+Both spectral OCT examples distribute the set source power over a Gaussian spectrum and integrate the light in each camera pixel. A broader spectrum [narrows the axial response](https://qiweb.tudelft.nl/aoi/opticalcoherencetomography/opticalcoherencetomography/). The reconstruction accounts for the spectral window’s gain and uses a fixed brightness scale. A single reflector’s peak stays nearly constant while the source fits in the detector band. Light outside that band is lost. Closely spaced reflectors can still brighten or dim through interference.
+
+The AO model traces the central rays and assumes a telecentric fast scan around them. It subtracts the background, resamples in wavenumber, applies a cosine taper to the outer 10% at each end and Fourier transforms each line. Depth is optical distance in air. The raw spectrum plot scales to its highest pixel. The synthetic phantom is inspired by Fig. 5.21. Its scatterers, the modal wavefront map and the assumed relay spacings are illustrative. The simulator holds an equivalent correction and does not model individual actuator voltages, pulse propagation or tissue damage.
 
 ## Line-field spectral-domain OCT
 

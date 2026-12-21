@@ -1,7 +1,7 @@
 import FFT from "fft.js";
 import { type Assembly } from "./catalog.ts";
 import { adaptivePaths, laserSelected, type Beam } from "./interference.ts";
-import { cosine, period } from "./spectral.ts";
+import { cosine, octSpectrum, period } from "./spectral.ts";
 import { texture } from "./leaf.ts";
 
 export const aoDefaults = {
@@ -64,12 +64,29 @@ const k = Float64Array.from(
 );
 const dk = (k[0] - k[pixels - 1]) / (pixels - 1);
 const pitch = Math.PI / (pixels * dk);
-const grid = k.map(
-  (_, i) =>
-    (((tau * 1e6) / (k[0] - dk * i) - low) * (pixels - 1)) / (high - low),
-);
-const hann = k.map((_, i) => 0.5 - 0.5 * Math.cos((tau * i) / (pixels - 1)));
 const energy = (b?: Beam) => (b ? b.weight * b.transverse.power : 0);
+
+// Width of an isolated reflector's amplitude at half maximum in air.
+// Zero padding samples the main lobe between depth bins.
+const padded = new FFT(8 * pixels);
+function axialWidth(spectrum: ReturnType<typeof octSpectrum>) {
+  const line = new Float64Array(padded.size);
+  const out = new Float64Array(2 * padded.size);
+  spectrum.resample(spectrum.power, line);
+  padded.realTransform(out, line);
+  const half = out[0] / 2;
+  let prev = out[0];
+  for (let i = 1; i < padded.size / 2; i++) {
+    const v = Math.hypot(out[2 * i], out[2 * i + 1]);
+    if (v <= half)
+      return (
+        (2 * (i - 1 + (prev - half) / (prev - v)) * pitch * 1000 * pixels) /
+        padded.size
+      );
+    prev = v;
+  }
+  return 0;
+}
 
 export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
   const laser = laserSelected(items);
@@ -92,6 +109,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
     status: "",
     peakMm: 0,
     peak: 0,
+    resolutionUm: 0,
     focusUm: (probe?.wave.focus ?? 0) * 1000,
     x: probe?.scanMm ?? 0,
     y: probe?.lineCenterMm ?? 0,
@@ -132,13 +150,11 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
   const gap =
     (probe.route.at(-1)!.membraneUm ?? aoDefaults.membraneUm) * 0.00133;
   const compensated = ref.route.some((a) => a.optic === "Compensator");
-  const envelope = k.map((w) =>
-    Math.exp(
-      -4 * Math.LN2 * (((tau * 1e6) / w - wavelengthNm) / bandwidthNm) ** 2,
-    ),
-  );
-  if (!envelope.some((x) => x > 0.001))
-    return warn("SLD outside the spectrometer band.");
+  // Taper the outer 10% at each end to suppress ringing from the band edges.
+  const spectrum = octSpectrum(k, probe.light, 0.2);
+  if (!spectrum.captured) return warn(spectrum.status);
+  if (!spectrum.status && compensated)
+    result.resolutionUm = axialWidth(spectrum);
   const refPower = energy(ref);
   const samplePower = energy(probe) * energy(back) * wave.strehl ** 2;
   const ac = new Float64Array(pixels),
@@ -153,6 +169,7 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
   // A line camera acquires one spectrum per position. Approximate the fast
   // scan around the traced center with a 2.2 mm telecentric field.
   for (let col = 0; col < columns; col++) {
+    if (spectrum.status && col !== center) continue;
     const x = result.x + (1.1 * (col - center)) / center,
       y = result.y;
     const film = 0.014 * x + 0.006 * Math.sin(5 * x + 3 * y);
@@ -184,23 +201,20 @@ export function adaptiveImage(items: Assembly[], paths = adaptivePaths(items)) {
         (0.11 + 0.09 * scatter) * Math.exp(-0.15 * i),
       );
     }
-    if (col === center)
-      for (let i = 0; i < pixels; i++)
-        result.raw[i] =
-          (scale * envelope[i] * ((2 * refPower + ac[i]) ** 2 + quad[i] ** 2)) /
-          (4 * refPower);
-    // Remove DC, interpolate to uniform k and apodize before the depth FFT.
     for (let i = 0; i < pixels; i++) {
-      const j = Math.min(pixels - 2, Math.floor(grid[i])),
-        t = grid[i] - j;
-      line[i] =
-        hann[i] *
-        ((1 - t) * ac[j] * envelope[j] + t * ac[j + 1] * envelope[j + 1]);
+      if (col === center)
+        result.raw[i] =
+          (scale *
+            spectrum.power[i] *
+            ((2 * refPower + ac[i]) ** 2 + quad[i] ** 2)) /
+          (4 * refPower);
+      ac[i] *= spectrum.power[i];
     }
+    if (spectrum.status) return warn(spectrum.status);
+    spectrum.resample(ac, line);
     fft.realTransform(out, line);
     for (let j = 0; j < pixels / 2; j++) {
-      const value =
-        (scale * Math.sqrt(out[2 * j] ** 2 + out[2 * j + 1] ** 2)) / pixels;
+      const value = scale * Math.sqrt(out[2 * j] ** 2 + out[2 * j + 1] ** 2);
       result.section[j * columns + col] = value;
       if (col === center) {
         result.depth[j] = value;

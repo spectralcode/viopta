@@ -4,6 +4,7 @@ import { adaptiveOct, aoTable, nextPart, placement } from "../src/builder.ts";
 import { snap, useTable, defaultTable } from "../src/catalog.ts";
 import { adaptiveImage, pixels } from "../src/adaptive.ts";
 import { adaptivePaths } from "../src/interference.ts";
+import { sld } from "../src/source.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 
 function setup(t) {
@@ -63,6 +64,58 @@ test("folded OCT reference returns through the same fiber and a 100 µm stage mo
   assert(read().peak < a.peak * 0.15);
   part("DelayMirror").heightMm += 25;
   assert.equal(read().peak, 0);
+});
+
+test("doubling the SLD bandwidth halves axial width at fixed in-band power", (t) => {
+  const { part, read } = setup(t);
+  const source = part("SLD");
+  const total = (image) => image.raw.reduce((sum, power) => sum + power, 0);
+  function scan(bandwidthNm) {
+    source.light = { ...sld, bandwidthNm };
+    const image = read();
+    const expected =
+      (((2 * Math.LN2) / Math.PI) * sld.wavelengthNm ** 2) / bandwidthNm / 1000;
+    assert.ok(Math.abs(image.resolutionUm / expected - 1) < 0.01);
+    // Measure the reconstructed peak independently of the resolution readout.
+    const { depth, rangeMm } = image;
+    const center = depth.indexOf(Math.max(...depth));
+    let left = center,
+      right = center;
+    while (depth[left - 1] > image.peak / 2) left--;
+    while (depth[right + 1] > image.peak / 2) right++;
+    const step = (1000 * rangeMm) / depth.length;
+    assert.ok(Math.abs((right - left + 1) * step - expected) < step);
+    return image;
+  }
+  const narrow = scan(20),
+    wide = scan(40);
+  assert.equal(wide.peakMm, narrow.peakMm);
+  assert.ok(Math.abs(wide.peak / narrow.peak - 1) < 0.02);
+  assert.ok(Math.abs(total(wide) / total(narrow) - 1) < 0.01);
+  assert.ok(
+    Math.abs(Math.max(...wide.raw) / Math.max(...narrow.raw) - 0.5) < 0.02,
+  );
+  source.light.powerMw /= 2;
+  assert.equal(read().peak, wide.peak / 2);
+});
+
+test("the finite AO spectrometer clips broad spectra and rejects unresolved depth", (t) => {
+  const { part, read } = setup(t);
+  const source = part("SLD");
+  const nominal = read();
+  assert.ok(Math.abs(nominal.resolutionUm - 3) < 0.2);
+  source.light = { ...sld, bandwidthNm: 200 };
+  const broad = read();
+  assert.ok(
+    broad.resolutionUm < nominal.resolutionUm && broad.resolutionUm > 2.5,
+  );
+  assert.ok(broad.peak < nominal.peak);
+  source.light.bandwidthNm = 0.01;
+  const narrow = read();
+  assert.ok(narrow.raw.some(Boolean) && !narrow.section.some(Boolean));
+  assert.match(narrow.status, /too narrow/);
+  source.light.wavelengthNm = 1300;
+  assert.match(read().status, /outside/);
 });
 
 test("the flip mirror selects one source and the wavefront sensor requires a real return", (t) => {

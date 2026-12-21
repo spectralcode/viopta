@@ -1,5 +1,5 @@
 import { Vector3 as V } from "three";
-import { axis, cdf, type envelope } from "./source.ts";
+import { axis, cdf, type envelope, type Light } from "./source.ts";
 import type { Assembly } from "./catalog.ts";
 
 export const spectralDefaults = {
@@ -14,6 +14,82 @@ export const frameHalfMm = 17;
 export const slitHeight = 10;
 export const slitWidth = (a: Assembly) =>
   (a.slitUm ?? spectralDefaults.slitUm) / 1000;
+
+// Six-point Lagrange weights about a fractional grid position.
+export function weights(t: number, out: Float64Array, offset = 0) {
+  for (let j = -2; j <= 3; j++) {
+    let v = 1;
+    for (let k = -2; k <= 3; k++) if (k !== j) v *= (t - k) / (j - k);
+    out[offset + j + 2] = v;
+  }
+}
+
+// Fraction of a Gaussian source's total power below a wavelength in nm.
+export function spectralIntegral(light: Light) {
+  const sigma = light.bandwidthNm / Math.sqrt(8 * Math.LN2);
+  return (nm: number) => cdf((nm - light.wavelengthNm) / sigma);
+}
+
+// Integrate over each pixel, keeping only the power inside the camera band.
+export function octSpectrum(k: Float64Array, light: Light, taper = 1) {
+  const n = k.length;
+  const nm = k.map((w) => (2 * Math.PI * 1e6) / w);
+  const integral = spectralIntegral(light);
+  let left = integral(nm[0] - (nm[1] - nm[0]) / 2);
+  const power = nm.map((v, i) => {
+    const width = i < n - 1 ? nm[i + 1] - v : v - nm[i - 1];
+    const right = integral(v + width / 2);
+    const fraction = right - left;
+    left = right;
+    return fraction;
+  });
+  const total = (a: Float64Array) => a.reduce((sum, v) => sum + v, 0);
+  const captured = total(power);
+
+  // Convert pixel power to power per uniform k bin and taper the edges.
+  // A full cosine taper is a Hann window.
+  const dk = (k[0] - k[n - 1]) / (n - 1);
+  const start = new Uint16Array(n),
+    kernel = new Float64Array(n * 6);
+  for (let i = 0, j = 0; i < n; i++) {
+    const target = k[0] - dk * i;
+    while (j < n - 2 && k[j + 1] > target) j++;
+    const width = k[j] - k[j + 1];
+    const pixel = j + (k[j] - target) / width;
+    start[i] = Math.max(0, Math.min(n - 6, j - 2));
+    weights(pixel - start[i] - 2, kernel, 6 * i);
+    const edge = Math.min(i, n - 1 - i) / (n - 1);
+    const window = Math.sin(Math.PI * Math.min(0.5, edge / taper)) ** 2;
+    for (let r = 0; r < 6; r++) kernel[6 * i + r] *= (window * dk) / width;
+  }
+  function resample(input: Float64Array, out: Float64Array) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let r = 0; r < 6; r++)
+        sum += kernel[6 * i + r] * input[start[i] + r];
+      out[i] = sum;
+    }
+  }
+  // Calibrate the coherent gain from the source alone, before introducing
+  // sample reflections, path losses, phase errors or detector noise.
+  const response = new Float64Array(n);
+  resample(power, response);
+  const gain = captured / (total(response) || 1);
+  // Contributions from the same camera pixel share its shot noise.
+  const noiseWeight = new Float64Array(n);
+  for (let i = 0; i < n; i++)
+    for (let r = 0; r < 6; r++) {
+      kernel[6 * i + r] *= gain;
+      noiseWeight[start[i] + r] += kernel[6 * i + r];
+    }
+  const status =
+    captured < 1e-6
+      ? "Source outside the spectrometer band."
+      : 2 * Math.max(...power) >= captured
+        ? "Spectrum too narrow to resolve depth. Increase the bandwidth."
+        : "";
+  return { power, captured, dk, resample, noiseWeight, status };
+}
 
 // The 1/e² intensity radius is twice the standard deviation.
 export function slitFraction(half: number, offset: number, radius: number) {
