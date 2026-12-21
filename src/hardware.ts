@@ -366,8 +366,13 @@ function plate(
   });
   return g.translate(0, 0, bevel);
 }
-function ring(radius: number, inner: number, height: number, knurl = false) {
-  const sides = knurl ? 144 : 56;
+function ring(
+  radius: number,
+  inner: number,
+  height: number,
+  knurl = false,
+  sides = knurl ? 144 : 56,
+) {
   const g = new T.LatheGeometry(
     [
       [inner, 0],
@@ -1486,8 +1491,12 @@ export function makeAssembly(
   }
 
   function addMirror() {
+    const sides = 192;
     const front = new T.Group(),
       glass = new T.Group();
+    // Both parts tilt about the reflecting plane. Keep the lip flush so it
+    // doesn't clip the mirror or appear in its reflection at grazing angles.
+    front.position.y = glass.position.y = -mirrorOffsetMm;
     mount.add(front);
     optic.add(glass);
     tilting.push(front, glass);
@@ -1515,11 +1524,12 @@ export function makeAssembly(
     for (const [i, [x, z]] of corners.entries())
       outline[i ? "lineTo" : "moveTo"](x, z);
     outline.closePath();
-    outline.holes.push(bore(13.55));
+    outline.holes.push(bore(13.1 + edge, sides));
     const body = real ? finish(0x33312f, 0.28, 0.66, real, "blasted") : null;
-    face(plate(outline, 8.4, edge), body ?? black, 0, -7.3, 0, front);
+    const rear = mirrorOffsetMm - 7.3;
+    face(plate(outline, rear - 0.5, edge), body ?? black, 0, rear, 0, front);
     const back = rounded(-24.6, -25, 43.6, 44, 4);
-    back.holes.push(bore(13.2));
+    back.holes.push(bore(13.2, sides));
     face(plate(back, 10.2, edge), body ?? anodized, 0, 5.1, 0);
     for (const [x, z] of [
       [-20, 13],
@@ -1538,20 +1548,34 @@ export function makeAssembly(
         face(ring(5.8, 2, 1.2), anodized, 0, 1, 0, knob);
         mesh(knob, new T.BoxGeometry(0.8, 2.4, 1.8), steel, 0, 0, 6);
       }
-      face(ring(3.35, 1.6, 1), anodized, x, -15.6, z, front);
-      face(new T.CircleGeometry(1.7, 6), dark, x, -15.86, z, front);
+      face(ring(3.35, 1.6, 1), anodized, x, 0.6, z, front);
+      face(new T.CircleGeometry(1.7, 6), dark, x, 0.34, z, front);
     }
-    face(ring(14.55, 12.76, 1.15), anodized, 0, -15, 0, front);
-    face(ring(13.1, 11.9, 1.2), black, 0, -8, 0, front);
-    if (real) mesh(front, ring(2.2, 1.25, 1.1), dark, 0, -11, 15.7);
+    face(ring(14.55, 12.76, 1.15, false, sides), anodized, 0, 1.15, 0, front);
+    face(ring(13.1, 11.9, 1.2, false, sides), black, 0, 7.2, 0, front);
+    if (real) mesh(front, ring(2.2, 1.25, 1.1), dark, 0, 4, 15.7);
     const gold = a.optic === "PF10-03-M01";
-    face(ring(12.67, 0, 6), steel, 0, -9, 0, glass);
+    const radius = 12.45;
+    const disk = new T.CircleGeometry(radius, sides);
+    const substrate = new T.LatheGeometry(
+      [
+        new T.Vector2(0, 0),
+        new T.Vector2(radius, 0),
+        new T.Vector2(12.7, 0.25),
+        new T.Vector2(12.7, 5.75),
+        new T.Vector2(radius, 6),
+        new T.Vector2(radius, 5.9),
+        new T.Vector2(0, 5.9),
+      ],
+      sides,
+    ).rotateX(Math.PI / 2);
+    face(substrate, steel, 0, 6, 0, glass);
     const coating = finish(gold ? 0xffc15b : 0xd0dfed, 0.94, 0.09, real);
     // Only a live reflection needs a translucent coating. In previews the
     // opaque face reflects the studio and hides the machined substrate.
     if (real && view === "table") {
       // Only the main perspective camera sees this layer. Reflections stop at one bounce.
-      const mirror = new Reflector(new T.CircleGeometry(12.45, 80), {
+      const mirror = new Reflector(disk, {
         color: gold ? 0xf6b858 : 0xb9bdc1,
         textureWidth: 768,
         textureHeight: 768,
@@ -1560,12 +1584,15 @@ export function makeAssembly(
       mirror.layers.set(1);
       mirror.camera.layers.enable(2);
       mirror.rotation.x = Math.PI / 2;
-      mirror.position.y = -mirrorOffsetMm;
       glass.add(mirror);
       coating.transparent = true;
       coating.opacity = 0.24;
+      // Separate the two depth values without shifting the coating's outline.
+      coating.polygonOffset = true;
+      coating.polygonOffsetUnits = -2;
+      coating.depthWrite = false;
     }
-    face(new T.CircleGeometry(12.45, 80), coating, 0, -15.065, 0, glass);
+    face(disk, coating, 0, 0, 0, glass);
     // An offset plate puts the reflecting surface over the post.
     if (centeredMirror(a))
       mesh(
@@ -1576,10 +1603,6 @@ export function makeAssembly(
         0,
         -offset(a),
       );
-    for (const g of tilting) {
-      for (const child of g.children) child.position.y += mirrorOffsetMm;
-      g.position.y = -mirrorOffsetMm;
-    }
   }
 
   function addGalvo(silver: T.Material) {

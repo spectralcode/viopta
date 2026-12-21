@@ -26,6 +26,7 @@ import {
   turnAssembly,
   footprint,
   micrometer,
+  mirrorOffsetMm,
   carriage,
 } from "../src/catalog.ts";
 import {
@@ -480,6 +481,26 @@ test("equal arm lengths remove the rings", () => {
     const p = screen.clone().add(new Vector3(x, 0, 0));
     assert.ok(Math.abs(a.field(p).re - b.field(p).re) < 1e-8);
     assert.ok(Math.abs(a.field(p).im - b.field(p).im) < 1e-8);
+  }
+});
+test("the full circular mirror face stays visible at grazing angles", () => {
+  for (const id of ["PF10-03-P01", "PF10-03-M01"]) {
+    const a = standardAssembly("BA1/M", id, 105);
+    const { root } = makeAssembly(a, false);
+    root.updateMatrixWorld();
+    const center = new Vector3(a.xMm, a.yMm - mirrorOffsetMm, a.heightMm);
+    // Sample 3 µm inside the polished edge, including between vertices.
+    for (let i = 0; i < 31; i++) {
+      const angle = (2 * Math.PI * i) / 31;
+      const radial = new Vector3(Math.cos(angle), 0, Math.sin(angle));
+      const point = center.clone().addScaledVector(radial, 12.447);
+      const eye = point.clone().addScaledVector(radial, 40);
+      eye.y -= 8;
+      const ray = new Raycaster(eye, point.clone().sub(eye).normalize());
+      const [hit] = ray.intersectObject(root);
+      assert.ok(hit.point.distanceTo(point) < 1e-5);
+    }
+    dispose(root);
   }
 });
 test("both mirror shafts bridge the gap from collar to knob", () => {
