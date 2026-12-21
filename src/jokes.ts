@@ -89,7 +89,7 @@ export const fall = jokes([
   ],
   ["I’m going into consulting!", "You lack industry experience."],
   ["Leaving the academic system!", "Welcome to your second postdoc."],
-  ["Finally, some work-life balance!", "Ah, who am I kidding..."],
+  ["Finally, some work-life balance!", "Well, that was short."],
   ["Quantum jump to the ground state!", "Excited state restored."],
   ["Industry, here I come!", "Your application was unsuccessful."],
   ["Goodbye, optical engineering!", "Ah, here we go again."],
