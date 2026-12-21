@@ -1,39 +1,5 @@
-import { clamp, screenWidthMm, type Assembly } from "./catalog.ts";
-import {
-  fullDetector,
-  incident,
-  pattern,
-  type Fields,
-  type Beam,
-} from "./interference.ts";
-import { output } from "./source.ts";
-import { diodePower } from "./oct.ts";
-
-// Independent sources add in power. The trace has already applied the
-// photodiode's finite aperture to the field, including off-center hits.
-export function collectedPower(sensor: Assembly, beams: Beam[]) {
-  let powerMw = 0,
-    sourceMw = 0,
-    swept = false;
-  const wavelengths = new Set<number>();
-  const sources = new Set<Assembly>();
-  for (const beam of beams) {
-    if (beam.stop !== "Photodetector" || beam.route.at(-1) !== sensor) continue;
-    const power = output(beam.light);
-    if (!power || sources.has(beam.source)) continue;
-    sources.add(beam.source);
-    sourceMw += power;
-    swept ||= beam.light.sweepNm > 0;
-    const shared = beams.some(
-      (b) => b !== beam && b.source === beam.source && b.receiver === sensor,
-    );
-    powerMw += shared
-      ? diodePower(incident(sensor, beams, beam.source))
-      : power * beam.weight * beam.transverse.power;
-    wavelengths.add(beam.light.wavelengthNm);
-  }
-  return { powerMw, sourceMw, wavelengths: [...wavelengths], swept };
-}
+import { clamp, screenWidthMm } from "./catalog.ts";
+import { fullDetector, pattern, type ScreenData } from "./interference.ts";
 
 export function formatPower(mw: number): string {
   if (mw < -Number.EPSILON) return "−" + formatPower(-mw);
@@ -68,7 +34,7 @@ export function zoomDetector(
 
 export function expose(
   target: HTMLCanvasElement,
-  result: Fields,
+  result: ScreenData,
   area = fullDetector,
 ) {
   const ctx = target.getContext("2d")!;
@@ -81,7 +47,7 @@ export function expose(
 export function createDetector(display: HTMLCanvasElement, label: HTMLElement) {
   const initial = zoomDetector(fullDetector, 1.5);
   let area = initial;
-  let fields: Fields | undefined;
+  let fields: ScreenData | undefined;
   let pending = 0;
 
   // Only resample the detector on zoom. The 3D screen always shows the full field.
@@ -156,7 +122,7 @@ export function createDetector(display: HTMLCanvasElement, label: HTMLElement) {
   display.onlostpointercapture = (e) => pointers.delete(e.pointerId);
   return {
     reset,
-    show(result: Fields | undefined) {
+    show(result: ScreenData | undefined) {
       fields = result;
       if (result) redraw();
     },

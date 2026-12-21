@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
 import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
-import { collectedPower, formatPower, zoomDetector } from "../src/detector.ts";
+import { collectedPower } from "../src/simulation.ts";
+import { formatPower, zoomDetector } from "../src/detector.ts";
 import { plotLine } from "../src/plot.ts";
 import thumbnails from "../src/thumbnails.json" with { type: "json" };
 import {

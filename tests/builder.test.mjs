@@ -14,7 +14,7 @@ import {
   trace,
   traceBranches,
 } from "../src/interference.ts";
-import { collectedPower } from "../src/detector.ts";
+import { collectedPower } from "../src/simulation.ts";
 import { balanced, scan } from "../src/oct.ts";
 import { detectorScans } from "../src/microscope.ts";
 import { parseProject, serializeProject } from "../src/project.ts";

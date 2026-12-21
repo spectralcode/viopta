@@ -185,7 +185,10 @@ export function walk(
   position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.feet;
 }
 
-export type BeamSegment = { beam: Path; index: number };
+export type BeamSegment = {
+  beam: Pick<Path, "path" | "sections" | "radii" | "heights" | "line">;
+  index: number;
+};
 
 // Sample the eye's travel so even a sprint through a narrow focus counts.
 export function entersBeam(from: V, to: V, segments: BeamSegment[]) {

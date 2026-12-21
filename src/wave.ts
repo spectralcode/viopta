@@ -92,23 +92,6 @@ export function spatialField(gaussian: boolean) {
       propagate(data, gouy - previous);
     previous = gouy;
   }
-  function at(x: number, y: number) {
-    if (!data) return { re: Math.exp(-x * x - y * y), im: 0 };
-    x = x / pitch + half;
-    y = y / pitch + half;
-    if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1)
-      return { re: 0, im: 0 };
-    const i = Math.floor(x),
-      j = Math.floor(y),
-      u = x - i,
-      v = y - j;
-    const k = 2 * (i + j * size);
-    const mix = (l: number) => data![l] * (1 - u) + data![l + 2] * u;
-    return {
-      re: mix(k) * (1 - v) + mix(k + 2 * size) * v,
-      im: mix(k + 1) * (1 - v) + mix(k + 2 * size + 1) * v,
-    };
-  }
   // Sample a display plane without changing the field used by the detector.
   function profile(gouy: number) {
     if (!data) return;
@@ -127,9 +110,33 @@ export function spatialField(gaussian: boolean) {
     advance,
     profile,
     sampleMask,
-    at,
+    at: (x: number, y: number) => amplitudeAt(data, x, y),
+    get samples() {
+      return data;
+    },
     get power() {
       return power;
     },
+  };
+}
+
+export function amplitudeAt(
+  data: Float64Array | undefined,
+  x: number,
+  y: number,
+) {
+  if (!data) return { re: Math.exp(-x * x - y * y), im: 0 };
+  x = x / pitch + half;
+  y = y / pitch + half;
+  if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) return { re: 0, im: 0 };
+  const i = Math.floor(x),
+    j = Math.floor(y),
+    u = x - i,
+    v = y - j;
+  const k = 2 * (i + j * size);
+  const mix = (l: number) => data[l] * (1 - u) + data[l + 2] * u;
+  return {
+    re: mix(k) * (1 - v) + mix(k + 2 * size) * v,
+    im: mix(k + 1) * (1 - v) + mix(k + 2 * size + 1) * v,
   };
 }

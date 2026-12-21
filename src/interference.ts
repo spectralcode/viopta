@@ -1,5 +1,5 @@
 import { Box3, Euler, Line3, Quaternion, Ray, Vector3 as V } from "three";
-import { spatialField } from "./wave.ts";
+import { amplitudeAt, spatialField } from "./wave.ts";
 import {
   ghostPlane,
   ghostPump,
@@ -822,6 +822,7 @@ function nextHit(
 type Emitter = Assembly & { collectionNa?: number; pair?: Pair };
 type Flight = {
   beam?: Path;
+  size: typeof table;
   route: Assembly[];
   source: Emitter;
   scatter?: V;
@@ -832,7 +833,7 @@ function flight(
   d: V,
   surfaces: ReturnType<typeof surface>[],
   n: number,
-  { beam, route, source, split, scatter }: Flight,
+  { beam, route, source, split, scatter, size }: Flight,
 ) {
   let previous: Assembly | undefined = source;
   let polarization = source && lightFor(source).polarizationDeg;
@@ -844,9 +845,9 @@ function flight(
     const edge = (x: number, v: number, max: number) =>
       v === 0 ? Infinity : ((v > 0 ? max : 0) - x) / v;
     const boundary = Math.min(
-      edge(p.x, d.x, table.width),
-      edge(p.y, d.y, table.depth),
-      Math.max(1500, table.width + table.depth),
+      edge(p.x, d.x, size.width),
+      edge(p.y, d.y, size.depth),
+      Math.max(1500, size.width + size.depth),
     );
     const { hit, kind, distance, normal, port } = nextHit(
       p,
@@ -1325,6 +1326,7 @@ export function traceFree(
   choices = "",
   fork?: (choices: string, skip: number) => void,
   chiefOnly = false,
+  size = table,
 ) {
   const p = center(source),
     light = lightFor(source),
@@ -1347,6 +1349,7 @@ export function traceFree(
   // Skip the emitting aperture only on departure. A return can hit its housing.
   const surfaces = items.map(surface);
   const stop = flight(p, exit, surfaces, n, {
+    size,
     beam,
     route,
     source,
@@ -1360,6 +1363,7 @@ export function traceFree(
         const other: Assembly[] = [];
         let pass = 0;
         const loss = flight(p, d, surfaces, n, {
+          size,
           scatter: diffuse
             ? new V(i / 10, j / 10, 0).applyAxisAngle(axis, i * 7 + j * 3)
             : undefined,
@@ -1384,6 +1388,7 @@ export function traceFree(
     total,
     exit,
     spot: p,
+    size,
     branch,
     source,
   };
@@ -1393,13 +1398,14 @@ export function traceBranches(
   source: Emitter,
   items: Assembly[],
   chiefOnly = false,
+  size = table,
 ): (Beam & { skip: number })[] {
   const pending = [{ choices: "", skip: 0 }];
   const fork = (choices: string, skip: number) =>
     pending.push({ choices, skip });
   const beams = [];
   for (const { choices, skip } of pending) {
-    const pump = traceFree(source, items, choices, fork, chiefOnly);
+    const pump = traceFree(source, items, choices, fork, chiefOnly, size);
     beams.push({ ...pump, skip });
     if (pump.stop === "SPDC" && !source.pair)
       for (const partner of pairSources(pump))
@@ -1413,7 +1419,7 @@ export const laserSelected = (items: Assembly[]) =>
 
 // One single-mode circuit. The flip mirror interlocks the two sources.
 // Launch from the two fiber ends and trace the collected field back from the pupil.
-export function adaptivePaths(items: Assembly[]) {
+export function adaptivePaths(items: Assembly[], size = table) {
   const part = (id: Optic) => items.find((a) => a.optic === id);
   const laser = laserSelected(items);
   const source = part(laser ? "FsLaser" : "SLD");
@@ -1434,6 +1440,7 @@ export function adaptivePaths(items: Assembly[]) {
           },
       items,
       true,
+      size,
     );
   if (!laser && ref) paths.push(...launch(ref));
   if (!sample) return paths;
@@ -1460,6 +1467,7 @@ export function adaptivePaths(items: Assembly[]) {
       "T",
       undefined,
       true,
+      size,
     );
     paths.push({ ...back, skip: 0 });
   }
@@ -1588,6 +1596,10 @@ export function fluorescence(
   const emission = traceFree(
     emitter,
     items.filter((a) => a !== slide),
+    undefined,
+    undefined,
+    false,
+    beam.size,
   );
   return {
     ...emission,
@@ -1618,7 +1630,10 @@ function focusShift(beam: Beam, slide: Assembly) {
 }
 
 // Move only the two axial controls, and only within their actual travel.
-export function refocus({ source, branch }: Beam, items: Assembly[]) {
+export function refocus(
+  { source, branch }: Pick<Beam, "source" | "branch">,
+  items: Assembly[],
+) {
   const trace = (parts: Assembly[]) =>
     traceFree(source, parts, branch, undefined, true);
   const beam = trace(items);
@@ -1709,21 +1724,55 @@ export function lensAlignment(items: Assembly[]) {
   };
 }
 
-function detectorField(beam: Path, spot: V, exit: V, horizontal: V) {
-  const { radius, curvature, gouy } = beam.wave;
-  beam.transverse.advance(gouy);
+function fieldProfile({
+  wave,
+  transverse,
+  spot,
+  exit,
+  right,
+  up,
+  opticalLength,
+}: Beam) {
+  const { radius, curvature, gouy } = wave;
+  transverse.advance(gouy);
+  return {
+    spot,
+    exit,
+    right,
+    up,
+    opticalLength,
+    radius,
+    curvature,
+    samples: transverse.samples,
+  };
+}
+function detectorField(
+  {
+    spot,
+    exit,
+    right,
+    up,
+    opticalLength,
+    radius,
+    curvature,
+    samples,
+  }: ReturnType<typeof fieldProfile>,
+  horizontal: V,
+) {
   const delta = new V();
+  const slope = new V().copy(exit).dot(horizontal);
   return function field(p: V) {
     delta.copy(p).sub(spot);
     const axial = delta.dot(exit);
     delta.addScaledVector(exit, -axial);
     const r2 = delta.lengthSq();
-    const path = beam.opticalLength + axial + (curvature * r2) / 2;
-    const { re, im } = beam.transverse.at(
-      delta.dot(beam.right) / radius,
-      delta.dot(beam.up) / radius,
+    const path = opticalLength + axial + (curvature * r2) / 2;
+    const { re, im } = amplitudeAt(
+      samples,
+      delta.dot(right) / radius,
+      delta.dot(up) / radius,
     );
-    const dx = exit.dot(horizontal) + curvature * delta.dot(horizontal);
+    const dx = slope + curvature * delta.dot(horizontal);
     const dz = exit.z + curvature * delta.z;
     return { re: re / radius, im: im / radius, path, dx, dz };
   };
@@ -1777,11 +1826,13 @@ export function incident(
       const reflections = beam.branch.split("R").length - 1;
       const phase =
         (reflections * Math.PI) / 2 + (beam.octSample ? Math.PI : 0);
+      const profile = fieldProfile(beam);
       return {
         ...beam,
+        profile,
         lost: beam.clipped,
         gouy: beam.wave.gouy - phase,
-        field: detectorField(beam, beam.spot, beam.exit, plane.horizontal),
+        field: detectorField(profile, plane.horizontal),
       };
     });
   return { a, b, count: hits.length, ...plane };
@@ -1802,9 +1853,20 @@ export function trace(items: Assembly[]) {
 export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
 export type Fields = ReturnType<typeof incident>;
+// Keep just the field samples and geometry needed to resample a screen at any zoom.
+export function screenData({ a, b, ...plane }: Fields) {
+  const arm = (path: Fields["a"] | undefined) => {
+    if (!path) return;
+    const { profile, weight, gouy, length, opticalLength, clipped, total } =
+      path;
+    return { profile, weight, gouy, length, opticalLength, clipped, total };
+  };
+  return { ...plane, a: arm(a), b: arm(b) };
+}
+export type ScreenData = ReturnType<typeof screenData>;
 const dark = { re: 0, im: 0, path: 0, dx: 0, dz: 0 };
 export function pattern(
-  result: Fields,
+  result: ScreenData,
   pixels: Uint8ClampedArray,
   size: number,
   { spanMm, xMm, zMm } = fullDetector,
@@ -1814,9 +1876,11 @@ export function pattern(
     { rgb } = spectrum(light.wavelengthNm);
   const power = output(light) * transmission;
   const radius = Math.min(
-    a && a.lost < a.total ? a.wave.radius : Infinity,
-    b && b.lost < b.total ? b.wave.radius : Infinity,
+    a && a.clipped < a.total ? a.profile.radius : Infinity,
+    b && b.clipped < b.total ? b.profile.radius : Infinity,
   );
+  const first = a && detectorField(a.profile, horizontal);
+  const second = b && detectorField(b.profile, horizontal);
   const wa = a?.weight ?? 0,
     wb = b?.weight ?? 0;
   const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0);
@@ -1832,8 +1896,8 @@ export function pattern(
         xMm + ((i + 0.5) / size - 0.5) * spanMm,
       );
       p.z += zMm + (0.5 - (j + 0.5) / size) * spanMm;
-      const u = a?.field(p) ?? dark,
-        v = b?.field(p) ?? dark,
+      const u = first?.(p) ?? dark,
+        v = second?.(p) ?? dark,
         diff = u.path - v.path;
       const phase = k * diff + phaseShift;
       // Fade only the interference term between four and two pixels per fringe.

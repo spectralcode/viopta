@@ -115,7 +115,7 @@ import {
   stageReading,
   type Knob,
 } from "./knobs";
-import { focusingOptic, lensAlignment, refocus } from "./interference";
+import { lensAlignment, refocus } from "./interference";
 import {
   defaults,
   sweptSource,
@@ -379,7 +379,7 @@ function refresh(moved?: Assembly) {
   button("redo").disabled = button("fileRedo").disabled = !future.length;
   byId("beamHeight").textContent = project.beamHeightMm + " mm";
   if (moved) view.update(moved);
-  else view.sync(items, selected);
+  else view.sync(items, selected, active);
   inspect();
 }
 function commit(next: Project, moved?: Assembly) {
@@ -398,7 +398,7 @@ function updatePart(part: Assembly, next: Assembly, moved = false) {
     beam &&
     part.optic !== next.optic &&
     (isLens(part) || isLens(next)) &&
-    part === focusingOptic(beam.route)
+    part === beam.lens
   ) {
     commit({ ...project, assemblies: refocus(beam, assemblies) });
     return;
@@ -406,7 +406,7 @@ function updatePart(part: Assembly, next: Assembly, moved = false) {
   commit({ ...project, assemblies }, moved ? next : undefined);
 }
 select("objective").onchange = () => {
-  const lens = view.sampleBeam && focusingOptic(view.sampleBeam.route);
+  const lens = view.sampleBeam?.lens;
   if (!lens) return;
   const next = focusingChoices(lens).find(
     (a) => a.optic === select("objective").value,
@@ -893,10 +893,7 @@ function replacements(key: string) {
         ? `<p>The ${galvo.bracketMm} mm square bracket and motor stand ${galvo.lengthMm} mm tall. An offset plate centers the mirror over the post. Allow ${galvo.lengthMm - galvo.axisMm} mm above the beam for the motor.</p>`
         : `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
     );
-  const focusing =
-    key === "optic" &&
-    view.sampleBeam &&
-    focusingOptic(view.sampleBeam.route) === a;
+  const focusing = key === "optic" && view.sampleBeam?.lens === a;
   for (const b of alternatives(a, key, focusing)) {
     const info = partList(b).find((p) => p.key === key)!;
     const range = travel(b);
@@ -966,6 +963,7 @@ function place(a: Assembly) {
   view.sync(
     [...project.assemblies, ...placement(placing)],
     project.assemblies.length,
+    "Off",
   );
   view.frame("Top", true);
   panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Click to place on the grid. Hold <kbd>Shift</kbd> to place between holes.${alignLens ? " The optic aligns to the nearest beam. Rotate manually to override." : ""}</p><p id="coordinates"></p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;

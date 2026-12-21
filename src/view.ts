@@ -36,7 +36,6 @@ import {
   galvo,
   opticType,
   isDetector,
-  isDetectorHead,
   screenWidthMm,
   scanWidthUm,
   specimens,
@@ -44,33 +43,25 @@ import {
   type Assembly,
   type Direction,
 } from "./catalog";
+
 import {
-  traceBranches,
-  traceFree,
-  focusingOptic,
-  incident,
-  type Fields,
-  type Beam,
-  type Path,
-  adaptivePaths,
-} from "./interference";
-import { detectorScans, drawSlide, microscope } from "./microscope";
-import { adaptiveImage, fiberPorts, columns } from "./adaptive";
+  simulate,
+  pathData,
+  type Simulation,
+  type BeamPath,
+} from "./simulation";
+import type { Measurement } from "./builder";
+import { scanPixels } from "./samples";
+import type { microscope } from "./microscope";
+import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
-import {
-  collectedPower,
-  createDetector,
-  expose,
-  formatPower,
-  formatSignal,
-} from "./detector";
-import { balanced, diodePower, receiverChannels } from "./oct";
-import { cameraPower, lineImage } from "./line-oct";
-import { trapOptics } from "./trap";
+import { createDetector, expose, formatPower, formatSignal } from "./detector";
+import type { balanced } from "./oct";
+
 import { cageSlide } from "./kit";
 import { showTrap } from "./trap-camera";
-import { bins, ghostImage, ghostPixels } from "./ghost";
+import { bins, type ghostImage, ghostPixels } from "./ghost";
 import { createPlot, draggable } from "./plot";
 import { output, spectrum, type Light } from "./source";
 
@@ -92,6 +83,7 @@ const beams = new T.Group();
 const beamSegments: BeamSegment[] = [];
 scene.add(beams);
 let dirty = false;
+let measurement: Measurement = "Off";
 export const detector = createDetector(
   byId("fringes") as HTMLCanvasElement,
   byId("span"),
@@ -108,24 +100,21 @@ const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
-function showPath(
-  beam: Path & { stop?: string; source?: Assembly },
-  light: Light,
-  skip = 0,
-  group = beams,
-) {
-  const power = output(light);
+function showPath(beam: BeamPath, group = beams) {
+  const { light, skip, guideNm } = beam;
+  // Make single photons and the two half-maximum wavelengths visible only in the view.
+  if (guideNm && paths.getAttribute("aria-pressed") !== "true") return;
+  const power = beam.pair ? 5 : output(light) / (guideNm ? 2 : 1);
   if (!power) return;
-  const color = new T.Color(spectrum(light.wavelengthNm).color);
+  const color = new T.Color(spectrum(guideNm ?? light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
   if (group !== beams || paths.getAttribute("aria-pressed") === "true") {
-    const oct =
-      light.sweepNm > 0 || beam.line || beam.source?.optic === "Reference";
+    const oct = light.sweepNm > 0 || beam.line || beam.reference;
     const heights = beam.line ? beam.heights : radii;
     for (let i = skip + 1; i < path.length; i++) {
       const a = path[i - 1],
-        b = path[i],
-        distance = a.distanceTo(b);
+        direction = new T.Vector3().subVectors(path[i], a),
+        distance = direction.length();
       const section = sections[i - 1];
       if (
         distance < 0.001 ||
@@ -136,23 +125,20 @@ function showPath(
       if (group === beams && section.medium === "air" && section.weight > 0)
         beamSegments.push({ beam, index: i });
       // The table edge ends the measured path, but it doesn't absorb light.
-      const fade =
-        beam.stop === "" && i === path.length - 1
-          ? Math.hypot(table.width, table.depth) / 2
-          : 0;
+      const fade = i === path.length - 1 ? beam.fade : 0;
       const length = distance + fade;
       const scale = (length / distance) ** 2;
-      const direction = b.clone().sub(a).normalize();
+      direction.normalize();
       const rotation = new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
         direction,
       );
       const inverse = rotation.clone().invert();
       const r = Math.hypot(0.26, radii[i - 1]),
-        s = Math.hypot(0.26, fade ? beam.wave.radiusAt(fade) : radii[i]);
+        s = Math.hypot(0.26, fade ? beam.endRadius : radii[i]);
       const h = Math.hypot(0.26, heights[i - 1]),
         k = beam.line
-          ? Math.hypot(0.26, fade ? beam.vertical.radiusAt(fade) : heights[i])
+          ? Math.hypot(0.26, fade ? beam.endHeight : heights[i])
           : s;
       const geometry = new T.CylinderGeometry(
         2.6 * Math.max(s, k),
@@ -208,8 +194,12 @@ function showPath(
           },
           densityMap: { value: map },
           fieldWidth: { value: image?.width ?? 0 },
-          right: { value: section.right.clone().applyQuaternion(inverse) },
-          up: { value: section.up.clone().applyQuaternion(inverse) },
+          right: {
+            value: new T.Vector3().copy(section.right).applyQuaternion(inverse),
+          },
+          up: {
+            value: new T.Vector3().copy(section.up).applyQuaternion(inverse),
+          },
           gaussian: { value: light.gaussian },
         },
         defines: { SAMPLES: real ? 16 : 1 },
@@ -377,9 +367,11 @@ function reading(
   if (fraction === undefined) row.style.removeProperty("--level");
   else row.style.setProperty("--level", Math.min(100, 100 * fraction) + "%");
 }
-export let sampleBeam: Beam | undefined;
+export let sampleBeam:
+  | { source: Assembly; branch: string; lens?: Assembly; stop: string }
+  | undefined;
 function showFocusingOptic() {
-  const lens = sampleBeam && focusingOptic(sampleBeam.route);
+  const lens = sampleBeam?.lens;
   const field = selectField("objective");
   field.parentElement!.hidden = !lens;
   button("refocus").hidden = !lens || sampleBeam?.stop !== "Fluorescent sample";
@@ -414,8 +406,7 @@ const palette = [
 ];
 byId("ghostPalette").style.background =
   "linear-gradient(to right," + palette.join(",") + ")";
-function showGhost(beams: Beam[]) {
-  const result = ghostImage(items, beams);
+function showGhost(result: ReturnType<typeof ghostImage>) {
   ghostMode.onchange = () => paintGhost(result);
   paintGhost(result);
 }
@@ -576,119 +567,105 @@ function showAdaptive(image: ReturnType<typeof adaptiveImage>) {
   paint();
 }
 
-function simulate() {
-  dirty = false;
+function drawSlide(
+  canvas: HTMLCanvasElement,
+  result: ReturnType<typeof microscope>,
+  gain: number,
+) {
+  canvas.width = result.span ? scanPixels : 432;
+  canvas.height = result.span ? scanPixels : 270;
+  const ctx = canvas.getContext("2d")!;
+  if (!result.image) {
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  const bitmap = ctx.createImageData(canvas.width, canvas.height);
+  const data = bitmap.data;
+  const nm = result.wavelengthNm;
+  const tint = !nm
+    ? [1, 1, 1]
+    : nm === 520
+      ? [0.14, 1, 0.37]
+      : spectrum(nm).rgb.map((value) => Math.max(0.1, value / 255));
+  let seed = 1209;
+  for (let i = 0; i < result.image.length; i++) {
+    // Fixed exposure with a soft highlight roll-off. Never renormalize a dim scan.
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const texture = result.span ? 0.86 + (0.28 * seed) / 4294967296 : 1;
+    const v =
+      255 *
+      (1 -
+        Math.exp(
+          -1.35 * Math.sqrt(gain * result.power * result.image[i]) * texture,
+        ));
+    data[4 * i] = v * tint[0];
+    data[4 * i + 1] = v * tint[1];
+    data[4 * i + 2] = v * tint[2];
+    data[4 * i + 3] = 255;
+  }
+  ctx.putImageData(bitmap, 0, 0);
+  if (result.span) {
+    ctx.fillStyle = "white";
+    ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
+    ctx.font = "bold 17px system-ui";
+    ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
+  }
+  ctx.beginPath();
+  ctx.arc(
+    canvas.width / 2,
+    canvas.height / 2,
+    result.span ? 6 : 14,
+    0,
+    Math.PI * 2,
+  );
+  ctx.strokeStyle = "#ffffffaa";
+  ctx.stroke();
+}
+
+function display(result: Simulation) {
   retired.push(...beams.children);
   beams.clear();
   beamSegments.length = 0;
-  const sources = items.filter((a) => a.optic === "Source");
-  const trap = !byId("trap").hidden;
-  const kitLaser = items.some((a) => a.kit === "laser");
-  const ao = items.some(
-    (a) => a.optic === "SLD" || a.optic === "FsLaser" || a.optic === "Coupler",
-  );
-  paths.hidden = !sources.length && !kitLaser && !ao;
-  if (trap || kitLaser) {
-    const t = trapOptics(items);
-    if (t.beam) showPath(t.beam, t.light);
-    if (trap) showTrap(t);
-  }
+  const { focus, results } = result;
+  paths.hidden = !result.hasSource && !result.hasKit;
   detector.show(undefined);
+  if (result.trap) showTrap(result.trap);
+  if (result.ao) showFibers();
+  if (result.adaptive) showAdaptive(result.adaptive);
+  for (const beam of result.paths) showPath(beam);
+  showInstruments(result);
+  if (result.ghost) showGhost(result.ghost);
+  sampleBeam = focus && {
+    source: items[focus.source],
+    branch: focus.branch,
+    lens: items[focus.lens],
+    stop: focus.stop,
+  };
   const stageMm = items.find((a) => a.stageMm !== undefined)?.stageMm;
   if (stageMm !== undefined)
     byId("stagePosition").textContent =
       Number((stageMm * 1000).toFixed(5)) + " µm";
-  sampleBeam = undefined;
-  let results = [microscope()];
-  let best = -1;
-  const sample = items.find((a) => a.optic === "Slide");
   beamStatus.clear();
-  const direct = sources.flatMap((source) => {
-    const branches = traceBranches(source, items);
-    const [beam] = branches;
+  for (const beam of result.status) {
     beamStatus.set(
-      source,
-      !output(beam.light)
+      items[beam.index],
+      !beam.on
         ? "Source off"
-        : branches.length > 1
-          ? `${branches.length} paths · ${branches.filter((b) => b.receiver).length} reach a sensor`
-          : `${beam.stop || "Table edge"} · ${beam.length.toFixed(1)} mm from source` +
+        : beam.count > 1
+          ? beam.count + " paths · " + beam.reached + " reach a sensor"
+          : (beam.stop || "Table edge") +
+            " · " +
+            beam.length.toFixed(1) +
+            " mm from source" +
             (beam.clipped
-              ? ` · ${beam.clipped}/${beam.total} rays deviate`
+              ? " · " + beam.clipped + "/" + beam.total + " rays deviate"
               : ""),
     );
-    return branches;
-  });
-  const adaptive = ao ? adaptivePaths(items) : [];
-  if (ao) {
-    showFibers();
-    direct.push(...adaptive);
   }
-  if (!byId("adaptive").hidden) showAdaptive(adaptiveImage(items, adaptive));
-  // Trace the two half-maximum wavelengths through the grating and camera lens.
-  const dispersed = new Set<Assembly>();
-  for (const beam of direct) {
-    // Make the single-photon paths visible without changing detected power.
-    showPath(
-      beam,
-      beam.source.pair ? { ...beam.light, powerMw: 5 } : beam.light,
-      beam.skip,
-    );
-    if (
-      beam.dispersion &&
-      beam.light.bandwidthNm &&
-      paths.getAttribute("aria-pressed") === "true"
-    ) {
-      const grating = beam.route.find((a) => a.optic === "Grating")!;
-      if (!dispersed.has(grating)) {
-        dispersed.add(grating);
-        for (const sign of [-1, 1]) {
-          const light = {
-            ...beam.light,
-            wavelengthNm:
-              beam.light.wavelengthNm + (sign * beam.light.bandwidthNm) / 2,
-          };
-          const ray = traceFree(
-            { ...beam.source, light },
-            items,
-            beam.branch,
-            undefined,
-            true,
-          );
-          if (ray.gratingIndex)
-            showPath(
-              ray,
-              {
-                ...light,
-                wavelengthNm: sign < 0 ? 475 : 640,
-                powerMw: light.powerMw / 2,
-              },
-              ray.gratingIndex,
-            );
-        }
-      }
-    }
-    if (byId("microscope").hidden && !sample) continue;
-    const { scans, paths: emissions } = detectorScans(beam, items);
-    for (const emission of emissions) showPath(emission, emission.light);
-    const score =
-      (scans.some((s) => s.image) ? 100 : 0) +
-      beam.route.length +
-      Math.max(0, ...emissions.map((p) => p.route.length));
-    if (score > best) {
-      results = scans;
-      sampleBeam = beam;
-      best = score;
-    }
-  }
-  showInstruments(direct);
-  if (!byId("ghost").hidden) showGhost(direct);
-  const sensors = items.filter((a) => a.optic === "Photodiode");
-  sensors.forEach((sensor, i) => {
-    const { powerMw, sourceMw, wavelengths, swept } = collectedPower(
-      sensor,
-      direct,
-    );
+  const sample = items.find((a) => a.optic === "Slide");
+  const sensors = result.sensors;
+  sensors.forEach(({ index, powerMw, sourceMw, wavelengths, swept }, i) => {
+    const sensor = items[index];
     if (sourceMw) {
       const fraction = powerMw / sourceMw;
       reading(
@@ -709,9 +686,9 @@ function simulate() {
       reading(
         sensor,
         0,
-        !sources.length && !ao
+        !result.hasSource
           ? "Add a light source"
-          : direct.some((beam) => output(beam.light))
+          : result.maxPower
             ? "No light · Check alignment"
             : "Source off",
         0,
@@ -738,7 +715,7 @@ function simulate() {
       ? sensors
           .map((a, i) => {
             const r = results[i] ?? results[0];
-            return `<button class="reading" data-sensor="${items.indexOf(a)}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${formatSignal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
+            return `<button class="reading" data-sensor="${a.index}">Detector ${i + 1}${r.wavelengthNm ? " · " + r.wavelengthNm + " nm" : ""}<strong>${formatSignal(r.signal)}</strong></button><small>${r.status.includes(" → ") ? r.detail : r.status}</small>`;
           })
           .join("")
       : results[0].detail;
@@ -762,7 +739,7 @@ function simulate() {
   }
 }
 function showScreen(
-  result: Fields,
+  result: Simulation["screens"][number],
   active: boolean,
   screenLevels: HTMLCanvasElement[],
 ) {
@@ -784,7 +761,7 @@ function showScreen(
       const power = expose(level, result);
       if (!i)
         reading(
-          result.detector,
+          items[result.index],
           power,
           result.a
             ? light.wavelengthNm + " nm · Full screen estimate"
@@ -814,8 +791,7 @@ function showScreen(
   beams.add(monitor);
 }
 let fullDepth = false;
-function showLine(camera: Assembly | undefined, beams: Beam[]) {
-  const image = lineImage(camera, beams);
+function showLine(image: NonNullable<Simulation["line"]>) {
   // Fixed camera gain for spectra so a dim return stays dim after clipping.
   const maximum = image.rangeMm
     ? 0.00028
@@ -874,8 +850,8 @@ function showLine(camera: Assembly | undefined, beams: Beam[]) {
     ? `FOV ${image.spanMm.toFixed(2)} mm ↔`
     : "";
   const lens = button("sampleLens");
-  lens.hidden = !image.sampleLens;
-  if (image.sampleLens) lens.value = String(items.indexOf(image.sampleLens));
+  lens.hidden = image.sampleLens < 0;
+  lens.value = String(image.sampleLens);
   byId("lineFocus").textContent =
     image.focusMm === undefined
       ? ""
@@ -900,33 +876,33 @@ function armLabels() {
     byId("sampleDepth").textContent =
       Math.round(sample.depthMm! * 1000) + " µm";
 }
-function showInstruments(beams: Beam[]) {
-  const cameras = items.filter((a) => a.optic === "Camera");
-  for (const camera of cameras) {
-    const power = cameraPower(camera, beams);
+
+function showInstruments({
+  cameras,
+  maxPower,
+  line,
+  screens,
+  receivers,
+}: Simulation) {
+  for (const { index, power } of cameras)
     reading(
-      camera,
+      items[index],
       power,
       "Area sensor · Incident power",
-      power / (beams.reduce((p, b) => Math.max(p, output(b.light)), 0) || 1),
+      power / (maxPower || 1),
     );
-  }
-  if (!byId("lineDisplay").hidden && !byId("detector").hidden) {
+  if (line) {
     armLabels();
-    showLine(cameras.find((c) => c === items[selected]) ?? cameras[0], beams);
+    showLine(line);
   }
   const losses = byId("losses");
-  const screens = items.filter((a) => a.role === "Screen");
   if (activeScreen >= screens.length) activeScreen = 0;
-  const selectedScreen = screens[activeScreen];
-  for (const screen of screens) {
-    const active =
-      !byId("michelsonDisplay").hidden && selectedScreen === screen;
-    const result = incident(screen, beams);
+  for (const [index, result] of screens.entries()) {
+    const active = measurement === "Interferogram" && index === activeScreen;
     showScreen(
       result,
       active,
-      screen === selectedScreen ? primaryLevels : mipmaps(),
+      index === activeScreen ? primaryLevels : mipmaps(),
     );
     if (!active) continue;
     if (screens.length > 1)
@@ -953,65 +929,19 @@ function showInstruments(beams: Beam[]) {
       losses.append(line);
     }
   }
-  const swept = items.find((a) => a.optic === "Source" && a.light?.sweepNm);
-  const { plus, minus } = receiverChannels(items, beams, swept);
-  if (swept && plus && minus && !byId("octDisplay").hidden) {
-    const warnings = new Set<string>();
-    for (const beam of beams) {
-      const last = beam.route.at(-1);
-      if (
-        beam.source === swept &&
-        !beam.receiver &&
-        last &&
-        isDetectorHead(last)
-      )
-        warnings.add(`${beam.stop} blocks the beam.`);
-    }
-    for (const port of [plus, minus]) {
-      const name = port === plus ? "PD+" : "PD−";
-      if (!port.b)
-        warnings.add(
-          name + (port.a ? " receives only one path." : " receives no light."),
-        );
-      if (port.count > 2) warnings.add("Using two strongest paths at " + name);
-      if (port.a?.lost || port.b?.lost) warnings.add(name + " beam clipped.");
-      if (port.detector.role === "Balanced detector" && port.a) {
-        const distance = Math.max(
-          port.a.spot.distanceTo(port.screen),
-          port.b?.spot.distanceTo(port.screen) ?? 0,
-        );
-        const separationMm = port.b ? port.a.spot.distanceTo(port.b.spot) : 0;
-        if (
-          port.b &&
-          separationMm > 0.1 * Math.min(port.a.wave.radius, port.b.wave.radius)
-        )
-          warnings.add(
-            `${name} spots ${(separationMm * 1000).toFixed(1)} µm apart.`,
-          );
-        else if (distance > 0.01)
-          warnings.add(`${name} off center by ${distance.toFixed(3)} mm.`);
-      }
-    }
-    renderScan(balanced(plus, minus), plus.light, warnings);
-  } else if (plus && minus && plus.detector === minus.detector) {
-    differenceReading(
-      plus.detector,
-      diodePower(plus),
-      diodePower(minus),
-      plus.light,
-    );
-  } else {
+  const { plus, minus, scan } = receivers;
+  if (scan) renderScan(scan, receivers.light, new Set(receivers.warnings));
+  else if (plus && minus && plus.index === minus.index)
+    differenceReading(items[plus.index], plus.power, minus.power, plus.light);
+  else
     for (const port of [plus, minus])
-      if (port) {
-        const power = diodePower(port);
+      if (port)
         reading(
-          port.detector,
-          power,
-          port.a ? port.light.wavelengthNm + " nm" : "No light",
-          power / (output(port.light) || 1),
+          items[port.index],
+          port.power,
+          port.hit ? port.light.wavelengthNm + " nm" : "No light",
+          port.power / (output(port.light) || 1),
         );
-      }
-  }
 }
 function differenceReading(
   sensor: Assembly,
@@ -1415,7 +1345,7 @@ export function setMode(realistic: boolean) {
   }
   buildTable();
   resize();
-  sync(items, selected, true);
+  sync(items, selected, measurement, true);
 }
 
 function buildTable(portable = items.some((a) => a.kit === "handles")) {
@@ -1497,7 +1427,13 @@ function resize() {
 }
 new ResizeObserver(resize).observe(canvas);
 
-export function sync(list: Assembly[], index: number, rebuild = false) {
+export function sync(
+  list: Assembly[],
+  index: number,
+  active = measurement,
+  rebuild = false,
+) {
+  measurement = active;
   const portable = list.some((a) => a.kit === "handles");
   if (surface.table !== table || surface.portable !== portable)
     buildTable(portable);
@@ -1898,8 +1834,10 @@ export function draw() {
     pending = requestAnimationFrame(() => {
       if (density !== devicePixelRatio) resize();
       pending = 0;
-      if (dirty) simulate();
-      else if (previews.length && !renderer.shadowMap.needsUpdate)
+      if (dirty) {
+        dirty = false;
+        display(simulate({ assemblies: items, table, measurement }, selected));
+      } else if (previews.length && !renderer.shadowMap.needsUpdate)
         fillPreview();
       const status = byId("beamStatus");
       if (status) {
@@ -2160,7 +2098,7 @@ export function firstPersonView() {
           ? target.hit
           : undefined;
       const rays = firing ? shine(shot, items, metal) : [];
-      for (const beam of rays) showPath(beam, beam.light, beam.skip, laser);
+      for (const beam of rays) showPath(pathData(beam, table), laser);
       for (const part of laser.children) part.layers.set(1);
       draw();
       const index = target?.index ?? -1;

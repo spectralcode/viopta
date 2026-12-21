@@ -18,7 +18,7 @@ import {
   type fluorescence,
   type Beam,
 } from "./interference.ts";
-import { output, spectrum } from "./source.ts";
+import { output } from "./source.ts";
 import { band } from "./channels.ts";
 import { volumeScan, scanPixels } from "./samples.ts";
 import { response } from "./pinhole.ts";
@@ -297,59 +297,4 @@ function pointScan(
         image[j * width + i] += point((i - u) / scale, (v - j) / scale);
   }
   return image;
-}
-
-export function drawSlide(
-  canvas: HTMLCanvasElement,
-  result: ReturnType<typeof microscope>,
-  gain: number,
-) {
-  canvas.width = result.span ? scanPixels : 432;
-  canvas.height = result.span ? scanPixels : 270;
-  const ctx = canvas.getContext("2d")!;
-  if (!result.image) {
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    return;
-  }
-  const bitmap = ctx.createImageData(canvas.width, canvas.height);
-  const data = bitmap.data;
-  const nm = result.wavelengthNm;
-  const tint = !nm
-    ? [1, 1, 1]
-    : nm === 520
-      ? [0.14, 1, 0.37]
-      : spectrum(nm).rgb.map((value) => Math.max(0.1, value / 255));
-  let seed = 1209;
-  for (let i = 0; i < result.image.length; i++) {
-    // Fixed exposure with a soft highlight roll-off. Never renormalize a dim scan.
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const texture = result.span ? 0.86 + (0.28 * seed) / 4294967296 : 1;
-    const v =
-      255 *
-      (1 -
-        Math.exp(
-          -1.35 * Math.sqrt(gain * result.power * result.image[i]) * texture,
-        ));
-    data[4 * i] = v * tint[0];
-    data[4 * i + 1] = v * tint[1];
-    data[4 * i + 2] = v * tint[2];
-    data[4 * i + 3] = 255;
-  }
-  ctx.putImageData(bitmap, 0, 0);
-  if (result.span) {
-    ctx.fillStyle = "white";
-    ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
-    ctx.font = "bold 17px system-ui";
-    ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
-  }
-  ctx.beginPath();
-  ctx.arc(
-    canvas.width / 2,
-    canvas.height / 2,
-    result.span ? 6 : 14,
-    0,
-    Math.PI * 2,
-  );
-  ctx.strokeStyle = "#ffffffaa";
-  ctx.stroke();
 }
