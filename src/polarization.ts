@@ -29,6 +29,18 @@ export function ellipse(p?: Jones) {
   };
 }
 
+// Ideal reflection reverses handedness. At normal incidence the H basis
+// reverses with the ray, so only the V component changes sign.
+export function reflected(p: Jones | undefined, c = 1, s = 0) {
+  if (!p) return;
+  return {
+    hr: c * p.hr + s * p.vr,
+    hi: c * p.hi + s * p.vi,
+    vr: s * p.hr - c * p.vr,
+    vi: s * p.hi - c * p.vi,
+  };
+}
+
 export function retard(
   p: Jones,
   deg: number,
@@ -76,7 +88,18 @@ export function polarizationOverlap(a?: Field, b?: Field) {
   const im = u.hi * v.hr - u.hr * v.hi + u.vi * v.vr - u.vr * v.vi;
   const magnitude = Math.hypot(re, im);
   return {
-    magnitude: magnitude < 1e-14 ? 0 : magnitude,
+    magnitude: magnitude < 1e-14 ? 0 : Math.min(1, magnitude),
     phase: Math.atan2(im, re),
   };
 }
+
+export function fringeAmplitude(
+  a: number,
+  b: number,
+  overlap: ReturnType<typeof polarizationOverlap>,
+) {
+  return 2 * Math.sqrt(a * b) * overlap.magnitude;
+}
+
+export const orthogonalReturns =
+  "Orthogonal polarizations. Adjust a wave plate in one arm.";

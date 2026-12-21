@@ -1,5 +1,5 @@
 import { type Assembly, type Table, isDetectorHead, title } from "./catalog.ts";
-import { ellipse } from "./polarization.ts";
+import { ellipse, orthogonalReturns } from "./polarization.ts";
 import { automaticMeasurement } from "./builder.ts";
 import type { Project } from "./project.ts";
 import {
@@ -135,6 +135,8 @@ function receivers(items: Assembly[], beams: Beam[], sweep: boolean) {
         warnings.add(
           name + (port.a ? " receives only one path." : " receives no light."),
         );
+      if (port.a?.weight && port.b?.weight && !port.overlap.magnitude)
+        warnings.add(orthogonalReturns);
       if (port.count > 2) warnings.add("Using two strongest paths at " + name);
       if (port.a?.lost || port.b?.lost) warnings.add(name + " beam clipped.");
       if (port.detector.role === "Balanced detector" && port.a) {

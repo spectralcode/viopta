@@ -1,5 +1,10 @@
 import FFT from "fft.js";
 import { modelEye, type Assembly } from "./catalog.ts";
+import {
+  fringeAmplitude,
+  orthogonalReturns,
+  polarizationOverlap,
+} from "./polarization.ts";
 import { throughput } from "./source.ts";
 import { type Beam, laserSelected } from "./interference.ts";
 import { cosine, octSpectrum, period, spectralGain } from "./spectral.ts";
@@ -162,13 +167,15 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
   const sampleGain = k
     .map(spectralGain(probe))
     .map((g, i) => g * returnGain(k[i]));
+  const overlap = polarizationOverlap(back, ref);
+  const refPower = throughput(ref);
+  const samplePower = throughput(probe) * throughput(back) * wave.strehl ** 2;
+  const gain = fringeAmplitude(samplePower, refPower, overlap);
   const shared = spectrum.power.map(
-    (p, i) => p * Math.sqrt(refGain[i] * sampleGain[i]),
+    (p, i) => p * gain * Math.sqrt(refGain[i] * sampleGain[i]),
   );
   if (!spectrum.status && compensated && shared.some(Boolean))
     result.resolutionUm = axialWidth(spectrum, shared);
-  const refPower = throughput(ref);
-  const samplePower = throughput(probe) * throughput(back) * wave.strehl ** 2;
   const ac = new Float64Array(pixels),
     quad = new Float64Array(pixels),
     line = new Float64Array(pixels),
@@ -176,15 +183,16 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
   const center = (columns - 1) / 2;
   const scale = powerMw / 2;
   const phaseScale = k.map((w) => (2 * w * period) / tau);
-  const chirp = k.map((w) =>
-    compensated
+  const phase = k.map((w) => {
+    const chirp = compensated
       ? 0
-      : (80 * ((w - (tau * 1e6) / wavelengthNm) / 1000) ** 2 * period) / tau,
-  );
+      : 80 * ((w - (tau * 1e6) / wavelengthNm) / 1000) ** 2;
+    return ((overlap.phase + chirp) * period) / tau;
+  });
   // A line camera acquires one spectrum per position. Approximate the fast
   // scan around the traced center with a 2.2 mm telecentric field.
   for (let col = 0; col < columns; col++) {
-    if (spectrum.status && col !== center) continue;
+    if ((spectrum.status || !gain) && col !== center) continue;
     const x = result.x + (1.1 * (col - center)) / center,
       y = result.y;
     const film = 0.014 * x + 0.006 * Math.sin(5 * x + 3 * y);
@@ -195,10 +203,9 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
       if (Math.abs(z) >= result.rangeMm) return;
       const radius = probe!.wave.radiusAt(offset / modelEye.index);
       const coupling = 1 / Math.sqrt(1 + (radius / 0.009) ** 2);
-      const amplitude =
-        2 * Math.sqrt(samplePower * refPower) * strength * coupling;
+      const amplitude = strength * coupling;
       for (let j = 0; j < pixels; j++) {
-        const index = Math.round(phaseScale[j] * z + chirp[j]);
+        const index = Math.round(phaseScale[j] * z + phase[j]);
         ac[j] += amplitude * cosine[index & (period - 1)];
         if (col === center)
           quad[j] += amplitude * cosine[(index - period / 4) & (period - 1)];
@@ -224,11 +231,11 @@ export function adaptiveImage(items: Assembly[], paths: Beam[]) {
           (cross +
             spectrum.power[i] *
               (refGain[i] * refPower +
-                (sampleGain[i] * (ac[i] ** 2 + quad[i] ** 2)) /
-                  (4 * refPower)));
+                sampleGain[i] * samplePower * (ac[i] ** 2 + quad[i] ** 2)));
       ac[i] = cross;
     }
     if (spectrum.status) return warn(spectrum.status);
+    if (!overlap.magnitude) return warn(orthogonalReturns);
     spectrum.resample(ac, line);
     fft.realTransform(out, line);
     for (let j = 0; j < pixels / 2; j++) {

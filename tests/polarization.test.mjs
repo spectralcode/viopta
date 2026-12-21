@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { assemblyFor, michelson, oct } from "../src/builder.ts";
+import {
+  adaptiveOct,
+  aoTable,
+  assemblyFor,
+  leafOct,
+  lineOct,
+  michelson,
+  oct,
+} from "../src/builder.ts";
 import { defaultTable, overlaps } from "../src/catalog.ts";
 import {
   beamPath,
@@ -11,8 +19,8 @@ import {
   trace,
   traceBranches,
 } from "../src/interference.ts";
-import { scan } from "../src/oct.ts";
-import { defaults } from "../src/source.ts";
+import { defaults, sld } from "../src/source.ts";
+import { simulate } from "../src/simulation.ts";
 
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, `${x} ≠ ${y}`);
 const power = (fields) =>
@@ -59,6 +67,9 @@ test("double pass through a quarter-wave plate erases fringes and opposite analy
     rig[4].analyzerDeg = analyzerDeg;
     return power(trace(rig)) / defaults.powerMw;
   }
+  optic.plateDeg = 22.5;
+  near(read(), (1 + Math.SQRT1_2) / 2);
+  optic.plateDeg = 45;
   for (const step of [0, 1]) {
     rig[0].stageMm = step * quarter;
     optic.optic = "QuarterWave";
@@ -143,11 +154,80 @@ test("a screen analyzer agrees with a separate polarizer after a mirror turn", (
   near(trace([source, turn, detector]).a.weight, vertical / (1 - vertical));
 });
 
-test("orthogonal OCT returns keep both diode backgrounds but lose the beat", () => {
-  const items = oct();
-  assert.ok(Math.max(...scan(items).signal) > 0.1);
-  items.push(plate("QuarterWave", 262.5, 312.5));
-  const { plusMw, minusMw, signal } = scan(items);
-  assert.ok(plusMw > 0 && minusMw > 0);
-  assert.ok(signal.every((x) => Math.abs(x) < 1e-10));
+// Each plate is crossed twice. The return rotates by twice the fast axis angle.
+for (const [build, xMm, yMm, rotationRad] of [
+  [oct, 262.5, 312.5, 0],
+  [leafOct, 187.5, 387.5, Math.PI / 2],
+  [lineOct, 337.5, 337.5, Math.PI / 2],
+  [adaptiveOct, 287.5, 437.5, Math.PI / 2],
+])
+  test(`${build.name} loses only interference as the returns become orthogonal`, () => {
+    const assemblies = build();
+    const table = build === adaptiveOct ? aoTable : defaultTable;
+    const optic = {
+      ...assemblyFor("QuarterWave", "direct"),
+      xMm,
+      yMm,
+      rotationRad,
+    };
+    assert.ok(!overlaps(optic, assemblies));
+    assemblies.push(optic);
+    function capture(plateDeg) {
+      optic.plateDeg = plateDeg;
+      const { adaptive, line, receivers } = simulate({ assemblies, table });
+      const { scan } = receivers;
+      if (scan) {
+        assert.ok(scan.plusMw > 0 && scan.minusMw > 0);
+        if (plateDeg === 45) {
+          assert.ok(scan.signal.every((x) => Math.abs(x) < 1e-10));
+          assert.match(receivers.warnings.join(" "), /orthogonal/i);
+        }
+        return Math.max(...scan.profile);
+      }
+      const image = adaptive ?? line;
+      assert.ok(image.raw.some((v) => v > 0));
+      if (plateDeg === 45) assert.match(image.status, /orthogonal/i);
+      return image.peak;
+    }
+    const aligned = capture(0);
+    assert.ok(aligned > 0);
+    // Line-field camera pixels include shot noise.
+    const tolerance = build === lineOct ? 0.005 : 1e-6;
+    assert.ok(Math.abs(capture(22.5) / aligned - Math.SQRT1_2) < tolerance);
+    near(capture(45) / aligned, 0);
+  });
+
+test("AO OCT preserves phase, background and the sample field on both passes", () => {
+  const assemblies = adaptiveOct();
+  const wave = (yMm) => ({
+    ...assemblyFor("QuarterWave", "direct"),
+    xMm: 287.5,
+    yMm,
+    rotationRad: Math.PI / 2,
+  });
+  const ref = wave(437.5),
+    sample = wave(537.5);
+  assemblies.push(ref, sample);
+  function capture(angle) {
+    sample.plateDeg = angle;
+    return simulate({ assemblies, table: aoTable }).adaptive;
+  }
+  const aligned = capture(0),
+    blocked = capture(45),
+    reversed = capture(90);
+  assert.ok(aligned.peak > 0 && !blocked.section.some(Boolean));
+  assert.notDeepEqual(aligned.raw, reversed.raw);
+  // A π phase change inverts the fringes around the same incoherent background.
+  for (let i = 0; i < aligned.raw.length; i++)
+    near((aligned.raw[i] + reversed.raw[i]) / 2, blocked.raw[i]);
+  ref.plateDeg = 45;
+  near(capture(45).peak / aligned.peak, 1);
+  assemblies.find((a) => a.optic === "SLD").light = {
+    ...sld,
+    polarizationDeg: 45,
+  };
+  sample.optic = ref.optic = "Polarizer";
+  ref.plateDeg = 0;
+  assert.ok(capture(0).peak > 0);
+  assert.equal(capture(90).peak, 0);
 });

@@ -6,7 +6,11 @@ import {
   slitHeightMm,
   type Assembly,
 } from "./catalog.ts";
-import { polarizationOverlap } from "./polarization.ts";
+import {
+  fringeAmplitude,
+  orthogonalReturns,
+  polarizationOverlap,
+} from "./polarization.ts";
 import type { Beam } from "./interference.ts";
 import { leafSection } from "./leaf.ts";
 import { shotNoise } from "./shot-noise.ts";
@@ -354,7 +358,7 @@ export function lineImage(
     const y = yAt(row);
     const s = sample ? rowPower(sample, y, pitch) : 0;
     const r = ref ? rowPower(ref, y, pitch) : 0;
-    const contrast = 2 * Math.sqrt(s * r) * overlap * polarization.magnitude;
+    const contrast = fringeAmplitude(s, r, polarization) * overlap;
     synth.transform(
       harmonics,
       fields.subarray(row * size * 2, (row + 1) * size * 2),
@@ -405,6 +409,7 @@ export function lineImage(
   if (status) return warn(status);
   if (!sample || !ref)
     return warn("Only one arm reaches the sensor. Check both returns.");
+  if (!polarization.magnitude) return warn(orthogonalReturns);
   if (!sample.lineFocus)
     return warn("Point illumination · Add a cylindrical lens for a line.");
   if (Math.abs(opd) / 2 >= image.rangeMm)

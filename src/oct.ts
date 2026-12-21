@@ -1,4 +1,5 @@
 import FFT from "fft.js";
+import { fringeAmplitude } from "./polarization.ts";
 import { spectralGain } from "./spectral.ts";
 import { leafSection } from "./leaf.ts";
 import {
@@ -101,11 +102,7 @@ function diode(
     reference = wb * integrate(b);
   const scale = (output(light) * 2) / Math.PI;
   const gain =
-    2 *
-    scale *
-    Math.sqrt(wa * wb) *
-    visibility(light, delay) *
-    overlap.magnitude;
+    scale * fringeAmplitude(wa, wb, overlap) * visibility(light, delay);
   const sampleGain = spectralGain(light.sweepNm ? a : undefined);
   const referenceGain = spectralGain(light.sweepNm ? b : undefined);
   const arm = a ?? b;

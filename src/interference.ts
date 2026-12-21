@@ -9,9 +9,11 @@ import {
 } from "three";
 import {
   type Jones,
+  fringeAmplitude,
   linear,
   polarizationOverlap,
   project,
+  reflected,
   retard,
 } from "./polarization.ts";
 import { amplitudeAt, spatialField } from "./wave.ts";
@@ -273,9 +275,8 @@ export function beamPath(start: V, source: Emitter) {
     advance,
     inside,
     lens,
-    // Fluorescence and the diffuse retinal return start unpolarized.
     polarization: source.relativePower
-      ? undefined
+      ? source.polarization
       : linear(light.polarizationDeg),
     weight: 1,
     length: 0,
@@ -377,22 +378,15 @@ export function beamPath(start: V, source: Emitter) {
   function reflect(normal: V, direction: V) {
     right.reflect(normal);
     up.reflect(normal);
-    // Ideal conductor: reverse the tangential electric field. Express the
-    // reflected horizontal axis in the new transverse frame. Reflection
-    // reverses handedness, so its second column is (s, −c).
+    // Express the reflected horizontal field in the outgoing beam frame.
     const h = horizontalAxis(direction).reflect(normal).negate();
     direction.reflect(normal);
-    const p = beam.polarization;
-    if (!p) return;
     const out = horizontalAxis(direction);
-    const c = h.dot(out),
-      s = h.dot(direction.clone().cross(out));
-    beam.polarization = {
-      hr: c * p.hr + s * p.vr,
-      hi: c * p.hi + s * p.vi,
-      vr: s * p.hr - c * p.vr,
-      vi: s * p.hi - c * p.vi,
-    };
+    beam.polarization = reflected(
+      beam.polarization,
+      h.dot(out),
+      h.dot(direction.clone().cross(out)),
+    );
   }
   function shadow(p: V, d: V, post: Assembly) {
     const side = axis.clone().cross(d).normalize(),
@@ -901,6 +895,7 @@ function nextHit(
 
 type Emitter = Assembly & {
   relativePower?: true;
+  polarization?: Jones;
   collectionNa?: number;
   pair?: Pair;
 };
@@ -1565,6 +1560,8 @@ export function adaptivePaths(items: Assembly[], size: Table) {
       {
         ...beam.route.at(-1)!,
         relativePower: true,
+        // OCT collects the coherent echo. The wavefront sensor collects diffuse light.
+        polarization: laser ? undefined : reflected(beam.polarization),
         xMm: p.x,
         yMm: p.y,
         heightMm: p.z,
@@ -2027,7 +2024,7 @@ export function pattern(
   const wa = a?.weight ?? 0,
     wb = b?.weight ?? 0;
   const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0) + overlap.phase;
-  const interference = 2 * Math.sqrt(wa * wb) * overlap.magnitude;
+  const interference = fringeAmplitude(wa, wb, overlap);
   const exposure = Math.min(13, 0.22 * radius ** 2);
   const wavelength = light.wavelengthNm * 1e-6;
   const k = (2 * Math.PI) / wavelength;
