@@ -300,7 +300,7 @@ export function makeIsolationBase(real: boolean, portable: boolean) {
     radius: r,
   } = isolationTable(table);
   const group = new T.Group();
-  const side = finish(0x191a1c, 0.19, 0.6, real, "blasted");
+  const side = finish(0x191a1c, 0.19, 0.72, real, "blasted");
   const steel = finish(0x85878a, 0.72, 0.48, real);
   const panel = (inset: number, radius: number) =>
     rounded(
@@ -359,7 +359,7 @@ export function makeIsolationBase(real: boolean, portable: boolean) {
     profile.map(([r, z]) => new T.Vector2(r, z)),
     real ? 96 : 48,
   ).rotateX(Math.PI / 2);
-  const paint = finish(0x111215, 0.19, 0.5, real, "satin");
+  const paint = finish(0x111215, 0.19, 0.64, real, "satin");
   for (const dx of [-x, x])
     for (const dy of [-y, y]) mesh(group, leg, paint, dx, dy);
   // Three leveling valves sense the underside. The fourth support shares air.
