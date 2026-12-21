@@ -24,6 +24,7 @@ The MIT license in the project root covers original viopta work. Other authors r
 
 ## Mechanical references
 
+- The first-person table uses the nominal skin thickness and support positions from drawing 25598-E0W revision A (Ref. T1225QK). The body and isolators scale to fit compact setups. The finish and leveling hardware are illustrative.
 - Mirror mount and lens mount drawings (KM100, LMR1/M, 0002-E0W), base dimensions (V21 p. 88), post options (ESK03/M p. 2) and the interferometer parts list (EDU-MINT1 p. 5) informed the layout. Published photographs of mounts, bases, posts and holders informed the procedural finishes.
 - The cage screw uses a 2 mm socket, an M4 × 0.7 thread and a 5 mm length (CP01/M, SS4MS5C and HW-KIT3/M). Washer dimensions follow ISO 7089 for M6. The screw profile and socket depth are illustrative.
 - The linear stage envelope, hole pattern and travel follow drawing 2824-E0W revision K (Ref. PT1). Micrometer settings use 150-811ST as a reference. Rails, fasteners, scale and mounting are approximate.

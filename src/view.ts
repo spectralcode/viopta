@@ -8,12 +8,12 @@ import {
   makeAssembly,
   makePointer,
   makeTable,
+  makeIsolationBase,
   scatterScrews,
   rounded,
 } from "./hardware";
 import {
   beamSpot,
-  floorZ,
   platforms,
   pointerRay,
   shine,
@@ -37,6 +37,7 @@ import {
   objectives,
   isObjective,
   isPlate,
+  isolationTable,
   optics,
   focalLength,
   foldMirror,
@@ -2376,45 +2377,48 @@ export function firstPersonView(
   }
   let prize: T.Group | undefined;
   // A floor gives the player a depth cue when the table leaves the frame.
+  const { x, y, radius, floorZ } = isolationTable(table);
   const floor = new T.Mesh(
     new T.PlaneGeometry(table.width + 7500, table.depth + 7500),
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      uniforms: {
+        legs: { value: new T.Vector3(x, y, radius) },
+        halfSize: { value: new T.Vector2(table.width / 2, table.depth / 2) },
+      },
       vertexShader: `
         varying vec2 tile;
         void main() {
-          tile = position.xy / 225.;
+          tile = position.xy;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         }`,
       fragmentShader: `
         varying vec2 tile;
+        uniform vec3 legs;
+        uniform vec2 halfSize;
         void main() {
-          vec2 seam = abs(fract(tile + .5) - .5);
-          vec2 shade = smoothstep(vec2(0.), .012 + fwidth(tile), seam);
+          vec2 seam = abs(fract(tile / 225. + .5) - .5);
+          vec2 shade = smoothstep(vec2(0.), .012 + fwidth(tile) / 225., seam);
+          float feet = length(abs(tile) - legs.xy) - legs.z;
+          float contact = smoothstep(-3., legs.z * .66, feet);
+          float base = length(max(abs(tile)-halfSize,vec2(0.)));
+          float shadeUnderTable = smoothstep(0., 370., base);
           float d = 1. / gl_FragCoord.w;
           vec3 color = vec3(.34, .39, .44) * (.78 + .22 * min(shade.x, shade.y));
-          gl_FragColor = vec4(color, 1. - smoothstep(700., 3000., d));
+          color *= (.46+.54*contact)*(.69+.31*shadeUnderTable);
+          float haze = smoothstep(700., 3000., d) * smoothstep(0., 950., base);
+          gl_FragColor = vec4(color, 1. - haze);
         }`,
     }),
   );
   floor.position.set(table.width / 2, table.depth / 2, floorZ);
   floor.layers.set(1);
-  const legHeight = -floorZ - 10;
-  const post = new T.CylinderGeometry(23, 23, legHeight, 24).rotateX(
-    Math.PI / 2,
-  );
-  const finish = new T.MeshLambertMaterial({ color: 0x343b45 });
-  for (const x of [45, table.width - 45])
-    for (const y of [45, table.depth - 45]) {
-      const leg = new T.Mesh(post, finish);
-      leg.position.set(x - table.width / 2, y - table.depth / 2, legHeight / 2);
-      leg.layers.set(1);
-      floor.add(leg);
-    }
+  floor.add(makeIsolationBase(real, surface.portable));
   scene.add(pointer.root, laser, floor);
   resize();
   return {
+    floorZ,
     beamSegments,
     equip,
     get ready() {

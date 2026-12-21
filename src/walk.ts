@@ -29,7 +29,6 @@ import type { CageSlide } from "./kit.ts";
 import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
-export const floorZ = -800;
 export const gravity = 560; // mm/s² at table scale
 function onTable(p: V) {
   p.x = clamp(p.x, margin, table.width - margin);

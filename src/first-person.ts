@@ -9,7 +9,6 @@ import * as view from "./view";
 import {
   adjustment,
   entersBeam,
-  floorZ,
   forward,
   grab,
   jump,
@@ -53,6 +52,7 @@ export function firstPerson(editor: {
   canvas.focus();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scene = view.firstPersonView(onBeam, reducedMotion);
+  const { floorZ } = scene;
   const start = () =>
     spawn(
       items(),

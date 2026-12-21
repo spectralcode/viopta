@@ -55,6 +55,28 @@ export type Table = Readonly<{
   depth: number;
   pitch: typeof defaultTable.pitch;
 }>;
+
+// Leg centers follow a 2500 × 1200 mm isolation table. On compact boards
+// narrow the cylinders and body together, leaving room between the feet.
+export function isolationTable({ width, depth }: Table) {
+  const short = Math.min(width, depth);
+  const inset = Math.min(145, short / 5);
+  const scale = inset / 145;
+  const thickness = 310 * scale,
+    legHeight = 600;
+  const along = Math.max(width, depth) * (0.5 - 562.5 / 2500);
+  const across = short / 2 - inset;
+  return {
+    thickness,
+    skin: 5,
+    legHeight,
+    radius: 136.5 * scale,
+    x: width >= depth ? along : across,
+    y: width >= depth ? across : along,
+    floorZ: -legHeight - thickness,
+  };
+}
+
 export const tableLimits = [150, 2400] as const;
 export function validDimension(mm: unknown): mm is number {
   const [min, max] = tableLimits;

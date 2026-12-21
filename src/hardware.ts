@@ -5,6 +5,7 @@ import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   bases,
   isPlate,
+  isolationTable,
   baseSlot,
   cageScrew,
   carriage,
@@ -285,6 +286,127 @@ export function makeTable(
   scatterScrews(screws, items);
   group.add(...screws);
   return { root: group, screws, table, portable };
+}
+
+// Mounted beneath the existing tapped surface in first-person view only.
+export function makeIsolationBase(real: boolean, portable: boolean) {
+  const { width, depth } = table;
+  const {
+    x,
+    y,
+    skin,
+    thickness,
+    legHeight: h,
+    radius: r,
+  } = isolationTable(table);
+  const group = new T.Group();
+  const side = finish(0x191a1c, 0.19, 0.6, real, "blasted");
+  const steel = finish(0x85878a, 0.72, 0.48, real);
+  const panel = (inset: number, radius: number) =>
+    rounded(
+      -width / 2 + inset,
+      -depth / 2 + inset,
+      width - 2 * inset,
+      depth - 2 * inset,
+      radius,
+    );
+  // Wrap the existing thin edge without covering the bottoms of the tapped holes.
+  const shell = panel(-0.55, 2.2);
+  shell.holes.push(panel(4, 4));
+  const top = portable ? 25 : 0;
+  mesh(
+    group,
+    plate(shell, thickness - 2 * skin - top, 0.45),
+    side,
+    0,
+    0,
+    h + skin,
+  );
+  mesh(group, plate(panel(0.45, 3), skin, 0.45), steel, 0, 0, h);
+  if (portable)
+    mesh(
+      group,
+      plate(panel(0.45, 3), skin, 0.45),
+      steel,
+      0,
+      0,
+      h + thickness - skin - top,
+    );
+
+  // One turned shell per pneumatic isolator, including the foot, cap and load pad.
+  const profile = [
+    [0, 0],
+    [r, 0],
+    [r + 1, 1],
+    [r + 1, 10],
+    [r, 11],
+    [r - 1, 11],
+    [r - 1, 12],
+    [r, 13],
+    [r, h - 27],
+    [r - 1, h - 26],
+    [r - 1, h - 25],
+    [r + 1, h - 25],
+    [r + 2, h - 24],
+    [r + 2, h - 15],
+    [r + 1, h - 14],
+    [r * 0.43, h - 14],
+    [r * 0.4, h - 13],
+    [r * 0.4, h],
+    [0, h],
+  ];
+  const leg = new T.LatheGeometry(
+    profile.map(([r, z]) => new T.Vector2(r, z)),
+    real ? 96 : 48,
+  ).rotateX(Math.PI / 2);
+  const paint = finish(0x111215, 0.19, 0.5, real, "satin");
+  for (const dx of [-x, x])
+    for (const dy of [-y, y]) mesh(group, leg, paint, dx, dy);
+  // Three leveling valves sense the underside. The fourth support shares air.
+  if (real) {
+    const valve = new T.Group();
+    mesh(
+      valve,
+      plate(rounded(-1, -17, 18, 34, 2), 47, 0.5),
+      paint,
+      0,
+      0,
+      -61.5,
+    );
+    mesh(valve, new T.BoxGeometry(25, 7, 3), steel, 13, 0, -14);
+    mesh(valve, turnedRing(3, 0, 13), steel, 22, 0, -13);
+    const line = new T.CatmullRomCurve3([
+      new T.Vector3(8, 0, -58),
+      new T.Vector3(15, 0, -90),
+      new T.Vector3(13, 0, -147),
+      new T.Vector3(-3, 0, -150),
+    ]);
+    mesh(
+      valve,
+      new T.TubeGeometry(line, 24, 3, 8),
+      finish(0x161719, 0, 0.68, real),
+    );
+    for (const [dx, dy] of [
+      [-x, -y],
+      [-x, y],
+      [x, -y],
+    ]) {
+      const part = valve.clone();
+      const direction = width >= depth ? Math.sign(dx) : Math.sign(dy);
+      part.rotation.z =
+        (width >= depth ? 0 : Math.PI / 2) + (direction < 0 ? Math.PI : 0);
+      const s = Math.min(1, r / 120);
+      part.scale.set(s, s, 1);
+      part.position.set(dx, dy, h);
+      part.translateX(r);
+      group.add(part);
+    }
+  }
+  group.traverse((part) => {
+    part.layers.set(1);
+    part.castShadow = part.receiveShadow = false;
+  });
+  return group;
 }
 
 // The corner screw always lands in the same bore. Draw the other holes

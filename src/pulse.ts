@@ -4,12 +4,13 @@ import {
   clamp,
   foldMirror,
   isLens,
+  isolationTable,
   opticType,
   table,
   type Assembly,
 } from "./catalog.ts";
 import { cageSlide } from "./kit.ts";
-import { gravity, floorZ, platforms, shine, type pointerRay } from "./walk.ts";
+import { gravity, platforms, shine, type pointerRay } from "./walk.ts";
 import type { SurfaceHit } from "./interference.ts";
 import { dispose } from "./hardware.ts";
 
@@ -38,12 +39,14 @@ export function pulseTable(
   });
   world.defaultContactMaterial.restitution = 0.32;
   world.defaultContactMaterial.friction = 0.46;
+  const { thickness, floorZ } = isolationTable(table);
   const x = table.width / 2,
-    y = table.depth / 2;
+    y = table.depth / 2,
+    z = thickness / 2;
   world.addBody(
     new Body({
-      shape: new Box(new Vec3(x, y, 7)),
-      position: new Vec3(x, y, -7),
+      shape: new Box(new Vec3(x, y, z)),
+      position: new Vec3(x, y, -z),
     }),
   );
   const parts = roots.map((root, i) => ({

@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Raycaster, Vector3 } from "three";
-import { dispose, makeAssembly, makeTable } from "../src/hardware.ts";
+import {
+  dispose,
+  makeAssembly,
+  makeIsolationBase,
+  makeTable,
+} from "../src/hardware.ts";
 import { collectedPower } from "../src/simulation.ts";
 import { formatPower, zoomDetector } from "../src/detector.ts";
 import { plotLine } from "../src/plot.ts";
@@ -16,6 +21,7 @@ import {
   overlaps,
   rotate,
   gridCorrection,
+  isolationTable,
   fitsTable,
   translation,
   snap,
@@ -103,6 +109,32 @@ test("each sidebar part lights only its own meshes, including shared OCT hardwar
       }
     }
     for (const { root } of models) dispose(root);
+  }
+});
+
+test("first-person isolators follow the full-size drawing and fit compact tables in either orientation", () => {
+  const ref = isolationTable({ width: 2500, depth: 1200, pitch: 25 });
+  assert.deepEqual(
+    [1250 - ref.x, 600 - ref.y, ref.thickness, ref.skin, ref.floorZ],
+    [562.5, 145, 310, 5, -910],
+  );
+  for (const [width, depth] of [
+    [150, 150],
+    [450, 600],
+    [600, 450],
+    [1200, 2400],
+  ]) {
+    const { x, y, radius } = isolationTable({ width, depth, pitch: 25 });
+    assert.ok(x > radius && y > radius);
+    assert.ok(x + radius < width / 2 && y + radius < depth / 2);
+  }
+  const { floorZ, skin } = isolationTable(table);
+  for (const real of [true, false]) {
+    const stand = makeIsolationBase(real, false);
+    const bounds = new Box3().setFromObject(stand, true);
+    assert.ok(Math.abs(bounds.min.z) < 1e-4);
+    assert.ok(Math.abs(bounds.max.z + floorZ + skin) < 1e-4);
+    dispose(stand);
   }
 });
 
