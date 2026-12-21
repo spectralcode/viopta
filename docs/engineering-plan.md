@@ -101,6 +101,7 @@ While editing, preview visual changes in the browser or run the closest test. Ch
 ## Release checks
 
 - Test the Michelson workflow, undo, redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
+- In first-person view on a phone and tablet, walk while aiming the laser, release each thumb independently and rotate the device. Check placement, fine knob adjustments, cancel and undo. Repeat with a mouse and keyboard on desktop.
 - Run the tests and production build. Verify that a confocal scan gives the same final signal with workers enabled and blocked. Check cold load, file size, all examples, [subdirectory deployment](https://vite.dev/guide/static-deploy) and the offline build.
 
 ## Future work

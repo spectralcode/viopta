@@ -1732,6 +1732,8 @@ function resize() {
   const bufferHeight = Math.round(h * scale);
   if (canvas.width !== bufferWidth || canvas.height !== bufferHeight)
     renderer.setSize(bufferWidth, bufferHeight, false);
+  // Keep the handheld laser in frame on the shorter axis in portrait.
+  walkCamera.zoom = Math.min(1, width / height);
   for (const cam of [perspective, walkCamera]) {
     cam.aspect = width / height;
     cam.updateProjectionMatrix();

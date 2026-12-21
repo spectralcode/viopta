@@ -177,9 +177,23 @@
           <canvas id="trail" aria-hidden="true"></canvas>
           <div id="afterimage" aria-hidden="true"></div>
           <div class="walk-bar">
-            <div class="walk-panel" data-icon="aim">
-              First-person view <span id="eyeHeight"></span>
+            <div id="walkHeight" class="walk-panel" data-icon="aim">
+              <span>First-person view</span><span id="eyeHeight"></span>
             </div>
+            <button
+              id="switchLaser"
+              class="walk-switch touch-only"
+              data-icon="swap"
+              aria-label="Switch laser"
+            ></button>
+            <button
+              id="walkMore"
+              class="touch-only"
+              aria-label="First-person controls"
+              aria-expanded="false"
+              aria-controls="walkMenu"
+              data-icon="more"
+            ></button>
             <button id="leaveWalk" class="walk-panel">
               <kbd>Esc</kbd> Exit
             </button>
@@ -192,6 +206,69 @@
               <small id="awardKind"></small>
               <strong id="awardTitle"></strong>
               <span id="awardText"></span>
+            </div>
+          </div>
+          <div class="touch-only">
+            <div id="walkMenu" class="walk-panel" hidden>
+              <b>Touch controls</b>
+              <span>Drag on the left to move. Swipe on the right to look.</span>
+              <span class="walk-run"
+                >Push farther to run. Tap Jump again in the air to double
+                jump.</span
+              >
+              <span class="walk-free"
+                >Hold and drag Laser to aim. Point at a part to pick it up or
+                adjust it.</span
+              >
+              <span class="walk-pulse"
+                >Tap Pulse to fire. Switch lasers to leave the setup as you
+                found it.</span
+              >
+              <span id="walkHint" hidden></span>
+              <button id="restoreWalk" class="walk-pulse" data-icon="undo">
+                Restore setup
+              </button>
+            </div>
+            <div id="walkTip" class="walk-panel">
+              Left thumb · Move<br />Right thumb · Look
+            </div>
+            <div id="walkStick" hidden><span></span></div>
+            <div id="walkPad">
+              <div id="walkFree">
+                <button id="walkAdjust">Adjust</button>
+                <button id="walkGrab">Pick up</button>
+                <button id="walkLaser" data-icon="beam">
+                  <span class="walk-fire">Laser</span
+                  ><span class="walk-pulse">Pulse</span>
+                </button>
+                <button id="walkJump">Jump</button>
+                <button id="walkCrouch" aria-pressed="false">Crouch</button>
+              </div>
+              <div id="walkEdit" hidden>
+                <div id="walkRotate">
+                  <button
+                    id="turnLeft"
+                    aria-label="Rotate counterclockwise"
+                    data-icon="rotate"
+                  ></button>
+                  <button
+                    id="turnRight"
+                    aria-label="Rotate clockwise"
+                    data-icon="rotate"
+                  ></button>
+                </div>
+                <button
+                  id="walkDial"
+                  class="dial"
+                  aria-label="Drag to turn knob"
+                ></button>
+                <button id="walkAxis" data-icon="swap" aria-label="Next knob">
+                  Next
+                </button>
+                <button id="walkFine" aria-pressed="false">Fine</button>
+                <button id="walkCancel">Cancel</button>
+                <button id="walkApply"></button>
+              </div>
             </div>
           </div>
           <div id="walkHelp" class="walk-panel">

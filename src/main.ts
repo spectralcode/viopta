@@ -2692,12 +2692,15 @@ moreMenu.addEventListener(
 );
 button("moreTable").onclick = tableMenu;
 button("moreInfo").onclick = button("info").onclick;
-button("firstPerson").onclick = () => {
+button("firstPerson").onclick = (event) => {
   cancelDrag?.();
   cancelPlacement();
   close();
   notice();
   firstPerson({
+    touch:
+      ("pointerType" in event && event.pointerType === "touch") ||
+      matchMedia("(pointer: coarse)").matches,
     project: () => project,
     notice,
     selected,

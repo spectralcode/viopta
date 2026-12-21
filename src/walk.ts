@@ -146,10 +146,11 @@ export function walk(
   dt: number,
   boxes: Box3[],
   editing = false,
+  stick?: { x: number; y: number; fine: boolean; crouch: boolean },
 ) {
   const key = (k: string) => Number(keys.has(k));
   const shift = keys.has("ShiftLeft") || keys.has("ShiftRight");
-  const fine = shift && editing;
+  const fine = editing && (shift || stick?.fine);
   const turn = dt * 1.6 * (fine ? fineScale : 1);
   look(
     player,
@@ -160,9 +161,20 @@ export function walk(
   // Keep each step smaller than the feet even at low frame rates.
   const count = Math.max(1, Math.ceil(dt * 60));
   const time = dt / count;
-  const desired = new V(key("KeyW") - key("KeyS"), key("KeyA") - key("KeyD"), 0)
+  // Stick coordinates are measured in radii, with screen Y pointing down.
+  const desired =
+    stick && (stick.x || stick.y)
+      ? new V(-stick.y, -stick.x, 0)
+      : new V(
+          key("KeyW") - key("KeyS"),
+          key("KeyA") - key("KeyD"),
+          0,
+        ).normalize();
+  const run = shift || (!editing && desired.length() > 1.25);
+  desired
+    .clampLength(0, 1)
     .applyAxisAngle(axis, yaw)
-    .setLength(105 * (fine ? fineScale : shift ? 2 : 1));
+    .multiplyScalar(105 * (fine ? fineScale : run ? 2 : 1));
   let floor = floorAt(position.x, position.y, boxes);
   for (let i = 0; i < count; i++) {
     // Carry takeoff speed beyond the edge. Steer until the table is out of reach.
@@ -191,7 +203,9 @@ export function walk(
       player.canDoubleJump = true;
     }
   }
-  position.z = player.height * (keys.has("KeyC") ? 0.46 : 1) + player.feet;
+  position.z =
+    player.height * (keys.has("KeyC") || stick?.crouch ? 0.46 : 1) +
+    player.feet;
 }
 
 export type BeamSegment = {

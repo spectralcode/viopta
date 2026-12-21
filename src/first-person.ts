@@ -1,8 +1,8 @@
 import { degrees, fineScale, title, type Assembly } from "./catalog";
-import { byId } from "./controls";
+import { byId, button } from "./controls";
 import * as jokes from "./jokes";
 import { cageSlide } from "./kit";
-import { knobReading, knobs } from "./knobs";
+import { knobAngle, knobReading, knobs } from "./knobs";
 import type { Physics } from "./pulse";
 import type { Project } from "./project";
 import * as view from "./view";
@@ -21,6 +21,7 @@ let warned = false,
   nextFlash = 0;
 
 export function firstPerson(editor: {
+  touch: boolean;
   project: () => Project;
   selected: number;
   select: (index: number) => void;
@@ -34,7 +35,20 @@ export function firstPerson(editor: {
   const help = byId("walkHelp");
   const items = () => editor.project().assemblies;
   const keys = new Set<string>();
-  const shift = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
+  const stick = { x: 0, y: 0, fine: false, crouch: false };
+  const shift = () =>
+    stick.fine || keys.has("ShiftLeft") || keys.has("ShiftRight");
+  let touch = editor.touch;
+  hud.classList.toggle("touch", touch);
+  const menu = byId("walkMenu");
+  const tip = byId("walkTip");
+  tip.hidden = false;
+  const dial = byId("walkDial");
+  const joystick = byId("walkStick");
+  const contacts = new Map<number, { id: string; x: number; y: number }>();
+  let unlock = 0,
+    spin = 0,
+    repeat = 0;
   const lifetime = new AbortController();
   const options = { capture: true, passive: false, signal: lifetime.signal };
   let locked = false,
@@ -185,7 +199,7 @@ export function firstPerson(editor: {
   }
 
   function equip(engine?: Physics) {
-    firing = false;
+    releaseTouches();
     hideAward();
     level = 0;
     reactions = jokes.reactions(items());
@@ -216,7 +230,7 @@ export function firstPerson(editor: {
       editor.notice(jokes.unlock());
     } catch {
       if (!lifetime.signal.aborted)
-        editor.notice("Couldn’t load the pulsed laser. Press P to retry.");
+        editor.notice("Couldn’t load the pulsed laser. Try again.");
     } finally {
       loading = false;
     }
@@ -301,6 +315,26 @@ export function firstPerson(editor: {
     hud.classList.toggle("firing", firing);
     hud.classList.toggle("shift", shift());
     byId("walkShift").textContent = held || tuning ? "Fine" : "Run";
+    if (touch) {
+      const free = !held && !tuning;
+      byId("walkFree").hidden = !free;
+      byId("walkEdit").hidden = free;
+      byId("walkGrab").hidden =
+        !!physics || prize || firing || (!aim.screw && aim.index < 0);
+      byId("walkAdjust").hidden =
+        !!physics || prize || firing || !aim.keys.length;
+      byId("walkRotate").hidden = !held || !!held.slide;
+      dial.hidden = !tuning;
+      byId("walkAxis").hidden = !tuning || tuning.keys.length < 2;
+      if (tuning)
+        dial.style.transform =
+          "rotate(" +
+          -knobAngle(tuning.key, tuning.part[tuning.key] ?? 0) +
+          "rad)";
+      button("walkApply").disabled = !!blocked;
+      byId("walkCrouch").setAttribute("aria-pressed", String(stick.crouch));
+      byId("walkFine").setAttribute("aria-pressed", String(stick.fine));
+    }
     let label = "";
     if (prize) {
       label =
@@ -314,8 +348,14 @@ export function firstPerson(editor: {
       const move = plate
         ? "Slide along rods"
         : "Aim to move · Wheel or Q / R to rotate";
+      let hint = blocked ?? (plate ? move : "Aim to move");
+      if (!touch)
+        hint = (blocked ?? move + " · Click or E to place") + " · X Cancel";
       label = `<strong>${blocked ? "Blocked" : "Holding"}</strong> ${title(part)}
-        <span>${position}</span><small>${blocked ?? move + " · Click or E to place"} · X Cancel</small>`;
+        <span>${position}</span><small>${hint}</small>`;
+    } else if (tuning && touch) {
+      const { key, part } = tuning;
+      label = `<strong>${knobs[key].label}</strong> ${knobReading(part, key)}`;
     } else if (tuning) {
       const { key: active, part } = tuning;
       const settings = tuning.keys
@@ -375,12 +415,23 @@ export function firstPerson(editor: {
       }
     }
     previous.copy(player.position);
+    if (spin && time >= repeat) {
+      turn(spin, shift());
+      repeat = time + 105;
+    }
     if (!respawn)
-      walk(player, keys, dt, scene.obstacles(!!held), !!(held || tuning));
+      walk(
+        player,
+        keys,
+        dt,
+        scene.obstacles(!!held),
+        !!(held || tuning),
+        stick,
+      );
     if (player.feet < 0) {
       if (!reply) {
         finish(true);
-        firing = false;
+        releaseTouches();
         prizeUntil = 0;
         const [line, response] = jokes.fall();
         reply = response;
@@ -413,6 +464,9 @@ export function firstPerson(editor: {
     last = time;
     if (
       moving ||
+      spin ||
+      stick.x ||
+      stick.y ||
       respawn ||
       !player.grounded ||
       time < prizeUntil ||
@@ -434,9 +488,12 @@ export function firstPerson(editor: {
       editor.place(active.part);
     }
     held = tuning = undefined;
+    stick.fine = false;
+    spin = 0;
   }
   function exit() {
     lifetime.abort();
+    releaseTouches();
     hideAward();
     void sound?.close();
     hud.classList.remove("pulsed");
@@ -468,6 +525,7 @@ export function firstPerson(editor: {
     }
     if (index < 0 || (adjust && !keys.length)) return;
     editor.select(index);
+    byId("walkApply").textContent = adjust ? "Apply" : "Place";
     const part = items()[index];
     if (adjust) tuning = adjustment(part, keys, knob);
     else {
@@ -522,14 +580,7 @@ export function firstPerson(editor: {
         case "KeyQ":
         case "KeyR":
           if (physics) {
-            if (e.code === "KeyR" && !e.repeat) {
-              equip(physics);
-              editor.notice(
-                ++resets % 3 === 0
-                  ? "The beauty of numerical simulations."
-                  : "Setup restored.",
-              );
-            }
+            if (e.code === "KeyR" && !e.repeat) restore();
             return;
           }
           return turn(e.code === "KeyQ" ? 1 : -1, e.shiftKey);
@@ -565,9 +616,179 @@ export function firstPerson(editor: {
     options,
   );
 
+  function fire() {
+    if (!scene.ready) return;
+    firing = true;
+    render();
+  }
+
+  function restore() {
+    if (!physics) return;
+    equip(physics);
+    editor.notice(
+      ++resets % 3 === 0
+        ? "The beauty of numerical simulations."
+        : "Setup restored.",
+    );
+  }
+
+  function showMenu(open: boolean) {
+    if (open) {
+      const hint = byId("walkHint");
+      hint.hidden = !held && !tuning;
+      hint.textContent = tuning
+        ? "Drag the dial up or down. Tap Fine for smaller changes."
+        : held?.slide
+          ? "Aim along the rods to slide the plate."
+          : "Aim to move. Hold an arrow to rotate. Tap Fine for smaller changes.";
+    }
+    menu.hidden = !open;
+    byId("walkMore").setAttribute("aria-expanded", String(open));
+  }
+  function releaseTouches() {
+    for (const id of contacts.keys())
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    contacts.clear();
+    joystick.hidden = true;
+    stick.x = stick.y = spin = 0;
+    stick.crouch = stick.fine = firing = false;
+    clearTimeout(unlock);
+    showMenu(false);
+  }
+
+  const taps: Record<string, () => void> = {
+    walkGrab: () => interact(),
+    walkAdjust: () => interact(true),
+    walkApply: () => finish(),
+    walkCancel: () => finish(true),
+    walkAxis: () => tuning?.select(),
+    walkJump: () => jump(player),
+    walkCrouch: () => (stick.crouch = !stick.crouch),
+    walkFine: () => (stick.fine = !stick.fine),
+    switchLaser,
+    restoreWalk: restore,
+  };
+
+  // A contact keeps its role even when the thumb crosses the screen or the aim changes.
+  function touchPointer(e: PointerEvent) {
+    const x = e.clientX,
+      y = e.clientY;
+    const start = contacts.get(e.pointerId);
+    if (e.type === "pointerdown") {
+      const target = e.target as Element;
+      if (target !== canvas && !hud.contains(target)) return;
+      const el = target.closest("button, #walkHeight");
+      if (el?.id === "leaveWalk" || (!el && target !== canvas)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      touch = true;
+      hud.classList.add("touch");
+      tip.hidden = true;
+      const id = el?.id ?? (x < hud.clientWidth / 2 ? "move" : "look");
+      if (id === "walkMore") return showMenu(menu.hidden);
+      showMenu(false);
+      if (
+        loading ||
+        respawn ||
+        reply ||
+        [...contacts.values()].some((p) => p.id === id)
+      )
+        return;
+      wake();
+      if (taps[id]) return taps[id]();
+      canvas.setPointerCapture(e.pointerId);
+      contacts.set(e.pointerId, { id, x, y });
+      if (id === "move") {
+        joystick.hidden = false;
+        joystick.style.left = x + "px";
+        joystick.style.top = y + "px";
+        joystick.firstElementChild!.removeAttribute("style");
+      } else if (id === "walkHeight")
+        unlock = window.setTimeout(switchLaser, 850);
+      else if (id === "walkLaser") fire();
+      else if (id === "turnLeft" || id === "turnRight") {
+        spin = id === "turnLeft" ? 1 : -1;
+        turn(spin, shift());
+        repeat = performance.now() + 340;
+      }
+      return;
+    }
+    if (e.target !== canvas && !start) return;
+    e.stopPropagation();
+    if (!start) return;
+    const { id } = start;
+    if (e.type !== "pointermove") {
+      contacts.delete(e.pointerId);
+      if (id === "move") {
+        stick.x = stick.y = 0;
+        joystick.hidden = true;
+      } else if (id === "walkHeight") clearTimeout(unlock);
+      else if (id === "walkLaser") firing = false;
+      else if (id === "turnLeft" || id === "turnRight") spin = 0;
+    } else {
+      const dx = x - start.x,
+        dy = y - start.y;
+      if (id === "move") {
+        const radius = joystick.clientWidth / 2;
+        const distance = Math.hypot(dx, dy);
+        stick.x = distance < 4 ? 0 : dx / radius;
+        stick.y = distance < 4 ? 0 : dy / radius;
+        const scale = Math.min(1, radius / distance);
+        (joystick.firstElementChild as HTMLElement).style.transform =
+          `translate(${dx * scale}px,${dy * scale}px)`;
+      } else if (id === "walkHeight") {
+        if (Math.hypot(dx, dy) > 10) clearTimeout(unlock);
+      } else {
+        start.x = x;
+        start.y = y;
+        if (id === "walkDial" && tuning) turn(dx - dy, shift(), "px");
+        if (id === "look" || id === "walkLaser") {
+          const scale =
+            ((stick.fine ? fineScale : 1) * 2.6) /
+            Math.min(hud.clientWidth, hud.clientHeight);
+          look(player, dx * scale, dy * scale);
+        }
+      }
+    }
+    wake();
+  }
+  window.addEventListener(
+    "resize",
+    () => {
+      if (!touch) return;
+      releaseTouches();
+      wake();
+    },
+    { signal: lifetime.signal },
+  );
+  canvas.addEventListener(
+    "lostpointercapture",
+    (e) => {
+      if (contacts.has(e.pointerId)) touchPointer(e);
+    },
+    options,
+  );
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) {
+        keys.clear();
+        releaseTouches();
+        wake();
+      }
+    },
+    { signal: lifetime.signal },
+  );
+
   // With pointer lock unavailable, distinguish a right click from a look drag.
   let rightDrag = 0;
   function pointer(e: PointerEvent) {
+    if (
+      e.pointerType === "touch" ||
+      (touch && e.target !== canvas) ||
+      contacts.has(e.pointerId)
+    )
+      return touchPointer(e);
     if (e.target !== canvas) return;
     e.stopPropagation();
     if (loading || respawn || (reply && e.type !== "pointermove")) return;
@@ -576,10 +797,7 @@ export function firstPerson(editor: {
       if (e.button === 2) rightDrag = 0;
       if (e.button === 0) {
         if (held) finish();
-        else if (scene.ready) {
-          firing = true;
-          render();
-        }
+        else fire();
       }
     } else if (e.type === "pointermove") {
       if (!locked && !(e.buttons & 2)) return;
@@ -625,6 +843,7 @@ export function firstPerson(editor: {
   );
   byId("lookHelp").textContent = "Right drag / arrows to look";
   render();
+  if (touch) return;
   try {
     canvas.requestPointerLock?.()?.catch(() => {});
   } catch {

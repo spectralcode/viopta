@@ -2169,7 +2169,7 @@ body.walking :is(header, aside, footer),
 #walk.pulsed :is(.walk-fire, .walk-free),
 #walk:not(.unlocked) .walk-switch,
 #walk:not([data-mode="free"]) .walk-switch,
-#walk:not([data-mode="free"]) .walk-free,
+#walk:not([data-mode="free"]) :is(.walk-free, .walk-run),
 #walk:is([data-mode="holding"], [data-mode="blocked"]) .walk-fire {
   display: none;
 }
@@ -2179,6 +2179,211 @@ body.walking :is(header, aside, footer),
     max-width: 92%;
   }
 }
+/* Keep the reticle clear and all actions within thumb reach. */
+#walk:not(.touch) .touch-only,
+#walk.touch :is(#walkHelp, kbd, #walkHeight span:first-of-type),
+#walk.touch[data-mode="falling"] :is(#walkPad, #walkTip) {
+  display: none;
+}
+#walk.touch {
+  --inset: clamp(10px, 3vmin, 26px);
+  --right: max(var(--inset), env(safe-area-inset-right));
+  --bottom: max(var(--inset), env(safe-area-inset-bottom));
+  --top: max(var(--inset), env(safe-area-inset-top));
+  padding: var(--top) var(--right) var(--bottom)
+    max(var(--inset), env(safe-area-inset-left));
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#walk.touch :is(button, #walkHeight) {
+  min-height: 48px;
+  min-width: 48px;
+  pointer-events: auto;
+  touch-action: none;
+  color: white;
+  border: 1px solid #ffffff50;
+  border-radius: var(--radius);
+  background: #101923cc;
+  padding: 8px 10px;
+}
+#walk.touch #walkHeight {
+  margin-right: auto;
+  color: #b5dfff;
+}
+#walk.touch .walk-bar {
+  gap: 8px;
+}
+#walk.touch
+  :is(
+    #walkLaser,
+    #walkApply:enabled,
+    button[aria-pressed="true"],
+    button[aria-expanded="true"]
+  ) {
+  background: var(--accent);
+}
+#walk.touch button:active,
+#walk.touch.firing #walkLaser {
+  background: #1381c4;
+}
+#walk.touch.pulsed #walkLaser {
+  background: #923a19eb;
+}
+#walk.touch button:disabled {
+  opacity: 0.55;
+}
+#walk.touch #walkTarget {
+  top: var(--top);
+  max-width: min(460px, 100% - 400px);
+  padding: 6px 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  max-height: 26%;
+  overflow: hidden;
+}
+#walk.touch[data-mode="free"] #walkTarget small {
+  display: none;
+}
+#walkMenu,
+#walkPad,
+#walkTip,
+#walkStick {
+  position: absolute;
+}
+#walkMenu {
+  top: calc(var(--top) + 56px);
+  right: var(--right);
+  align-items: stretch;
+  flex-direction: column;
+  width: min(300px, 90%);
+  max-height: calc(100% - var(--top) - var(--bottom) - 56px);
+  overflow-y: auto;
+  background: #101923f7;
+  z-index: 2;
+  padding: 16px;
+  pointer-events: auto;
+}
+#walkTip {
+  left: max(var(--inset), env(safe-area-inset-left));
+  bottom: var(--bottom);
+  line-height: 1.55;
+  animation: fadeWalkTip 5s both;
+}
+@keyframes fadeWalkTip {
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+#walkStick {
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  width: clamp(88px, 19vmin, 116px);
+  aspect-ratio: 1;
+  background: #1019235e;
+  border: 2px solid #ffffff85;
+  border-radius: 50%;
+}
+#walkStick span {
+  width: 45%;
+  aspect-ratio: 1;
+  background: var(--accent);
+  border-radius: 50%;
+  border: 2px solid #fffc;
+}
+#walkPad {
+  bottom: var(--bottom);
+  right: var(--right);
+}
+#walkFree,
+#walkEdit,
+#walkRotate {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+#walkFree,
+#walkEdit {
+  width: clamp(158px, 32vmin, 188px);
+}
+#walkFree {
+  align-items: center;
+}
+#walkGrab {
+  grid-column: 2;
+  grid-row: 1;
+}
+#walkAdjust {
+  grid-column: 1;
+  grid-row: 1;
+}
+#walk.touch #walkLaser {
+  flex-direction: column;
+  grid-row: 2/4;
+  grid-column: 1;
+  height: 82px;
+}
+#walkLaser .icon {
+  width: 26px;
+  height: 26px;
+}
+#walkJump {
+  grid-area: 2/2;
+}
+#walkCrouch {
+  grid-area: 3/2;
+}
+#walkRotate {
+  grid-column: 1/-1;
+}
+#turnRight svg {
+  transform: scaleX(-1);
+}
+#walkRotate svg {
+  width: 23px;
+  height: 23px;
+}
+#walk.touch #walkDial {
+  border-radius: 50%;
+  width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+  align-self: center;
+  grid-row: 1/3;
+  background:
+    radial-gradient(circle, #253649 55%, transparent 56%),
+    repeating-conic-gradient(#101921 0 4deg, #748089 4deg 8deg);
+}
+#walkAxis,
+#walkFine {
+  grid-column: 2;
+}
+#walkCancel {
+  grid-column: 1;
+}
+#walkDial[hidden] ~ #walkFine {
+  grid-column: 1/-1;
+}
+.walking #walk.touch ~ #message {
+  bottom: max(24%, 200px);
+}
+@media (orientation: landscape) {
+  .walking #walk.touch ~ #message {
+    bottom: 8%;
+    max-width: max(180px, 100% - 360px);
+  }
+}
+@media (max-width: 620px) {
+  #walk.touch #walkTarget {
+    top: calc(var(--top) + 54px);
+    max-width: 92%;
+  }
+}
+
 #reticle {
   position: absolute;
   top: 50%;
