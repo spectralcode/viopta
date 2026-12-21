@@ -31,9 +31,10 @@ function roundTrip(assemblies, measurement) {
 }
 
 test("legacy station names load as ordinary editable parts without changing the layout", () => {
-  for (const [example, roles] of [
+  for (const [example, roles, legacyName = example] of [
     ["Michelson", ["A", "B", "Source"]],
     ["Swept-source OCT", [null, "Source", null, null, null, "Recombiner"]],
+    ["Swept-source OCT 2", [], "Leaf OCT"],
   ]) {
     const assemblies = exampleLayout(example);
     const file = serializeProject({
@@ -45,7 +46,7 @@ test("legacy station names load as ordinary editable parts without changing the 
     const legacy = {
       ...JSON.parse(file),
       format: "viota",
-      example,
+      example: legacyName,
       measurement: undefined,
     };
     roles.forEach((role, i) => {

@@ -65,6 +65,7 @@ select {
   color: inherit;
 }
 button,
+#experimental summary,
 .brand,
 .float,
 header,
@@ -88,7 +89,8 @@ form {
   display: flex;
   align-items: center;
 }
-button {
+button,
+#experimental summary {
   border: none;
   background: none;
   cursor: pointer;
@@ -101,7 +103,8 @@ button {
   white-space: nowrap;
   transition: background 0.12s;
 }
-button:hover:enabled {
+button:hover:enabled,
+#experimental summary:hover {
   background: var(--hover);
 }
 button:active:enabled {
@@ -199,6 +202,16 @@ header [popover] {
 }
 #moreMenu {
   right: 88px;
+  max-height: calc(100dvh - 64px);
+}
+#experimental summary {
+  justify-content: flex-start;
+}
+#experimental[open] .icon {
+  transform: rotate(90deg);
+}
+#experimental button {
+  padding-left: 34px;
 }
 #exampleInfo {
   color: var(--link);
@@ -1595,12 +1608,6 @@ dialog::backdrop {
     height: 40px;
   }
 }
-@media (max-width: 1820px) {
-  #oct span,
-  #confocal span {
-    display: none;
-  }
-}
 @media (max-width: 1640px) {
   .hints {
     display: none;
@@ -1610,7 +1617,7 @@ dialog::backdrop {
     padding: 0 16px;
   }
 }
-@media (max-width: 1530px) {
+@media (max-width: 1320px) {
   header:has(#exampleInfo[hidden]) :is(.divider, .name) {
     display: none;
   }
@@ -1619,7 +1626,19 @@ dialog::backdrop {
     min-height: 34px;
   }
 }
+@media (max-width: 1200px) {
+  #oct span,
+  #confocal span {
+    display: none;
+  }
+}
 @media (max-width: 1040px) {
+  #exampleList button:not(#examples) {
+    display: none;
+  }
+  #examples {
+    display: flex;
+  }
   #paths {
     font-size: 0;
     gap: 0;
@@ -1755,14 +1774,6 @@ dialog::backdrop {
   }
   .number input {
     font-size: 16px;
-  }
-}
-@media (max-width: 1390px) {
-  #exampleList button:not(#examples) {
-    display: none;
-  }
-  #examples {
-    display: flex;
   }
 }
 @media (max-width: 950px) {

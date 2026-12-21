@@ -221,7 +221,9 @@ export function parseProject(text: string): Project {
     throw new Error(
       "Unsupported project version. Open it in a compatible version of viopta.",
     );
-  const { table: size, example, beamHeightMm, assemblies, measurement } = file;
+  const { table: size, beamHeightMm, assemblies, measurement } = file;
+  const example =
+    file.example === "Leaf OCT" ? "Swept-source OCT 2" : file.example;
   if (
     !record(size) ||
     !validDimension(size.width) ||

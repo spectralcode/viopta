@@ -69,7 +69,7 @@ export const examples = {
   "Optical tweezers": "Trap camera",
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
-  "Leaf OCT": "OCT signal",
+  "Swept-source OCT 2": "OCT signal",
   "Line-field OCT": "Line-field OCT",
   "Confocal microscope": "Confocal image",
   "Quantum ghost imaging": "Ghost image",
@@ -83,7 +83,9 @@ export const exampleTable = (name: Example) =>
       ? kitTable
       : defaultTable;
 export const exampleLayout = (name: Example) =>
-  name === "Leaf OCT" ? leafOct() : measurements[examples[name]].build();
+  name === "Swept-source OCT 2"
+    ? leafOct()
+    : measurements[examples[name]].build();
 export function automaticMeasurement(items: Assembly[]): Measurement {
   if (items.some((a) => a.optic === "Spectrometer" || a.optic === "Shack"))
     return "AO spectral OCT";

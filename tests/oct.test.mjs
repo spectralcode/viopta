@@ -21,10 +21,10 @@ function near(actual, expected, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≠ ${expected}`);
 }
 
-test("matched lenses focus both leaf OCT outputs on the balanced receiver", () => {
+test("matched lenses focus both Swept-source OCT 2 outputs on the balanced receiver", () => {
   const items = leafOct();
   const file = serializeProject({
-    example: "Leaf OCT",
+    example: "Swept-source OCT 2",
     assemblies: items,
     beamHeightMm: 105,
   });

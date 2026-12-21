@@ -610,7 +610,7 @@ function showStep() {
   };
   if (measurement === "OCT signal" && !assemblies.length) {
     const start = document.createElement("button");
-    start.textContent = "Start Leaf OCT with receiver";
+    start.textContent = "Start Swept-source OCT 2 with receiver";
     start.onclick = () => {
       const receiver = leafOct(beamHeightMm).find(
         (a) => a.role === "Balanced detector",
@@ -2378,7 +2378,7 @@ const guides: Record<Example, [string, string]> = {
     "A laser sweeps through wavelengths. Light returning from the sample interferes with a reference beam. Subtracting the two detector signals reveals a beat pattern that encodes depth.",
     "Move the reference stage and watch the depth peak shift.",
   ],
-  "Leaf OCT": [
+  "Swept-source OCT 2": [
     "Light scatters from different depths in a leaf. A balanced detector compares two complementary outputs as the laser sweeps. The peaks show optical distances relative to the reference arm.",
     "Adjust the neutral density filter to change the reference power.",
   ],
@@ -2442,14 +2442,18 @@ function showProject(next: Project) {
     isDemo() || next.assemblies.length > 1 || table !== defaultTable,
   );
 }
-button("demo").onclick = () => example(isDemo() ? undefined : "Michelson");
-button("oct").onclick = () => example("Swept-source OCT");
-button("leafOct").onclick = () => example("Leaf OCT");
+const toolbarExamples = {
+  demo: "Michelson",
+  oct: "Swept-source OCT",
+  confocal: "Confocal microscope",
+  ghostDemo: "Quantum ghost imaging",
+} as const;
+for (const [id, name] of Object.entries(toolbarExamples))
+  button(id).onclick = () => example(isDemo() ? undefined : name);
+button("leafOct").onclick = () => example("Swept-source OCT 2");
 button("lineOct").onclick = () => example("Line-field OCT");
-button("ghostDemo").onclick = () => example("Quantum ghost imaging");
 button("aoDemo").onclick = () => example("Adaptive optics OCT");
 button("tweezers").onclick = () => example("Optical tweezers");
-button("confocal").onclick = () => example("Confocal microscope");
 for (const reset of resets) reset.onclick = () => example(project.example);
 button("toggleLaser").onclick = () => {
   const a = project.assemblies.find((a) => a.kit === "laser");
@@ -2482,7 +2486,7 @@ button("sampleLens").onclick = () =>
 button("examples").onclick = () => {
   cancelPlacement();
   menu("Examples");
-  for (const name of Object.keys(examples) as Example[])
+  for (const name of Object.values(toolbarExamples))
     addRow({ name, detail: "", action: () => example(name) });
 };
 const beamSize = input("beamSize");
@@ -2555,7 +2559,16 @@ button("add").onclick = () => catalog();
 button("beam").onclick = () => beamHeight();
 button("info").onclick = () => document.querySelector("dialog")!.showModal();
 const moreMenu = byId("moreMenu");
-moreMenu.addEventListener("click", () => moreMenu.hidePopover(), true);
+moreMenu.onbeforetoggle = () => {
+  details("experimental").open = false;
+};
+moreMenu.addEventListener(
+  "click",
+  (e) => {
+    if ((e.target as Element).closest("button")) moreMenu.hidePopover();
+  },
+  true,
+);
 button("moreTable").onclick = tableMenu;
 button("moreInfo").onclick = button("info").onclick;
 button("firstPerson").onclick = () => {
@@ -2615,7 +2628,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (cancelDrag || fileMenu.matches(":popover-open")) return;
+  if (cancelDrag || document.querySelector("header :popover-open")) return;
   if ((placing || current()) && e.key.toLowerCase() === "r")
     rotateAssembly(e.shiftKey ? -1 : 1);
   if (placing) return;
