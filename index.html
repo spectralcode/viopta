@@ -70,6 +70,12 @@
       </div>
       <button id="demo"></button>
       <div id="exampleList">
+        <button
+          id="polarDemo"
+          title="Split polarized light between two detectors"
+        >
+          Polarization
+        </button>
         <button id="oct" title="Open the free-space swept-source OCT example">
           <span>Swept-source </span>OCT
         </button>
@@ -427,6 +433,46 @@
             Detector
           </summary>
           <div class="buildStep" hidden></div>
+          <div id="polarizationDisplay" hidden>
+            <div id="splitterField">
+              <div class="detector-actions">
+                <b>Splitter input</b><span id="fieldState"></span>
+              </div>
+              <svg
+                viewBox="-100 -94 200 188"
+                role="img"
+                aria-label="Electric field at the first illuminated polarizing beam splitter"
+              >
+                <circle
+                  r="74"
+                  stroke-dasharray="3 4"
+                  fill="none"
+                  stroke="currentColor"
+                  opacity=".5"
+                />
+                <path
+                  d="M-82 0H82M0 -76V76"
+                  stroke="currentColor"
+                  opacity=".5"
+                />
+                <text x="86" y="4">H</text>
+                <text x="-4" y="-80">V</text>
+                <ellipse id="fieldEllipse" stroke-width="3" />
+              </svg>
+              <div class="detector-actions">
+                <span id="horizontalPower"></span>
+                <span
+                  id="relativePhase"
+                  title="Phase of V minus phase of H"
+                ></span>
+                <span id="verticalPower"></span>
+              </div>
+            </div>
+            <div class="trapButtons">
+              <button data-optic="QuarterWave">Quarter-wave</button>
+              <button data-optic="HalfWave">Half-wave</button>
+            </div>
+          </div>
           <div id="michelsonDisplay">
             <canvas
               id="fringes"

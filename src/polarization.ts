@@ -9,8 +9,25 @@ export function linear(deg: number) {
     vi: 0,
   };
 }
-type Jones = ReturnType<typeof linear>;
+export type Jones = ReturnType<typeof linear>;
 type Field = { polarization?: Jones; weight: number };
+
+// The normalized Stokes components give the ellipse axes and orientation.
+export function ellipse(p?: Jones) {
+  if (!p) return;
+  const horizontal = p.hr ** 2 + p.hi ** 2;
+  const q = 2 * horizontal - 1;
+  const u = 2 * (p.hr * p.vr + p.hi * p.vi);
+  const v = 2 * (p.hr * p.vi - p.hi * p.vr);
+  const major = Math.sqrt((1 + Math.hypot(q, u)) / 2);
+  return {
+    horizontal,
+    major,
+    minor: Math.abs(v) / (2 * major),
+    angleDeg: Math.atan2(u, q) / (2 * radians),
+    phaseDeg: Math.atan2(v, u) / radians,
+  };
+}
 
 export function retard(
   p: Jones,

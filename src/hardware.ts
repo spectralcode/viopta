@@ -2132,6 +2132,18 @@ export function makeAssembly(
         0,
         optic,
       );
+      if (isPlate(a.optic)) {
+        // Matching index marks on both faces follow the physical axis.
+        for (const x of [-14.5, 14.5])
+          block(optic, 4, 8.2, 1.4, x, 2, 0, steel);
+        positionOptic = (data) =>
+          optic.rotation.set(
+            0,
+            -((data.plateDeg ?? 0) * Math.PI) / 180,
+            data.rotationRad,
+            "ZYX",
+          );
+      }
       if (flip)
         mesh(mount, ring(4, 0, 40), steel, -20, 0, -15).rotation.y =
           Math.PI / 2;

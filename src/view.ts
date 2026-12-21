@@ -27,6 +27,7 @@ import {
   defaultTable,
   objectives,
   isObjective,
+  isPlate,
   optics,
   focalLength,
   foldMirror,
@@ -1130,13 +1131,43 @@ function armLabels() {
       Math.round(sample.depthMm! * 1000) + " µm";
 }
 
+function showPolarization(field: Simulation["polarization"], maxPower: number) {
+  byId("splitterField").hidden = !field;
+  byId("losses").textContent = field
+    ? ""
+    : maxPower
+      ? "Aim a polarized beam at a polarizing splitter."
+      : "Add a light source or turn it on.";
+  if (!field) return;
+  const { major, minor, angleDeg, horizontal, phaseDeg } = field;
+  const curve = byId("fieldEllipse");
+  curve.setAttribute("rx", String(74 * major));
+  // An SVG ellipse with a zero radius vanishes even with a visible stroke.
+  curve.setAttribute("ry", String(Math.max(0.01, 74 * minor)));
+  curve.setAttribute("transform", `rotate(${-angleDeg})`);
+  const linear = minor < 1e-6;
+  byId("fieldState").textContent = linear
+    ? "Linear · " + Number(angleDeg.toFixed(1)) + "°"
+    : major - minor < 1e-6
+      ? "Circular"
+      : "Elliptical";
+  const h = Math.round(horizontal * 100);
+  byId("horizontalPower").textContent = "H " + h + "%";
+  byId("verticalPower").textContent = "V " + (100 - h) + "%";
+  byId("relativePhase").textContent = linear
+    ? ""
+    : "Δφ " + Math.round(phaseDeg) + "°";
+}
+
 function showInstruments({
+  polarization,
   cameras,
   maxPower,
   line,
   screens,
   receivers,
 }: Simulation) {
+  if (measurement === "Polarization") showPolarization(polarization, maxPower);
   for (const { index, power } of cameras)
     reading(
       items[index],
@@ -2026,7 +2057,8 @@ function overlay() {
   const visible =
     a?.post &&
     !activeKnob &&
-    (!a.role || camera.position.distanceTo(controls.target) < 650) &&
+    ((!a.role && !isPlate(a.optic)) ||
+      camera.position.distanceTo(controls.target) < 650) &&
     Math.abs(camera.position.z - controls.target.z) <
       camera.position.distanceTo(controls.target) * 0.96;
   guide.style.display = grip.style.display = visible ? "" : "none";

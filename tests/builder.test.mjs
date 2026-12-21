@@ -19,7 +19,7 @@ import {
   trace,
   traceBranches,
 } from "../src/interference.ts";
-import { collectedPower } from "../src/simulation.ts";
+import { collectedPower, simulate } from "../src/simulation.ts";
 import { balanced, scan } from "../src/oct.ts";
 import { detectorScans } from "../src/microscope.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
@@ -82,6 +82,45 @@ function image(fields) {
   pattern(fields, pixels, 128);
   return Buffer.from(pixels);
 }
+
+test("a guided polarization build distinguishes diagonal and circular light at equal power", () => {
+  const assemblies = build("Polarization");
+  const [source, quarter, half, splitter] = assemblies;
+  const measure = () => simulate({ assemblies, table: defaultTable });
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-8, `${x} ≠ ${y}`);
+  function check(horizontal) {
+    const {
+      polarization,
+      sensors: [h, v],
+    } = measure();
+    near(polarization.horizontal, horizontal);
+    near(h.powerMw, 5 * horizontal);
+    near(v.powerMw, 5 * (1 - horizontal));
+    return polarization;
+  }
+  const diagonal = check(0.5);
+  near(diagonal.minor, 0);
+  near(diagonal.angleDeg, 45);
+  for (const angle of [0, 13.7, 45]) {
+    half.plateDeg = angle;
+    quarter.plateDeg = 0;
+    check(Math.cos((2 * angle * Math.PI) / 180) ** 2);
+    for (const sign of [-1, 1]) {
+      quarter.plateDeg = sign * 45;
+      const circle = check(0.5);
+      near(circle.major, circle.minor);
+      near(circle.phaseDeg, 90 * sign);
+    }
+  }
+  half.plateDeg = 0;
+  quarter.plateDeg = 22.5;
+  near(check(0.75).minor, Math.sin(Math.PI / 8));
+  source.light.enabled = false;
+  assert.equal(measure().polarization, undefined);
+  source.light.enabled = true;
+  splitter.yMm += 75;
+  assert.equal(measure().polarization, undefined);
+});
 
 test("a free Michelson matches the example and keeps working with one arm", () => {
   const items = build("Interferogram").reverse();

@@ -1,4 +1,5 @@
 import { type Assembly, type Table, isDetectorHead, title } from "./catalog.ts";
+import { ellipse } from "./polarization.ts";
 import { automaticMeasurement } from "./builder.ts";
 import type { Project } from "./project.ts";
 import {
@@ -333,6 +334,10 @@ export function simulate(
         index: items.indexOf(screen),
         ...screenData(incident(screen, calibrated)),
       })),
+    polarization:
+      measurement === "Polarization"
+        ? ellipse(calibrated.find((b) => b.splitterInput)?.splitterInput)
+        : undefined,
     receivers: receivers(items, calibrated, measurement === "OCT signal"),
     ghost:
       measurement === "Ghost image" ? ghostImage(items, direct) : undefined,

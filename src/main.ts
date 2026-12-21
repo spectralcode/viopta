@@ -345,6 +345,7 @@ function refresh(moved?: Assembly) {
     swept ? items.find((a) => a.role === "Balanced detector") : undefined,
   );
   byId("readout").textContent = active;
+  byId("polarizationDisplay").hidden = active !== "Polarization";
   byId("michelsonDisplay").hidden =
     active !== "Interferogram" || !has("Screen");
   byId("octDisplay").hidden =
@@ -354,7 +355,7 @@ function refresh(moved?: Assembly) {
   byId("losses").textContent = "";
   if (
     !byId("detector").hidden &&
-    !line &&
+    (active === "Interferogram" || swept) &&
     byId("michelsonDisplay").hidden &&
     byId("octDisplay").hidden &&
     !document.querySelector(".buildStep:not([hidden])")
@@ -1896,7 +1897,18 @@ function inspect() {
         "<small>0% is the aberrated system. 100% holds the measured residual. Use laser mode to check the wavefront, then switch to OCT.</small>",
       );
     }
-    if (isPlate(a.optic))
+    if (isPlate(a.optic)) {
+      const angles =
+        a.optic === "HalfWave"
+          ? [0, 22.5, 45]
+          : a.optic === "QuarterWave"
+            ? [-45, 0, 45]
+            : [0, 45, 90];
+      addControls(
+        `<div class="trapButtons">${angles.map((deg) => `<button data-plate="${deg}">${deg}°</button>`).join("")}</div>`,
+      );
+      for (const b of panel.querySelectorAll<HTMLButtonElement>("[data-plate]"))
+        b.onclick = () => edit({ ...a, plateDeg: Number(b.dataset.plate) });
       setting(
         a,
         "plateDeg",
@@ -1904,6 +1916,7 @@ function inspect() {
         "°",
         "0.1",
       );
+    }
     if (a.optic === "Wheel") setting(a, "wheelD", "Vergence", "D");
     if (a.optic === "Probe")
       setting(a, "fiberTrimMm", "Extra optical path", "mm", "0.001");
@@ -2464,6 +2477,10 @@ const guides: Record<Example, [string, string]> = {
     "A fiber coupler splits broadband light between a folded reference and a model eye. The spectrometer records fringes from their returns. Each spectrum gives one depth profile. Scanning across the film and retina builds the cross section.",
     "Select SLD and compare the film at 20 and 40 nm bandwidth. Switch to Laser / WFS to remove and reapply mirror correction, then return to OCT. Based on B. Matthias (2019), Fig. 5.20, p. 103.",
   ],
+  Polarization: [
+    "The plot traces the electric field just before the polarizing splitter. Detector 1 receives horizontal light (H). A mirror sends vertical light (V) to detector 2. Both read 2.5 mW when the field is tilted at 45°.",
+    "Try 0°, 22.5° and 45° on the half-wave plate. Then set the quarter-wave plate to 45° and turn the half-wave plate again. The field now traces a circle and both detectors stay equal.",
+  ],
   Michelson: [
     "A beam splitter sends light to two mirrors. The returning waves overlap on the screen. Their different curvatures produce rings where the waves reinforce each other.",
     "Turn a mirror knob to tilt the fringes, or move the stage to shift the rings. Add a quarter-wave plate in one arm and set its fast axis to 45° to hide the rings. Enable the screen’s linear analyzer at 45° to bring them back.",
@@ -2513,9 +2530,11 @@ function showProject(next: Project) {
   resetTrap();
   select("ghostMode").value = "transmission";
   const initial = name && examples[name];
+  if (initial === "Polarization") details("meters").open = true;
   if (initial === "Confocal image") select("scanGain").value = "1";
   view.detector.reset();
   selected = next.assemblies.findIndex((a) => {
+    if (initial === "Polarization") return a.optic === "HalfWave";
     if (initial === "AO spectral OCT") return a.optic === "DM";
     if (initial === "Ghost image") return a.optic === "TimeCamera";
     if (initial === "Line-field OCT") return a.optic === "Galvo";
@@ -2537,6 +2556,7 @@ function showProject(next: Project) {
 }
 const toolbarExamples = {
   demo: "Michelson",
+  polarDemo: "Polarization",
   oct: "Swept-source OCT",
   confocal: "Confocal microscope",
   ghostDemo: "Quantum ghost imaging",

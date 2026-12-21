@@ -8,6 +8,7 @@ import {
   type Vector3Like,
 } from "three";
 import {
+  type Jones,
   linear,
   polarizationOverlap,
   project,
@@ -97,6 +98,7 @@ import {
   horizontalAxis,
   lightFor,
   output,
+  throughput,
   beamPower,
   envelope,
   spectrum,
@@ -251,6 +253,7 @@ export function beamPath(start: V, source: Emitter) {
     specimen: undefined as GhostPlane | undefined,
     sensorPlane: undefined as GhostPlane | undefined,
     port: undefined as DetectorPort | undefined,
+    splitterInput: undefined as Jones | undefined,
     splitterLength: 0,
     octSample: undefined as Assembly | undefined,
     passband: undefined as Band | undefined,
@@ -986,9 +989,11 @@ function throughSpectral(ray: Flight, hit: Assembly, normal: V) {
     case "Pickoff": {
       const reflect = ray.split();
       if (reflect === undefined) return "Split limit";
-      if (beam && hit.optic === "PBS")
+      if (beam && hit.optic === "PBS") {
+        if (throughput(beam) && output(lightFor(source)))
+          beam.splitterInput ??= beam.polarization;
         Object.assign(beam, project(beam, reflect ? 0 : 90));
-      else if (beam) beam.weight *= reflect ? 0.04 : 0.96;
+      } else if (beam) beam.weight *= reflect ? 0.04 : 0.96;
       if (reflect) reflectRay(ray, normal);
       return;
     }

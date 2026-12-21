@@ -48,6 +48,10 @@ export const measurements = {
     detail: "Optical tweezers · Trap and move microbeads",
     build: tweezers,
   },
+  Polarization: {
+    detail: "Electric field and power split at a polarizing beam splitter",
+    build: polarization,
+  },
   Interferogram: {
     detail: "Screen intensity and interference fringes",
     build: michelson,
@@ -73,6 +77,7 @@ export type Measurement = keyof typeof measurements | "Off";
 export const examples = {
   "Adaptive optics OCT": "AO spectral OCT",
   "Optical tweezers": "Trap camera",
+  Polarization: "Polarization",
   Michelson: "Interferogram",
   "Swept-source OCT": "OCT signal",
   "Swept-source OCT 2": "OCT signal",
@@ -107,6 +112,7 @@ export function automaticMeasurement(items: Assembly[]): Measurement {
       items.some((a) => a.optic === "Dichroic"))
   )
     return "Confocal image";
+  if (items.some((a) => a.optic === "PBS")) return "Polarization";
   return "Off";
 }
 
@@ -255,6 +261,26 @@ export function ghostImaging(heightMm = defaultHeightMm): Assembly[] {
     { ...alongY("Generic", 512.5, 237.5), focalLengthMm: 75 },
     { ...alongY("Generic", 512.5, 337.5), focalLengthMm: 25 },
     alongY("Bucket", 512.5, 362.5),
+  ];
+}
+
+export function polarization(heightMm = defaultHeightMm): Assembly[] {
+  const place = layout(heightMm);
+  const row = (id: Optic, x: number, rotationRad = Math.PI / 2) => ({
+    ...place(id, x, 312.5),
+    rotationRad,
+    baseRotationRad: Math.PI / 2,
+  });
+  const splitter = 362.5,
+    fold = 512.5;
+  return [
+    { ...row("Source", 62.5, 0), light: { ...defaults, diameterMm: 1.2 } },
+    row("QuarterWave", 162.5),
+    { ...row("HalfWave", 262.5), plateDeg: 22.5 },
+    row("PBS", splitter, -Math.PI / 4),
+    { ...row(defaultMirror, fold, -Math.PI / 4), centered: true },
+    place("Photodiode", splitter, 112.5),
+    place("Photodiode", fold, 112.5),
   ];
 }
 
