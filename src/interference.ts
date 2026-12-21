@@ -358,12 +358,20 @@ const mirrorBack = new Box3(
     back.z + back.height,
   ),
 );
-function mirrorHit(a: Assembly, p: V, d: V, beam?: Path) {
+function mirrorPlane(a: Assembly) {
   const point = mirrorPoint(a);
   const rotation = new Quaternion().setFromEuler(
     new Euler(a.pitchRad ?? 0, 0, a.rotationRad + (a.yawRad ?? 0), "ZXY"),
   );
   const normal = new V(0, -1, 0).applyQuaternion(rotation);
+  return { point, normal, inverse: rotation.invert(), angle: -a.rotationRad };
+}
+function mirrorHit(
+  { point, normal, inverse, angle }: ReturnType<typeof mirrorPlane>,
+  p: V,
+  d: V,
+  beam?: Path,
+) {
   const t = intersection(p, d, point, normal);
   const incidence = -d.dot(normal);
   if (t > 0.001 && incidence > 0) {
@@ -372,7 +380,7 @@ function mirrorHit(a: Assembly, p: V, d: V, beam?: Path) {
     const { clearRadiusMm, rimRadiusMm, insetMm } = mirrorMount;
     if (radius <= clearRadiusMm) return { distance: t, normal };
     const inset = insetMm / incidence;
-    offset.addScaledVector(d, inset).applyQuaternion(rotation.invert());
+    offset.addScaledVector(d, inset).applyQuaternion(inverse);
     if (radius <= rimRadiusMm || onFrontPlate(offset.x, offset.z)) {
       // The beam center can strike metal while part of the footprint reflects.
       if (beam && (radius - clearRadiusMm) * incidence <= beam.wave.radiusAt(t))
@@ -383,15 +391,18 @@ function mirrorHit(a: Assembly, p: V, d: V, beam?: Path) {
       };
     }
   }
-  const q = p.clone().sub(point).applyAxisAngle(axis, -a.rotationRad);
-  const v = d.clone().applyAxisAngle(axis, -a.rotationRad);
+  const q = p.clone().sub(point).applyAxisAngle(axis, angle);
+  const v = d.clone().applyAxisAngle(axis, angle);
   const hit = new Ray(q, v).intersectBox(mirrorBack, new V());
   if (hit) return { distance: q.distanceTo(hit), normal: undefined };
 }
 
-function opticPlane(a: Assembly, incident: V) {
+function opticPlane(a: Assembly, incident?: V) {
   const point = center(a),
-    normal = facing(a);
+    normal = a.role === "Beam splitter" ? splitterNormal(a) : facing(a);
+  if (a.role === "Screen") normal.negate();
+  if (a.depthMm) point.addScaledVector(normal, -a.depthMm);
+  if (a.optic === "Galvo") normal.applyAxisAngle(axis, scanAngle(a));
   if (a.optic === "Slide") {
     const { x, y } = carriage(
       a,
@@ -400,7 +411,7 @@ function opticPlane(a: Assembly, incident: V) {
     );
     point.add(new V(x, y, (a.stageZUm ?? 0) / 1000));
   }
-  if (isObjective(a.optic)) {
+  if (incident && isObjective(a.optic)) {
     const objective = objectives[a.optic];
     const rear = incident.dot(normal) > 0;
     point.addScaledVector(
@@ -532,12 +543,40 @@ function detectorHit(
   return { distance };
 }
 
-// Find the nearest additional optic or obstruction on a flight to the next plane.
+// Prepare the fixed surfaces once for all rays in this trace. The entrance
+// face of an objective still depends on which way the ray is traveling.
+function surface(a: Assembly) {
+  const type = opticType(a.optic);
+  const shift = carriage(a);
+  const x = a.xMm + shift.x,
+    y = a.yMm + shift.y;
+  const mirror = type === "Mirror" ? mirrorPlane(a) : undefined;
+  const detector = isDetectorHead(a);
+  const plane =
+    isObjective(a.optic) || mirror || detector ? undefined : opticPlane(a);
+  let radius = isMicroscopy(a) ? Infinity : 22 + mirrorOffsetMm;
+  if (detector) {
+    const { widthMm, frontMm, depthMm } = receiverFor(a);
+    radius = Math.hypot(widthMm / 2, frontMm + depthMm);
+  }
+  return { a, x, y, type, mirror, detector, plane, radius };
+}
+
 export function nearest(
   p: V,
   d: V,
   max: number,
   items: Assembly[],
+  skip?: Assembly,
+  reference?: Path,
+) {
+  return nextHit(p, d, max, items.map(surface), skip, reference);
+}
+function nextHit(
+  p: V,
+  d: V,
+  max: number,
+  surfaces: ReturnType<typeof surface>[],
   skip?: Assembly,
   reference?: Path,
 ) {
@@ -551,34 +590,34 @@ export function nearest(
     kind = "Table";
     normal = axis;
   }
-  for (const a of items) {
+  const horizontal = d.x * d.x + d.y * d.y;
+  const speed = Math.sqrt(horizontal);
+  for (const s of surfaces) {
+    const { a, type } = s;
     if ((a === skip && a.optic !== "Roof") || a.kit) continue;
-    const shift = a.stageMm === undefined ? undefined : carriage(a);
-    const x = a.xMm + (shift?.x ?? 0) - p.x;
-    const y = a.yMm + (shift?.y ?? 0) - p.y;
-    const u = (x * d.x + y * d.y) / (d.x * d.x + d.y * d.y);
-    const h = p.z + u * d.z,
-      r = Math.hypot(u * d.x - x, u * d.y - y);
-    // Most elements on a folded bench are far from this ray. Allow for the
-    // largest mount and an offset mirror before solving its plane intersection.
+    const x = s.x - p.x,
+      y = s.y - p.y;
+    const along = x * d.x + y * d.y;
+    // Reject parts beside or beyond the current segment before solving for
+    // the exact hit. A broad beam can also be clipped by an off-axis post.
+    const reach = s.radius * speed;
     if (
-      !reference &&
-      r > 22 + mirrorOffsetMm &&
-      a.stageMm === undefined &&
-      !isMicroscopy(a) &&
-      !isDetector(a)
+      (!reference || a.optic || a.role) &&
+      (Math.abs(x * d.y - y * d.x) > reach ||
+        along < -reach ||
+        along > horizontal * distance + reach)
     )
       continue;
+    const u = along / horizontal;
+    const h = p.z + u * d.z,
+      r = Math.hypot(u * d.x - x, u * d.y - y);
     if (
       a.role === "Beam splitter" ||
       a.role === "Screen" ||
       a.role === "Sample"
     ) {
       const splitter = a.role === "Beam splitter";
-      const face = splitter
-        ? splitterNormal(a)
-        : facing(a).multiplyScalar(a.role === "Screen" ? -1 : 1);
-      const point = center(a).addScaledVector(face, -(a.depthMm ?? 0));
+      const { normal: face, point } = s.plane!;
       const t = intersection(p, d, point, face);
       if (t > 0.001 && t < distance) {
         const q = p.clone().addScaledVector(d, t).sub(point);
@@ -597,10 +636,8 @@ export function nearest(
         }
       }
     }
-    const type = opticType(a.optic);
-    if (isDetectorHead(a)) {
-      const { widthMm, heightMm, frontMm, depthMm } = receiverFor(a);
-      if (r > Math.hypot(widthMm / 2, frontMm + depthMm)) continue;
+    if (s.detector) {
+      const { heightMm } = receiverFor(a);
       const head = detectorHit(a, p, d, reference);
       if (head.distance < distance) {
         distance = head.distance;
@@ -623,8 +660,8 @@ export function nearest(
           : "Prism";
       }
       continue;
-    } else if (type === "Mirror") {
-      const face = mirrorHit(a, p, d, reference);
+    } else if (s.mirror) {
+      const face = mirrorHit(s.mirror, p, d, reference);
       if (face && face.distance < distance) {
         distance = face.distance;
         normal = face.normal;
@@ -634,8 +671,7 @@ export function nearest(
       if (h >= a.heightMm - 12) continue;
     } else if (type && type !== "Source") {
       const lens = type === "Lens";
-      const plane = opticPlane(a, d);
-      if (a.optic === "Galvo") plane.normal.applyAxisAngle(axis, scanAngle(a));
+      const plane = s.plane ?? opticPlane(a, d);
       const t = intersection(p, d, plane.point, plane.normal);
       if (t > 0.001 && t < distance) {
         const radial = p.clone().addScaledVector(d, t).distanceTo(plane.point);
@@ -687,7 +723,7 @@ type Flight = {
 function flight(
   p: V,
   d: V,
-  items: Assembly[],
+  surfaces: ReturnType<typeof surface>[],
   n: number,
   { beam, route, source, split, scatter }: Flight,
 ) {
@@ -700,11 +736,11 @@ function flight(
       edge(p.y, d.y, table.depth),
       Math.max(1500, table.width + table.depth),
     );
-    const { hit, kind, distance, normal, port } = nearest(
+    const { hit, kind, distance, normal, port } = nextHit(
       p,
       d,
       boundary,
-      items,
+      surfaces,
       previous,
       beam,
     );
@@ -1021,7 +1057,8 @@ export function traceFree(
     return reflect;
   }
   // Skip the emitting aperture only on departure. A return can hit its housing.
-  const stop = flight(p, exit, items, n, {
+  const surfaces = items.map(surface);
+  const stop = flight(p, exit, surfaces, n, {
     beam,
     route,
     source,
@@ -1034,7 +1071,7 @@ export function traceFree(
     : sample(source, (p, d, i, j) => {
         const other: Assembly[] = [];
         let pass = 0;
-        const loss = flight(p, d, items, n, {
+        const loss = flight(p, d, surfaces, n, {
           scatter: diffuse
             ? new V(i / 10, j / 10, 0).applyAxisAngle(axis, i * 7 + j * 3)
             : undefined,

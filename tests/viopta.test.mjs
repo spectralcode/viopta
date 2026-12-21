@@ -732,6 +732,21 @@ test("clipping can affect the edge while passing the center", () => {
   assert.equal(trace(rig).count, 1);
   assert.equal(traceFree(rig[2], rig).stop, "Post in path");
 });
+test("a distant off-axis post still clips the edge of a diverging beam", () => {
+  const source = michelson()[2];
+  source.light = { ...defaults, divergenceMrad: 100 };
+  const post = {
+    ...standardAssembly("direct", undefined, 135),
+    xMm: source.xMm + 350,
+    yMm: source.yMm + 40,
+  };
+  const beam = traceFree(source, [source, post]);
+  assert.equal(beam.spot.x, table.width);
+  assert.ok(beam.clipped > 0 && beam.clipped < beam.total);
+  assert.ok(beam.transverse.power > 0 && beam.transverse.power < 1);
+  post.yMm += 70;
+  assert.equal(traceFree(source, [source, post]).transverse.power, 1);
+});
 test("an opaque post before the beam splitter removes both contributions", () => {
   const rig = michelson();
   rig.push({
