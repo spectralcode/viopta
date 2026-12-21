@@ -149,6 +149,7 @@ export function simulate(
     measurement = automaticMeasurement(items),
   }: Pick<Project, "assemblies" | "table" | "measurement">,
   selectedCamera = -1,
+  previewScan = false,
 ) {
   const sources = items.filter((a) => a.optic === "Source");
   const sample = items.find((a) => a.optic === "Slide");
@@ -219,7 +220,7 @@ export function simulate(
       }
     }
     if (!sample && measurement !== "Confocal image") continue;
-    const { scans, paths: emissions } = detectorScans(beam, items);
+    const { scans, paths: emissions } = detectorScans(beam, items, previewScan);
     for (const e of emissions) record(e, "Fluorescence");
     const score =
       (scans.some((s) => s.image) ? 100 : 0) +

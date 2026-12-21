@@ -309,10 +309,12 @@ export function volumeScan(
   slide: Assembly,
   section: (depth: number) => ReturnType<typeof response>,
   chlorophyll = false,
+  pixels = scanPixels,
 ) {
   const span = scanWidthUm(slide);
   const view = [
     slide.specimen,
+    pixels,
     span,
     slide.focusUm,
     slide.stageYUm,
@@ -322,9 +324,9 @@ export function volumeScan(
     slices.clear();
     lastView = view;
   }
-  const image = new Float32Array(scanPixels ** 2);
-  const left = new Uint16Array(scanPixels),
-    mix = new Float64Array(scanPixels);
+  const image = new Float32Array(pixels ** 2);
+  const left = new Uint16Array(pixels),
+    mix = new Float64Array(pixels);
   for (let i = -17; i <= 17; i++) {
     const k = abs(i),
       depth = (i * (k + 2)) / 2;
@@ -332,7 +334,7 @@ export function volumeScan(
     const { fraction, dy, dz, radius } = section(depth);
     if (!fraction) continue;
     const stride = k < 2 ? 1 : k < 4 ? 2 : k < 7 ? 4 : 8,
-      size = scanPixels / stride,
+      size = pixels / stride,
       pitch = span / size;
     const thickness = k === 0 ? 1.5 : k + 1;
     const key = chlorophyll ? i + 35 : i;
@@ -347,23 +349,23 @@ export function volumeScan(
     // Integrated Gaussian excitation is conserved across depth. Weight by
     // the collected fraction and slice thickness, with a 5 µm reference layer.
     const weight = (fraction * thickness) / 5;
-    for (let x = 0; x < scanPixels; x++) {
+    for (let x = 0; x < pixels; x++) {
       const u = Math.max(0, Math.min(size - 1, x / stride - dy / pitch));
       left[x] = Math.floor(u);
       mix[x] = u - left[x];
     }
-    for (let y = 0; y < scanPixels; y++) {
+    for (let y = 0; y < pixels; y++) {
       const v = Math.max(0, Math.min(size - 1, y / stride + dz / pitch));
       const j = Math.floor(v),
         a = j * size,
         b = Math.min(j + 1, size - 1) * size;
-      for (let x = 0; x < scanPixels; x++) {
+      for (let x = 0; x < pixels; x++) {
         const l = left[x],
           r = Math.min(l + 1, size - 1),
           t = mix[x];
         const top = plane[a + l] * (1 - t) + plane[a + r] * t;
         const bottom = plane[b + l] * (1 - t) + plane[b + r] * t;
-        image[y * scanPixels + x] += weight * (top + (bottom - top) * (v - j));
+        image[y * pixels + x] += weight * (top + (bottom - top) * (v - j));
       }
     }
   }

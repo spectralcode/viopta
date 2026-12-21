@@ -575,6 +575,23 @@ function showAdaptive(image: ReturnType<typeof adaptiveImage>) {
   paint();
 }
 
+function showScans(results: Simulation["results"], span: number) {
+  const gain = selectField("scanGain");
+  const render = () =>
+    byId("enlargeScan")
+      .querySelectorAll("canvas")
+      .forEach((canvas, i) => {
+        const result = results[i] ?? results[0];
+        canvas.setAttribute(
+          "aria-label",
+          `Detector ${i + 1} · ${result.status}`,
+        );
+        drawSlide(canvas, { ...result, span }, +gain.value);
+      });
+  gain.onchange = render;
+  render();
+}
+
 function drawSlide(
   canvas: HTMLCanvasElement,
   result: ReturnType<typeof microscope>,
@@ -587,7 +604,8 @@ function drawSlide(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  const bitmap = ctx.createImageData(canvas.width, canvas.height);
+  const width = result.span ? Math.sqrt(result.image.length) : canvas.width;
+  const bitmap = ctx.createImageData(width, result.image.length / width);
   const data = bitmap.data;
   const nm = result.wavelengthNm;
   const tint = !nm
@@ -614,6 +632,9 @@ function drawSlide(
   ctx.putImageData(bitmap, 0, 0);
   if (result.span) {
     ctx.fillStyle = "white";
+    // Keep the scale bar and reticle sharp even over a coarser preview.
+    if (width < scanPixels)
+      ctx.drawImage(canvas, 0, 0, width, width, 0, 0, scanPixels, scanPixels);
     ctx.fillRect(16, scanPixels - 18, scanPixels / 8, 4);
     ctx.font = "bold 17px system-ui";
     ctx.fillText(result.span / 8 + " µm", 16, scanPixels - 26);
@@ -688,17 +709,40 @@ function showReadings(rows: Simulation["readings"]) {
   update();
 }
 
-// The volume scan can take several frames. Keep one job in flight and
-// let dirty represent the newest edit, so intermediate drags never queue.
+// Refine as soon as the edit is committed or the stage comes to rest.
+let stageTimer = 0;
+function endPreview() {
+  clearTimeout(stageTimer);
+  stageTimer = 0;
+}
+
 let solver: Worker | undefined;
 let canUseWorker = typeof Worker !== "undefined";
 function updateSimulation() {
   const project = { assemblies: items, table, measurement };
-  const volume = items.some(
+  const volume = items.find(
     (a) => a.optic === "Slide" && a.specimen !== "points",
   );
+  if (volume && canUseWorker && solver?.onmessage) return;
+  dirty = false;
+  const preview = stageTimer ? volume : undefined;
+  const layout = models;
+  function show(data: Simulation) {
+    // Let previews follow the drag, even when a newer position is pending.
+    // Only the final scan can replace the measurements and exported data.
+    if (preview) {
+      if (stageTimer && layout === models)
+        showScans(data.results, scanWidthUm(preview));
+    } else if (!dirty) display(data);
+  }
+  if (volume && (canUseWorker || preview)) {
+    byId("microscope").setAttribute("aria-busy", "true");
+    byId("microStatus").textContent = preview
+      ? "Live preview"
+      : "Updating scan…";
+    button("exportPaths").disabled = true;
+  }
   if (canUseWorker && volume) {
-    if (solver?.onmessage) return;
     try {
       solver ??= new ScanWorker({ name: "Confocal scan" });
       const active = solver;
@@ -710,14 +754,12 @@ function updateSimulation() {
       };
       active.onmessage = ({ data }: MessageEvent<Simulation>) => {
         active.onmessage = null;
-        if (solver === active && !dirty) display(data);
-        draw();
+        if (solver !== active) return;
+        show(data);
+        if (dirty) updateSimulation();
+        else if (!preview) draw();
       };
-      dirty = false;
-      active.postMessage([project, selected]);
-      byId("microscope").setAttribute("aria-busy", "true");
-      byId("microStatus").textContent = "Updating scan…";
-      button("exportPaths").disabled = true;
+      active.postMessage([project, selected, !!preview]);
       return;
     } catch {
       // Local browser policies can block workers. Run the same solver here.
@@ -726,8 +768,7 @@ function updateSimulation() {
   }
   solver?.terminate();
   solver = undefined;
-  dirty = false;
-  display(simulate(project, selected));
+  show(simulate(project, selected, !!preview));
 }
 
 function clearBeams() {
@@ -839,18 +880,7 @@ function display(result: Simulation) {
       " · " +
       (span || "16 × 10") +
       " µm";
-    const gain = selectField("scanGain");
-    const render = () =>
-      images.querySelectorAll("canvas").forEach((canvas, i) => {
-        const result = results[i] ?? results[0];
-        canvas.setAttribute(
-          "aria-label",
-          `Detector ${i + 1} · ${result.status}`,
-        );
-        drawSlide(canvas, { ...result, span }, +gain.value);
-      });
-    gain.onchange = render;
-    render();
+    showScans(results, span);
   }
 }
 function showScreen(
@@ -1548,6 +1578,7 @@ export function sync(
   active = measurement,
   rebuild = false,
 ) {
+  endPreview();
   if (measurement !== active) {
     sampleBeam = undefined;
     detector.show(undefined);
@@ -1663,6 +1694,14 @@ export function select(
   draw();
 }
 export function update(a: Assembly) {
+  endPreview();
+  if (a.optic === "Slide" && a.specimen !== "points") {
+    stageTimer = window.setTimeout(() => {
+      stageTimer = 0;
+      dirty = true;
+      draw();
+    }, 100);
+  }
   dirty = true;
   if (items[selected] === a) return draw();
   const next = replaceAssembly(items, selected, a);

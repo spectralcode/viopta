@@ -103,3 +103,28 @@ test("beam readings use the modeled envelope and optical length before display r
     assert.equal(Number(row.split(",")[column]), after[i].opticalPathLengthMm);
   assert.equal(beamCsv([]), "");
 });
+
+test("confocal previews track the stage and leave the final scan unchanged", () => {
+  const assemblies = exampleLayout("Confocal microscope");
+  const slide = assemblies.find((a) => a.optic === "Slide");
+  const scan = (preview = false) =>
+    simulate({ assemblies, table: defaultTable }, -1, preview).results[0];
+  const final = scan();
+  const live = scan(true);
+  assert.equal(live.span, final.span);
+  assert.ok(live.image.length < final.image.length);
+  assert.deepEqual(scan(), final);
+  // A positive lateral translation moves the center of fluorescence right.
+  function center({ image, span }) {
+    const width = Math.sqrt(image.length);
+    let sum = 0,
+      moment = 0;
+    for (let i = 0; i < image.length; i++) {
+      sum += image[i];
+      moment += (i % width) * image[i];
+    }
+    return (span * moment) / (sum * width);
+  }
+  slide.stageYUm = 10;
+  assert.ok(Math.abs(center(scan(true)) - center(live) - 10) < 0.5);
+});
