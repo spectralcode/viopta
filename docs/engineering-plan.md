@@ -4,6 +4,14 @@
 
 **Design goal** — A first-time user can build a Michelson interferometer in five minutes. Moving a mounted mirror takes one gesture. Every part remains editable.
 
+## Architecture
+
+The project owns the layout and settings. Catalog data defines part dimensions. Derive geometry from both. Examples are editable projects that use the same [simulation](../src/simulation.ts) as a blank table.
+
+Measurements use the tracer, which uses component data. Keep browser controls and rendering outside that chain. The [dependency test](../tests/layers.test.mjs) checks runtime imports. Return data that can be copied to a local worker and use it for the 3D view, readings and exports.
+
+Keep `viopta.html` self-contained. Measure an interaction before adding acceleration. Run the same calculation when workers are unavailable. Document assumptions in [Optical models](physics.md) as models change and add a reference test for each new prediction.
+
 ## Usability test
 
 Give five people familiar with optical tables a blank table, a target arm length and a diagram. Offer no instructions about controls. Aim for at least four to place a mounted optic on a beam in 30 seconds and get both returns on the screen in five minutes.
@@ -90,9 +98,11 @@ While editing, preview visual changes in the browser or run the closest test. Ch
 ## Release checks
 
 - Test the Michelson workflow, undo, redo, failed replacements, file recovery and round trips in Chromium, Firefox and WebKit. Check mouse and trackpad behavior on hardware.
-- Run the tests and production build. Check cold load, file size, all examples, [subdirectory deployment](https://vite.dev/guide/static-deploy) and the offline build.
+- Run the tests and production build. Verify that a confocal scan gives the same final signal with workers enabled and blocked. Check cold load, file size, all examples, [subdirectory deployment](https://vite.dev/guide/static-deploy) and the offline build.
 
 ## Future work
+
+Start with a measurable question. Extend the existing model, check a reference case and expose the result through the same controls for custom projects and examples. During review, identify what the change simplified.
 
 - Match arm lengths at the mirror faces while respecting locked parts. Preview changes to multiple assemblies before changing their beam height together.
 - Add custom boxes and cylinders with connector clearance. Flag unknown mounting details.
