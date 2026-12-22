@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { Vector3 as V } from "three";
 import * as C from "cannon-es";
 import { assemblyFor, leafOct, michelson } from "../src/builder.ts";
+import { defaultTable } from "../src/catalog.ts";
 import { makeAssembly, makeTable, dispose } from "../src/hardware.ts";
 import { pulseTable } from "../src/pulse.ts";
 import { reactions } from "../src/jokes.ts";
+import { simulate } from "../src/simulation.ts";
 import { shine } from "../src/walk.ts";
 
 function strikes(items) {
@@ -44,6 +46,24 @@ test("a pulse visits the lens and splitter once before splitting equally between
     strikes([...rig, filter]).map((h) => h.hit),
     [rig[5], filter],
   );
+});
+
+test("knocking away the stage mirror leaves one arm illuminated and the other open", () => {
+  const items = michelson();
+  const roots = items.map((a) => makeAssembly(a, false).root);
+  let changes = 0;
+  const sandbox = pulseTable(C, items, roots, [], () => changes++);
+  sandbox.strike(strikes(items).find((h) => h.hit === items[0]));
+  for (let i = 0; i < 30; i++) sandbox.step(1 / 60);
+  assert.equal(changes, 1);
+  const { paths, screens } = simulate({
+    table: defaultTable,
+    assemblies: sandbox.fixed(),
+  });
+  assert.equal(screens[0].paths.length, 1);
+  assert.equal(screens[0].pairs.length, 0);
+  assert.ok(paths.some((b) => b.path.at(-1).x === defaultTable.width));
+  roots.forEach(dispose);
 });
 
 test("an off-center pulse tumbles the lens into its neighbors without editing the project", () => {

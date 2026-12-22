@@ -503,7 +503,7 @@ function paintGhost(result: ReturnType<typeof ghostImage>) {
     .join("\n");
 }
 
-function showFibers() {
+function showFibers(items: Assembly[]) {
   const hub = items.find((a) => a.optic === "Coupler");
   if (!hub) return;
   const port = (a: Assembly, x: number, y: number) =>
@@ -851,8 +851,10 @@ export function prepareScan({ assemblies, table, measurement }: ScanProject) {
   }
 }
 function updateSimulation() {
-  const project = { assemblies: items, table, measurement };
-  const volume = items.find(
+  const project: ScanProject = sandbox?.loose.size
+    ? { assemblies: sandbox.fixed(), table, measurement: "Off" }
+    : { assemblies: items, table, measurement };
+  const volume = project.assemblies.find(
     (a) => a.optic === "Slide" && a.specimen !== "points",
   );
   if (openingScan && volume) {
@@ -900,6 +902,12 @@ function clearBeams() {
 function display(result: Simulation, pendingVolume?: Assembly) {
   clearBeams();
   for (const beam of result.paths) showPath(beam);
+  if (result.ao) showFibers(sandbox?.fixed() ?? items);
+  // The sandbox has its own part indices. Update the physical screens only.
+  if (sandbox?.loose.size) {
+    for (const screen of result.screens) paintScreen(screen, mipmaps());
+    return;
+  }
   if (pendingVolume)
     return showScans(result.results, scanWidthUm(pendingVolume));
   byId("microscope").removeAttribute("aria-busy");
@@ -910,7 +918,6 @@ function display(result: Simulation, pendingVolume?: Assembly) {
   showReadings(result);
   detector.show(undefined);
   if (result.trap) showTrap(result.trap);
-  if (result.ao) showFibers();
   if (result.adaptive) showAdaptive(result.adaptive);
   showInstruments(result);
   if (result.ghost) showGhost(result.ghost);
@@ -1011,7 +1018,7 @@ function showScreen(
   active: boolean,
   screenLevels: HTMLCanvasElement[],
 ) {
-  const { lights, screen, horizontal } = result;
+  const { lights } = result;
   const nm =
     [...new Set(lights.map((l) => l.wavelengthNm))].join(" + ") + " nm";
   const falseColor = lights.some((l) => spectrum(l.wavelengthNm).falseColor);
@@ -1021,20 +1028,27 @@ function showScreen(
       : "Interferogram · " + nm + (falseColor ? " · false color" : "");
     detector.show(result);
   }
+  const power = paintScreen(result, screenLevels);
+  reading(
+    items[result.index],
+    power,
+    result.paths.length ? nm + " · Full screen estimate" : "No light",
+    power / (lights.reduce((sum, l) => sum + output(l), 0) || 1),
+  );
+}
+function paintScreen(
+  result: Simulation["screens"][number],
+  screenLevels: HTMLCanvasElement[],
+) {
+  const { screen, horizontal } = result;
   // Filter the full screen at each mip level before the GPU blends between them.
-  screenLevels.forEach((level, i) => {
+  const power = expose(screenLevels[0], result);
+  for (let i = 1; i < screenLevels.length; i++) {
+    const level = screenLevels[i];
     const n = level.width;
-    if (n >= 32) {
-      const power = expose(level, result);
-      if (!i)
-        reading(
-          items[result.index],
-          power,
-          result.paths.length ? nm + " · Full screen estimate" : "No light",
-          power / (lights.reduce((sum, l) => sum + output(l), 0) || 1),
-        );
-    } else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
-  });
+    if (n >= 32) expose(level, result);
+    else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
+  }
   const texture = new T.CanvasTexture(screenLevels[0]);
   texture.mipmaps = screenLevels;
   texture.generateMipmaps = false;
@@ -1054,6 +1068,7 @@ function showScreen(
     .copy(screen)
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
   beams.add(monitor);
+  return power;
 }
 let fullDepth = false;
 function showLine(image: NonNullable<Simulation["line"]>) {
@@ -2316,7 +2331,6 @@ export function firstPersonView(
 ) {
   const returns: BeamSegment[] = [];
   updateGlare = () => {
-    if (!beams.visible) return onBeam(undefined, false);
     const reflected = !sandbox ? beamSpot(walkCamera, returns) : undefined;
     onBeam(reflected ?? beamSpot(walkCamera, beamSegments), !!reflected);
   };
@@ -2335,7 +2349,13 @@ export function firstPersonView(
     laser.clear();
     returns.length = 0;
   }
+  function refreshOptics() {
+    // A pending scan may still include a part that just moved or was restored.
+    shown = submitted;
+    requestSimulation();
+  }
   function equip(engine?: Physics) {
+    if (sandbox?.loose.size) refreshOptics();
     sandbox?.restore();
     sandbox = engine
       ? pulseTable(
@@ -2343,9 +2363,9 @@ export function firstPersonView(
           items,
           models.map((m) => m.root),
           surface.screws,
+          refreshOptics,
         )
       : undefined;
-    beams.visible = true;
     for (const effect of effects) effect.step(Infinity);
     effects = [];
     clearLaser();
@@ -2423,7 +2443,6 @@ export function firstPersonView(
       cooldown = Math.max(0, cooldown - dt);
       effects = effects.filter((effect) => effect.step(dt));
       const moving = sandbox.step(dt);
-      if (sandbox.loose.size) beams.visible = false;
       if (moving) renderer.shadowMap.needsUpdate = real;
       return !!(moving || effects.length || cooldown);
     },

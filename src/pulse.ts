@@ -31,6 +31,7 @@ export function pulseTable(
   items: Assembly[],
   roots: T.Group[],
   screws: T.Group[] = [],
+  onRelease?: () => void,
 ) {
   const { Body, Box, Vec3 } = C;
   const world = new C.World({
@@ -92,10 +93,17 @@ export function pulseTable(
   for (const screw of screws) screw.visible = true;
   const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
+  const fixed = () => items.filter((a) => !loose.has(a));
+  function release(item: Assembly) {
+    if (loose.has(item)) return;
+    loose.add(item);
+    onRelease?.();
+  }
   const rotation = new T.Quaternion();
   let active = false;
   return {
     loose,
+    fixed,
     fallen,
     get vaporized() {
       return screws.length > 0 && screws.every((s) => !s.visible);
@@ -112,9 +120,8 @@ export function pulseTable(
     ) {
       // Dislodged hardware can still take a direct hit, but its old optical
       // surface must no longer redirect pulses from an empty position.
-      const fixed = items.filter((a) => !loose.has(a));
       const hits = new Map<Assembly | T.Group | undefined, SurfaceHit>();
-      const rays = shine(shot, fixed, metal, (strike) => {
+      const rays = shine(shot, fixed(), metal, (strike) => {
         const screw =
           strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
         if (screw) {
@@ -146,7 +153,7 @@ export function pulseTable(
         members.some((p) => p.item === hit),
       );
       if (!group) return;
-      for (const { item } of group.members) loose.add(item);
+      for (const { item } of group.members) release(item);
       const { body } = group;
       const force = (kind === "mirror" ? 345 : 620) * Math.sqrt(fraction);
       const arm = new Vec3(point.x, point.y, point.z).vsub(body.position);
@@ -171,7 +178,7 @@ export function pulseTable(
         if (body.sleepState !== Body.SLEEPING) active = true;
         rotation.copy(body.quaternion);
         for (const { root, position, rotation: original, item } of members) {
-          loose.add(item);
+          release(item);
           if (body.position.z < 0) fallen.add(item);
           root.position
             .subVectors(position, center)
