@@ -17,7 +17,8 @@ import {
 } from "../src/builder.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
-import { Vector3 as V, Raycaster } from "three";
+import { Vector3 as V, Ray, Raycaster, Mesh, SphereGeometry } from "three";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { makeAssembly, dispose } from "../src/hardware.ts";
 import { nearest } from "../src/interference.ts";
 import { footprint, rotate, overlaps } from "../src/catalog.ts";
@@ -103,6 +104,31 @@ test("local STL keeps its triangles and open space in a saved project", () => {
   assert.throws(() => stlPart("Broken", data.slice(0, 110)));
   part.custom.vertices[0] = 1e6;
   assert.throws(() => roundTrip([part]));
+});
+
+test("detailed STL rays skip distant triangles without changing the nearest surface", (t) => {
+  const mesh = new Mesh(new SphereGeometry(60, 100, 50));
+  const data = new STLExporter().parse(mesh, { binary: true });
+  const part = stlPart("Sphere", data.buffer);
+  const vertices = part.custom.vertices.slice();
+  const ray = (y, x = 0) =>
+    nearest(new V(x, part.yMm + y, 105), new V(1, 0, 0), 300, [part]);
+  const calls = t.mock.method(Ray.prototype, "intersectTriangle");
+  assert.equal(ray(52.5).kind, "clear");
+  assert.ok(
+    Math.abs(ray(0).distance - (part.xMm - Math.sqrt(60 ** 2 - 45 ** 2))) < 0.1,
+  );
+  assert.ok(ray(0, part.xMm).distance < 40);
+  part.xMm += 50;
+  part.baseRotationRad = Math.PI / 2;
+  assert.ok(
+    Math.abs(ray(0).distance - (part.xMm - Math.sqrt(60 ** 2 - 45 ** 2))) < 0.1,
+  );
+  assert.ok(
+    calls.mock.callCount() < 1000,
+    "four rays through a 9,800-triangle bounding box",
+  );
+  assert.deepEqual(part.custom.vertices, vertices);
 });
 
 test("a build plan counts shared hardware once and locates missing fasteners", () => {

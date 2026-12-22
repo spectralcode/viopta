@@ -17,6 +17,7 @@ import {
   retard,
   splitField,
 } from "./polarization.ts";
+import { mechanicalHit } from "./mechanical.ts";
 import { amplitudeAt, spatialField } from "./wave.ts";
 import {
   ghostPlane,
@@ -772,46 +773,6 @@ function detectorHit(
   return { distance };
 }
 
-function mechanicalHit(a: Assembly, p: V, d: V) {
-  const { width, depth, vertices } = a.custom!;
-  const angle = -(a.baseRotationRad ?? 0);
-  const ray = new Ray(
-    p
-      .clone()
-      .sub(new V(a.xMm, a.yMm, 0))
-      .applyAxisAngle(axis, angle),
-    d.clone().applyAxisAngle(axis, angle),
-  );
-  const point = new V();
-  if (
-    !ray.intersectBox(
-      new Box3(
-        new V(-width / 2, -depth / 2, 0),
-        new V(width / 2, depth / 2, a.heightMm),
-      ),
-      point,
-    )
-  )
-    return Infinity;
-  if (!vertices) return point.distanceTo(ray.origin);
-  const u = new V(),
-    v = new V(),
-    w = new V();
-  let distance = Infinity;
-  for (let j = 0; j < vertices.length; j += 9)
-    if (
-      ray.intersectTriangle(
-        u.fromArray(vertices, j),
-        v.fromArray(vertices, j + 3),
-        w.fromArray(vertices, j + 6),
-        false,
-        point,
-      )
-    )
-      distance = Math.min(distance, point.distanceTo(ray.origin));
-  return distance;
-}
-
 // Prepare the fixed surfaces once for all rays in this trace.
 function surface(a: Assembly) {
   const type = opticType(a.optic);
@@ -892,7 +853,7 @@ function nextHit(
     if (a === skip && a.optic !== "Roof") continue;
     if (a.optic === "Flip" && a.flipOut) continue;
     if (a.custom) {
-      const t = mechanicalHit(a, p, d);
+      const t = mechanicalHit(a, p, d, distance);
       if (t > 0.001 && t < distance) select(a, t, "Mechanical part");
       continue;
     }
