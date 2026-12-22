@@ -34,12 +34,8 @@ import {
   carriage,
   directions,
   defaultTable,
-  objectives,
-  isObjective,
   isPlate,
   isolationTable,
-  optics,
-  focalLength,
   foldMirror,
   replaceAssembly,
   snap,
@@ -67,7 +63,7 @@ import {
 import type { Measurement } from "./builder";
 import { scanSize, type microscope } from "./microscope";
 import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
-import { focusingChoices, partOwner, previewId } from "./parts";
+import { partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
 import { createDetector, expose, formatPower, formatSignal } from "./detector";
 import { csv } from "./files";
@@ -400,32 +396,6 @@ function reading(
   if (fraction === undefined) row.style.removeProperty("--level");
   else row.style.setProperty("--level", Math.min(100, 100 * fraction) + "%");
 }
-export let sampleBeam:
-  | { source: Assembly; branch: string; lens?: Assembly; stop: string }
-  | undefined;
-function showFocusingOptic() {
-  const lens = sampleBeam?.lens;
-  const field = selectField("objective");
-  field.parentElement!.hidden = !lens;
-  button("refocus").hidden = !lens || sampleBeam?.stop !== "Fluorescent sample";
-  if (!lens) return;
-  field.replaceChildren();
-  for (const a of focusingChoices(lens)) {
-    const id = a.optic;
-    const label = isObjective(id)
-      ? `${objectives[id].magnification}× · NA ${objectives[id].na}`
-      : `${optics[id].name.replace(" lens", "")} · ${focalLength(a)} mm`;
-    const option = new Option(label, id);
-    option.title =
-      id === "Generic"
-        ? "Ideal thin lens"
-        : `Ref. ${id} · ${optics[id].description}`;
-    field.add(option);
-  }
-  field.value = lens.optic!;
-}
-
-export let ghostDelay = 0;
 const ghostMode = selectField("ghostMode");
 const ghostCanvas = byId("ghostImage") as HTMLCanvasElement;
 ghostCanvas.width = ghostCanvas.height = bins;
@@ -455,7 +425,6 @@ function paintGhost(result: ReturnType<typeof ghostImage>) {
     field,
     gatePs,
   } = result;
-  ghostDelay = delay;
   const mode = ghostMode.value;
   const { image, max } = ghostPixels(result, mode);
   const ctx = ghostCanvas.getContext("2d")!;
@@ -900,6 +869,10 @@ function clearBeams() {
   beams.clear();
   beamSegments.length = 0;
 }
+let report: (result?: Simulation) => void;
+export function onMeasurement(receive: typeof report) {
+  report = receive;
+}
 function display(result: Simulation, pendingVolume?: Assembly) {
   clearBeams();
   for (const beam of result.paths) showPath(beam);
@@ -913,7 +886,8 @@ function display(result: Simulation, pendingVolume?: Assembly) {
     return showScans(result.results, scanWidthUm(pendingVolume));
   byId("microscope").removeAttribute("aria-busy");
   button("exportPaths").disabled = false;
-  const { focus, results } = result;
+  report(result);
+  const { results } = result;
   paths.hidden = !result.hasSource;
   byId("beamReadout").hidden = paths.hidden;
   showReadings(result);
@@ -922,12 +896,6 @@ function display(result: Simulation, pendingVolume?: Assembly) {
   if (result.adaptive) showAdaptive(result.adaptive);
   showInstruments(result);
   if (result.ghost) showGhost(result.ghost);
-  sampleBeam = focus && {
-    source: items[focus.source],
-    branch: focus.branch,
-    lens: items[focus.lens],
-    stop: focus.stop,
-  };
   const stageMm = items.find((a) => a.stageMm !== undefined)?.stageMm;
   if (stageMm !== undefined)
     byId("stagePosition").textContent =
@@ -983,7 +951,6 @@ function display(result: Simulation, pendingVolume?: Assembly) {
     }
   });
   if (!byId("microscope").hidden) {
-    showFocusingOptic();
     byId("slideScan").hidden = !sample || !sensors.length;
     const multiple = sensors.length > 1;
     const images = byId("enlargeScan");
@@ -1765,8 +1732,8 @@ export function sync(
   const replacing = list.every((part, i) => part !== items[i]);
   openingScan =
     active === "Confocal image" && (measurement !== active || replacing);
+  if (replacing || measurement !== active) report();
   if (measurement !== active) {
-    sampleBeam = undefined;
     detector.show(undefined);
     clearBeams();
     byId("beamReadout").hidden = true;

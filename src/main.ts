@@ -414,10 +414,49 @@ function commit(next: Project, moved?: Assembly) {
   notice();
   refresh(moved);
 }
+// Keep only the measurements needed for editing. A preview or unfinished
+// scan must not assign its component indices to the saved layout.
+let sampleBeam:
+  | { source: Assembly; branch: string; lens?: Assembly; stop: string }
+  | undefined;
+let ghostDelay = 0;
+view.onMeasurement((result) => {
+  if (placing) return;
+  const focus = result?.focus;
+  const items = project.assemblies;
+  ghostDelay = result?.ghost?.delay ?? 0;
+  sampleBeam = focus && {
+    source: items[focus.source],
+    branch: focus.branch,
+    lens: items[focus.lens],
+    stop: focus.stop,
+  };
+
+  if (byId("microscope").hidden) return;
+  const lens = sampleBeam?.lens;
+  const field = select("objective");
+  field.parentElement!.hidden = !lens;
+  button("refocus").hidden = !lens || sampleBeam?.stop !== "Fluorescent sample";
+  if (!lens) return;
+  field.replaceChildren();
+  for (const a of focusingChoices(lens)) {
+    const id = a.optic;
+    const label = isObjective(id)
+      ? `${objectives[id].magnification}× · NA ${objectives[id].na}`
+      : `${optics[id].name.replace(" lens", "")} · ${focalLength(a)} mm`;
+    const option = new Option(label, id);
+    option.title =
+      id === "Generic"
+        ? "Ideal thin lens"
+        : `Ref. ${id} · ${optics[id].description}`;
+    field.add(option);
+  }
+  field.value = lens.optic!;
+});
 function updatePart(part: Assembly, next: Assembly, moved = false) {
   const index = project.assemblies.indexOf(part);
   const assemblies = replaceAssembly(project.assemblies, index, next);
-  const beam = view.sampleBeam;
+  const beam = sampleBeam;
   if (
     beam &&
     part.optic !== next.optic &&
@@ -433,7 +472,7 @@ function updatePart(part: Assembly, next: Assembly, moved = false) {
   commit({ ...project, assemblies }, moved ? next : undefined);
 }
 select("objective").onchange = () => {
-  const lens = view.sampleBeam?.lens;
+  const lens = sampleBeam?.lens;
   if (!lens) return;
   const next = focusingChoices(lens).find(
     (a) => a.optic === select("objective").value,
@@ -442,7 +481,7 @@ select("objective").onchange = () => {
   if (next && project.assemblies.includes(lens)) updatePart(lens, next);
 };
 button("refocus").onclick = () => {
-  const beam = view.sampleBeam;
+  const beam = sampleBeam;
   if (!beam) return;
   const assemblies = refocus(beam, project.assemblies, project.table);
   if (assemblies === project.assemblies)
@@ -1007,7 +1046,7 @@ function replacements(key: string) {
         ? `<p>The ${galvo.bracketMm} mm square bracket and motor stand ${galvo.lengthMm} mm tall. An offset plate centers the mirror over the post. Allow ${galvo.lengthMm - galvo.axisMm} mm above the beam for the motor.</p>`
         : `<p>${part.id} is the only compatible mount in this catalog. Choose a different support for this optic.</p>`,
     );
-  const focusing = key === "optic" && view.sampleBeam?.lens === a;
+  const focusing = key === "optic" && sampleBeam?.lens === a;
   for (const b of alternatives(a, key, focusing)) {
     const info = partList(b).find((p) => p.key === key)!;
     const range = travel(b);
@@ -2071,7 +2110,7 @@ function inspectAssembly(a: Assembly, list: string) {
       button("matchDelay").onclick = () =>
         edit({
           ...a,
-          delayPs: clamp(Math.round(view.ghostDelay), ...settingLimits.delayPs),
+          delayPs: clamp(Math.round(ghostDelay), ...settingLimits.delayPs),
         });
       setting(a, "delayPs", "Delay", "ps");
       setting(a, "gatePs", "Coincidence window", "ps");
