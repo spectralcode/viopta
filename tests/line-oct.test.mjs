@@ -1,12 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Vector3 } from "three";
-import {
-  lineOct,
-  nextPart,
-  automaticMeasurement,
-  alignmentDiffuser,
-} from "../src/builder.ts";
+import { nextPart, alignmentDiffuser } from "../src/alignment.ts";
+import { lineOct, automaticMeasurement } from "../src/builder.ts";
 import {
   lensAlignment,
   traceBranches,

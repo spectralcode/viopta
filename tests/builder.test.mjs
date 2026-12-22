@@ -7,14 +7,8 @@ import {
   mirrorOffsetMm,
   standardAssembly,
 } from "../src/catalog.ts";
-import {
-  matchArms,
-  michelson,
-  oct,
-  assemblyFor,
-  nextPart,
-  placement,
-} from "../src/builder.ts";
+import { matchArms, nextPart } from "../src/alignment.ts";
+import { michelson, oct, assemblyFor, placement } from "../src/builder.ts";
 import {
   incident,
   pattern,

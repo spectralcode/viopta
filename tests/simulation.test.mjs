@@ -1,4 +1,4 @@
-import { csv } from "../src/project.ts";
+import { csv } from "../src/files.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

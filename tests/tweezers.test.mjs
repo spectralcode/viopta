@@ -2,11 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Raycaster, Vector3 as V } from "three";
 import { nearest } from "../src/interference.ts";
-import {
-  automaticMeasurement,
-  exampleLayout,
-  nextPart,
-} from "../src/builder.ts";
+import { nextPart } from "../src/alignment.ts";
+import { automaticMeasurement, exampleLayout } from "../src/builder.ts";
 import {
   directions,
   fitsTable,

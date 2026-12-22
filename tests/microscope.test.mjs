@@ -12,7 +12,8 @@ import {
   rotate,
   xyzStage,
 } from "../src/catalog.ts";
-import { confocal, nextPart } from "../src/builder.ts";
+import { nextPart } from "../src/alignment.ts";
+import { confocal } from "../src/builder.ts";
 import { focusingChoices } from "../src/parts.ts";
 import { dispose, makeAssembly } from "../src/hardware.ts";
 import {

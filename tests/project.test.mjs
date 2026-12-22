@@ -1,4 +1,5 @@
-import { assemblyPlan, drawing } from "../src/parts.ts";
+import { drawing, stlPart } from "../src/files.ts";
+import { assemblyPlan } from "../src/parts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -24,7 +25,6 @@ import { nearest } from "../src/interference.ts";
 import { footprint, rotate, overlaps } from "../src/catalog.ts";
 import {
   mechanicalPart,
-  stlPart,
   parseProject,
   serializeProject,
 } from "../src/project.ts";
@@ -150,7 +150,7 @@ test("a build plan counts shared hardware once and locates missing fasteners", (
   assert.equal(plan.steps[0].holes.length, 0);
   assert.match(plan.warnings[0], /0 of 2/);
   assert.equal(plan.rows.find((p) => p.part === "Socket screws").quantity, 2);
-  const svg = drawing(project);
+  const svg = drawing(plan);
   assert(
     svg.includes(table.width + " mm") && svg.includes(table.depth + " mm"),
   );

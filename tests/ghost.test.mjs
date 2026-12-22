@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  automaticMeasurement,
-  ghostImaging,
-  nextPart,
-} from "../src/builder.ts";
+import { nextPart } from "../src/alignment.ts";
+import { automaticMeasurement, ghostImaging } from "../src/builder.ts";
 import { defaultTable, fitsTable, overlaps, travel } from "../src/catalog.ts";
 import { bins, ghostImage, ghostPixels } from "../src/ghost.ts";
 import { traceBranches } from "../src/interference.ts";

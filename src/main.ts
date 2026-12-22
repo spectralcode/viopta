@@ -74,11 +74,10 @@ import {
   secondChannel,
   validBand,
 } from "./channels";
+import { matchArms, alignmentDiffuser, nextPart, stepName } from "./alignment";
 import {
   instruments,
   assemblyFor,
-  matchArms,
-  alignmentDiffuser,
   isInstrument,
   instrumentName,
   uniquePart,
@@ -92,12 +91,11 @@ import {
   type Example,
   automaticMeasurement,
   measurements,
-  nextPart,
-  stepName,
   alignToBeam,
   type Measurement,
   type Instrument,
 } from "./builder";
+import { drawing, csv, stlPart, triangleLimit, maxStlMB } from "./files";
 import { icon, decorate } from "./icons";
 import {
   alternatives,
@@ -106,17 +104,14 @@ import {
   opticList,
   partList,
   assemblyPlan,
-  drawing,
   partOwner,
   previewPart,
   previewKey,
 } from "./parts";
 import {
   mechanicalPart,
-  stlPart,
   parseProject,
   serializeProject,
-  csv,
   type Project,
 } from "./project";
 import {
@@ -820,7 +815,7 @@ function customPart() {
   addMenu(`<form id="block"><label class="number">Name <input id="partName" value="Spacer" maxlength="60" required></label>
  ${["Width", "Depth", "Height"].map((key) => '<label class="number">' + key + ' <input id="part' + key + '" type="number" value="25" min="0.01" max="3000" step="any" required> mm</label>').join("")}
  <button class="primary">Place block</button></form>
- <h3>Local CAD</h3><p>STL in millimeters, Z up. The part rests on the table. Maximum 10,000 triangles and 5 MB. Check its mounting separately.</p>
+ <h3>Local CAD</h3><p>STL in millimeters, Z up. The part rests on the table. Maximum ${triangleLimit} and ${maxStlMB} MB. Check its mounting separately.</p>
  <input aria-label="Import local STL" id="stl" type="file" accept=".stl"><p class="warn" id="partError"></p>`);
   const error = (e: unknown) =>
     (byId("partError").textContent =
@@ -845,7 +840,8 @@ function customPart() {
     const file = stl.files?.[0];
     if (!file) return;
     try {
-      if (file.size > 5e6) throw new Error("Choose an STL under 5 MB.");
+      if (file.size > maxStlMB * 1e6)
+        throw new Error("Choose an STL up to " + maxStlMB + " MB.");
       const data = await file.arrayBuffer();
       if (!stl.isConnected) return;
       const name = file.name
@@ -2798,13 +2794,14 @@ button("saveProject").onclick = () => {
 button("plan").onclick = () => {
   cancelPlacement();
   menu("Assembly plan");
-  const { steps, rows, warnings } = assemblyPlan(project);
+  const plan = assemblyPlan(project);
+  const { steps, rows, warnings } = plan;
   if (!steps.length) return addMenu("<p>Add a part to start your plan.</p>");
   addMenu(
     '<button class="primary" id="drawing">Top view · SVG</button><button id="bom">Parts list · CSV</button><p>Quantities include required mounting hardware. Kit parts include their internal hardware. Verify threads, screw lengths and clearances before assembly.</p>',
   );
   button("drawing").onclick = () =>
-    downloadText("viopta-layout.svg", drawing(project), "image/svg+xml");
+    downloadText("viopta-layout.svg", drawing(plan), "image/svg+xml");
   button("bom").onclick = () =>
     downloadText("viopta-parts.csv", csv(rows), "text/csv;charset=utf-8");
   if (warnings.length) {

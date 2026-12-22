@@ -70,7 +70,7 @@ import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
 import { createDetector, expose, formatPower, formatSignal } from "./detector";
-import { csv } from "./project";
+import { csv } from "./files";
 import type { balanced } from "./oct";
 
 import { cageSlide } from "./kit";

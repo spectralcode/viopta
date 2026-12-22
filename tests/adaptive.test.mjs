@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adaptiveOct, aoTable, nextPart, placement } from "../src/builder.ts";
+import { nextPart } from "../src/alignment.ts";
+import { adaptiveOct, aoTable, placement } from "../src/builder.ts";
 import { snap } from "../src/catalog.ts";
 import { adaptiveImage, pixels } from "../src/adaptive.ts";
 import { adaptivePaths } from "../src/interference.ts";

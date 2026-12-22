@@ -11,7 +11,8 @@ import {
   travel,
   turnAssembly,
 } from "../src/catalog.ts";
-import { leafOct, oct, nextPart, placement } from "../src/builder.ts";
+import { nextPart } from "../src/alignment.ts";
+import { leafOct, oct, placement } from "../src/builder.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { glassIndex } from "../src/source.ts";
 import { plotLine } from "../src/plot.ts";
