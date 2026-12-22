@@ -126,6 +126,31 @@ export const secret = [
   "Only dust remains. So much for the cleanroom.",
 ];
 
+const comboTitles = [
+  "Two-photon absorption",
+  "Third-harmonic generation",
+  "Four-wave mixing",
+];
+const comboLines = jokes([
+  ["Interesting…", "Reproducible!", "Publishable!"],
+  [
+    "Pump–probe experiment.",
+    "Pump–pump–probe experiment.",
+    "Where’s the probe?!",
+  ],
+  [
+    "Optical levitation!",
+    "Stable optical trapping!",
+    "Nobel Prize in Physics!",
+  ],
+  ["Again!", "AGAIN!", "Please remember this is a scientific instrument."],
+  [
+    "Two hits.",
+    "Three hits.",
+    "Have you considered a career in experimental physics?",
+  ],
+]);
+
 const screwJoke = jokes([
   "Finally got that screw out of there!",
   "Technically, the screw has been removed.",
@@ -180,6 +205,7 @@ export function reactions(items: Assembly[]) {
     mirrors.length === 2 &&
     items.some((a) => a.role === "Beam splitter") &&
     items.some((a) => a.role === "Screen");
+  let sequence: string[] = [];
   let misses = 0,
     tableHits = 0,
     fallen = 0,
@@ -187,12 +213,20 @@ export function reactions(items: Assembly[]) {
     last = "",
     both = false;
   return {
-    shot(hits: SurfaceHit[], dislodged: number) {
+    shot(hits: SurfaceHit[], dislodged: number, combo = 0) {
       loose = dislodged;
       const targets = hits.filter((h) => h.hit);
       misses = hits.length ? 0 : misses + 1;
       tableHits =
         hits.length === 1 && hits[0].kind === "Table" ? tableHits + 1 : 0;
+      if (combo === 2) sequence = comboLines();
+      if (combo === 5)
+        return ["High-impact research", "Five impacts. Zero citations."];
+      if (combo > 1) {
+        const i = combo - 2;
+        if (comboTitles[i]) return [comboTitles[i], sequence[i]];
+        return;
+      }
       if (hits.some((h) => h.kind === "Screw")) return screwJoke();
       if (!hits.length)
         return misses % 5 === 0

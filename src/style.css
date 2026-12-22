@@ -2216,12 +2216,36 @@ body.walking :is(header, aside, footer),
   width: max-content;
   gap: 16px;
   padding: 14px 20px;
-  border-color: #ffcd52;
+  --award: #ffcd52;
+  border-color: var(--award);
   background: linear-gradient(110deg, #3b3020, #101923 42%);
 }
+#achievement[data-combo] {
+  top: calc(50% + 32px);
+  background: #101923f5;
+  padding: 10px 16px;
+  max-width: min(92%, 380px);
+}
+#achievement[data-combo="2"] {
+  --award: white;
+}
+#achievement[data-combo="3"] {
+  --award: #ff9736;
+}
+#achievement[data-combo]::before {
+  content: attr(data-combo) "×";
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--award);
+}
+#achievement[data-combo] .icon,
+#awardKind:empty {
+  display: none;
+}
 #achievement .icon,
+#achievement[data-combo] #awardTitle,
 #awardKind {
-  color: #ffcd52;
+  color: var(--award);
 }
 #achievement .icon {
   width: 36px;
@@ -2572,6 +2596,12 @@ body.walking :is(header, aside, footer),
   bottom: max(24%, 200px);
 }
 @media (orientation: landscape) {
+  #walk.touch #achievement[data-combo] {
+    left: calc(50% - 20px);
+    max-width: min(380px, max(220px, 100% - 320px));
+    gap: 10px;
+    padding: 8px 10px;
+  }
   .walking #walk.touch ~ #message {
     bottom: 8%;
     max-width: max(180px, 100% - 360px);

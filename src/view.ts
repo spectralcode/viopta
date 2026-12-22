@@ -2495,7 +2495,8 @@ export function firstPersonView(
     },
     step(dt: number) {
       if (!sandbox) return false;
-      cooldown = Math.max(0, cooldown - dt);
+      // Recharge twice as fast while the last target is in flight.
+      cooldown = Math.max(0, cooldown - dt * (sandbox.airborne ? 2 : 1));
       effects = effects.filter((effect) => effect.step(dt));
       const moving = sandbox.step(dt);
       if (moving) renderer.shadowMap.needsUpdate = real;
@@ -2643,6 +2644,7 @@ export function firstPersonView(
         charge,
         returned,
         hits: pulse?.hits ?? [],
+        combo: pulse?.combo ?? 0,
       };
     },
     exit() {

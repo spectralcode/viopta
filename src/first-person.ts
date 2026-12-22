@@ -171,14 +171,21 @@ export function firstPerson(editor: {
     clearTimeout(awardTimer);
     award.hidden = true;
   }
-  function celebrate(secret: boolean) {
-    const [title, subtitle] = secret ? jokes.secret : jokes.achievement();
+  function showAward([title, subtitle]: string[], secret: boolean, combo = 0) {
+    clearTimeout(awardTimer);
+    if (combo) award.dataset.combo = String(combo);
+    else delete award.dataset.combo;
     byId("awardKind").textContent = secret
       ? "Secret achievement"
-      : "Achievement unlocked";
+      : combo
+        ? ""
+        : "Achievement unlocked";
     byId("awardTitle").textContent = title;
     byId("awardText").textContent = subtitle;
     award.hidden = false;
+    const interim = combo && !secret;
+    awardTimer = window.setTimeout(hideAward, interim ? 1800 : 4500);
+    if (interim) return;
     view.celebrate();
     if (sound) {
       const ctx = sound;
@@ -194,7 +201,6 @@ export function firstPerson(editor: {
         note.stop(t + 0.55);
       });
     }
-    awardTimer = window.setTimeout(hideAward, 4500);
   }
 
   function reset() {
@@ -273,6 +279,7 @@ export function firstPerson(editor: {
       tone.start();
       tone.stop(now + 0.7);
     }
+    if (aim.combo < 2 && award.dataset.combo) award.hidden = true;
     if (aim.returned) {
       editor.notice("Nobel Prize in finding out.");
       respawn = performance.now() + 1650;
@@ -285,8 +292,15 @@ export function firstPerson(editor: {
           1950,
         );
     } else {
-      const line = reactions.shot(aim.hits, scene.sandbox!.loose.size);
-      if (line) editor.notice(line);
+      const line = reactions.shot(
+        aim.hits,
+        scene.sandbox!.loose.size,
+        aim.combo,
+      );
+      if (Array.isArray(line)) {
+        editor.notice();
+        showAward(line, aim.combo === 5, aim.combo);
+      } else if (line) editor.notice(line);
     }
   }
 
@@ -420,12 +434,16 @@ export function firstPerson(editor: {
     const sandbox = scene.sandbox;
     if (sandbox && !respawn && !reply) {
       const line = reactions.motion(sandbox.fallen, sandbox.loose.size);
-      if (line) editor.notice(line);
+      if (line && award.hidden) editor.notice(line);
       const next = sandbox.empty ? (sandbox.vaporized ? 2 : 1) : 0;
       if (next > level) {
         level = next;
+        const secret = next === 2;
         clearTimeout(awardTimer);
-        awardTimer = window.setTimeout(() => celebrate(next === 2), 800);
+        awardTimer = window.setTimeout(
+          () => showAward(secret ? jokes.secret : jokes.achievement(), secret),
+          award.hidden ? 800 : 2400,
+        );
       }
     }
     previous.copy(player.position);

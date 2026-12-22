@@ -104,6 +104,24 @@ export function pulseTable(
     return { body, center, members, resting: true };
   }
   const bodies = Array.from(groups.values(), makeBody);
+  const groupFor = (item?: Assembly) =>
+    bodies.find(({ members }) => members.some((p) => p.item === item));
+  let flight:
+    | { body: InstanceType<typeof Body>; count: number; airborne: boolean }
+    | undefined;
+  // Check every physics step so a bounce between rendered frames ends the combo.
+  world.addEventListener("postStep", () => {
+    if (!flight) return;
+    const { body, airborne } = flight;
+    const touching = world.contacts.some((c) => c.bi === body || c.bj === body);
+    if (
+      body.position.z < 0 ||
+      body.sleepState === Body.SLEEPING ||
+      (airborne && touching)
+    )
+      flight = undefined;
+    else if (!touching) flight.airborne = true;
+  });
   const vaporized: T.Group[] = [];
   const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
@@ -152,11 +170,15 @@ export function pulseTable(
           )
         )
           continue;
+        if (flight?.body === body) flight = undefined;
         world.removeBody(body);
         bodies[i] = makeBody(
           members.map(({ index }) => capture(roots[index], index)),
         );
       }
+    },
+    get airborne() {
+      return !!flight?.airborne;
     },
     get vaporized() {
       return screws.length > 0 && screws.every((s) => !s.visible);
@@ -207,12 +229,15 @@ export function pulseTable(
           fraction: 1,
         });
       }
-      return { rays, hits: [...hits.values()] };
+      // Only the first impact counts, even if the beam splits or returns.
+      const impacts = [...hits.values()];
+      const body = groupFor(impacts[0]?.hit)?.body;
+      if (flight?.airborne && flight.body === body) flight.count++;
+      else flight = body ? { body, count: 1, airborne: false } : undefined;
+      return { rays, hits: impacts, combo: flight?.count ?? 0 };
     },
     strike({ hit, point, direction, fraction, kind }: SurfaceHit) {
-      const group = bodies.find(({ members }) =>
-        members.some((p) => p.item === hit),
-      );
+      const group = groupFor(hit);
       if (!group) return;
       for (const { item } of group.members) release(item);
       const { body } = group;
@@ -264,6 +289,7 @@ export function pulseTable(
       return active;
     },
     restore() {
+      flight = undefined;
       for (const screw of vaporized) screw.visible = true;
       for (const { members } of bodies)
         for (const { root, position, rotation } of members) {

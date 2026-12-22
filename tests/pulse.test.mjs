@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Vector3 as V } from "three";
+import { Raycaster, Vector3 as V } from "three";
 import * as C from "cannon-es";
 import { assemblyFor, leafOct, michelson } from "../src/builder.ts";
 import { defaultTable } from "../src/catalog.ts";
 import { makeAssembly, makeTable, dispose } from "../src/hardware.ts";
+import { mechanicalPart } from "../src/project.ts";
 import { pulseTable } from "../src/pulse.ts";
 import { reactions } from "../src/jokes.ts";
 import { mirrorPoint } from "../src/interference.ts";
@@ -252,6 +253,52 @@ test("a pulse vaporizes only the screw in its path and restoring preserves hand 
   );
   dispose(root);
 });
+test("a combo follows one body until a miss, target change or landing", () => {
+  const items = [150, 375].map((xMm) => ({
+    ...mechanicalPart("Spacer", 50, 50, 50),
+    xMm,
+    yMm: 200,
+  }));
+  const roots = items.map((a) => makeAssembly(a, false).root);
+  const sandbox = pulseTable(C, items, roots);
+  const lines = reactions(items);
+  function shoot(index) {
+    const root = roots[index];
+    root.updateMatrixWorld(true);
+    const tip = root.position.clone().add(new V(0, 0, 100));
+    const aim = new V(0, 0, -1);
+    const hit = new Raycaster(tip, aim).intersectObject(root)[0];
+    const { hits, combo } = sandbox.fire(
+      { tip, aim },
+      { index, part: "mount", hit },
+      hit,
+    );
+    hits.forEach(sandbox.strike);
+    for (let i = 0; i < 24; i++) sandbox.step(1 / 60);
+    return lines.shot(hits, sandbox.loose.size, combo);
+  }
+  assert.equal(typeof shoot(0), "string");
+  for (const title of [
+    "Two-photon absorption",
+    "Third-harmonic generation",
+    "Four-wave mixing",
+    "High-impact research",
+  ]) {
+    const award = shoot(0);
+    assert.equal(award[0], title);
+    assert.ok(award[1]);
+  }
+  assert.equal(shoot(0), undefined, "the secret unlocks once per flight");
+  assert.equal(typeof shoot(1), "string", "different target");
+  assert.ok(sandbox.airborne);
+  sandbox.fire({ tip: new V(5, 5, 50), aim: new V(0, 0, 1) });
+  assert.equal(typeof shoot(1), "string", "miss");
+  for (let i = 0; i < 240; i++) sandbox.step(1 / 60);
+  assert.ok(!sandbox.airborne);
+  assert.equal(typeof shoot(1), "string", "after landing");
+  roots.forEach(dispose);
+});
+
 test("pulse jokes distinguish missed shots, chain reactions and the two interferometer mirrors", () => {
   const rig = michelson();
   const lines = reactions(rig);
