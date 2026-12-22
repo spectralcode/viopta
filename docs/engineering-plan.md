@@ -8,7 +8,9 @@
 
 The project owns the layout and settings. Catalog data defines part dimensions. Derive geometry from both. Examples are editable projects that use the same [simulation](../src/simulation.ts) as a blank table.
 
-Measurements pass the project’s table size to the tracer. Every branch, including secondary sources, uses that size. Keep browser controls and rendering outside that chain. The [dependency test](../tests/layers.test.mjs) checks runtime imports. Return data that can be copied to a local worker and use it for the 3D view, readings and exports.
+Placement, rendering and tracing use the project's table size. [Alignment](../src/alignment.ts) uses the tracer to check proposed edits. Loading a project and building its parts list require no ray tracing. The [dependency test](../tests/layers.test.mjs) checks the direction of imports across the app.
+
+Return plain data from the simulation so the same solver can run in a worker. The view can paint an intermediate scan during a drag. Only a completed result for the current layout updates editing controls.
 
 Keep `viopta.html` self-contained. Measure an interaction before adding acceleration. Run the same calculation when workers are unavailable. Document assumptions in [Optical models](physics.md) as models change and add a reference test for each new prediction.
 
@@ -116,6 +118,6 @@ Start with a measurable question. Extend the existing model, check a reference c
 
 Use **Beam height → Also match existing optics** to preview post and holder swaps. Check fixed or unreachable parts before applying the change.
 
-Use **Add → Custom mechanical part** for an opaque block or a local STL. Use millimeters and Z up. The import centers XY, puts the lowest vertex on the table and embeds the triangles in the saved project. A file can contain up to 10,000 triangles and 5 MB. The editor uses a rotated bounding box for fit. Rays intersect the actual triangles. A partially obscured beam can deviate without a full wave calculation around the mesh.
+Use **Add → Custom mechanical part** for an opaque block or a local STL. Use millimeters and Z up. The import centers XY, puts the lowest vertex on the table and embeds the triangles in the saved project. A file can contain up to 10,000 triangles and 5 MB. The editor uses a rotated bounding box for fit. A cached hierarchy of bounding boxes skips distant triangles. Rays still intersect the original faces, including after a move or rotation. A partially obscured beam can deviate without a full wave calculation around the mesh.
 
 Use **File → Assembly plan** for numbered positions, the SVG top view and the parts CSV. Numbers match beam readings. Blue outlines show reserved footprints, including stage travel. Required quantities include fasteners even when the current position leaves a hole unoccupied. Kits are listed as subassemblies. Check the mounting warnings, manufacturer drawings, connector clearance and screw engagement before building.

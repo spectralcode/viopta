@@ -72,7 +72,9 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Background | `background` | Local 3D view preference. **Auto** follows the theme gradient. |
 | Catalog | `catalog` | Available parts and assemblies. |
 | Part | `part` | One item, such as a mirror, post or screw. |
+| Custom mechanical part | `custom` | Opaque block or imported STL. The project stores the name, dimensions and any mesh vertices in millimeters. |
 | Assembly | `assembly` | Connected parts that move together and can be edited individually. |
+| Assembly plan | `assemblyPlan` | Numbered positions, parts and mounting checks for the current layout. The drawing and parts list use the same numbers. |
 | Translation arrows | `moveArrows` | Blue arrows that move the assembly parallel to the table holes along X or Y. |
 | Fine translation | `fineStepMm`, `fineScale` | Move an assembly between grid positions in 1 µm steps or drag at one-tenth speed. |
 | Optic | `optic` | A part that acts on light, such as a lens, mirror or beam splitter. |
@@ -148,9 +150,13 @@ Use these terms in labels, project files and code. Add a term here when introduc
 | Micrometer stage | `stageMm` | Signed carriage displacement from mid-travel in millimeters. Show the value in micrometers. |
 | Path difference | `pathDifferenceMm` | Optical path length of B minus A in the Michelson example and sample minus reference in OCT. |
 | Beam height | `beamHeightMm` | Target height above the table for each new mounted optic. |
+| Beam height preview | `heightPlan` | Shows which assemblies can reach the target and which supports need replacing. Fixed or unreachable parts stay in place. |
 | Pitch | `pitchRad` | Fine vertical adjustment of a mirror. |
 | Yaw | `yawRad` | Fine horizontal adjustment of a mirror. |
 | Beam paths | `readings` | One row per traced branch. T means transmission and R means reflection at a split. |
+| End part | `endPart` | Assembly where the central ray stops, with its plan number. Blank for the table or its edge. |
+| Rays deviate at | `deviationAt` | First reported assembly where a sampled ray stops or takes a different route from the central ray. |
+| Rays off path | `clipped`, `total` | Number of sampled rays that differ from the central ray, out of all rays sampled on this branch. This count does not measure lost power. |
 | Incident power | `incidentMw` | Estimated power on the selected segment in mW. The CSV uses the final segment. Use `null` for paths with only relative intensity. |
 | Waist diameter | `waistDiameterMm` | Minimum projected beam diameter under free propagation in mm. |
 | Waist offset | `waistOffsetMm` | Distance from the inspection point to the projected waist in mm, positive along propagation. |
