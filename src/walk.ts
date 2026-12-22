@@ -137,10 +137,11 @@ export function jump(player: Player) {
   player.speedZ = Math.sqrt(2 * gravity * riseMm);
 }
 export function recoil(player: Player, direction: V) {
-  if (player.grounded || player.feet < 0) return;
-  const kick = 70; // mm/s, opposite the aim even when the pulse misses.
+  if (player.grounded || player.feet < 0) return false;
+  const kick = 180; // mm/s, opposite the aim even when the pulse misses.
   player.speedZ -= direction.z * kick;
   player.recoil.addScaledVector(direction, -kick).setZ(0);
+  return direction.z < 0 && player.speedZ > 0;
 }
 export function look(player: Player, dx: number, dy: number) {
   player.yaw -= dx;
@@ -219,7 +220,7 @@ export function walk(
       player.speedZ = 0;
       player.canDoubleJump = true;
       recoil.setScalar(0);
-    } else recoil.multiplyScalar(Math.exp(-6 * time));
+    } else recoil.multiplyScalar(Math.exp(-3.5 * time));
   }
   position.z =
     player.height * (keys.has("KeyC") || stick?.crouch ? 0.46 : 1) +

@@ -244,7 +244,7 @@ export function firstPerson(editor: {
     }
   }
 
-  function discharge() {
+  function discharge(boosted: boolean) {
     const screw = aim.hits.some((h) => h.kind === "Screw");
     if (touch && !reducedMotion && (screw || aim.hits.some((h) => h.hit))) {
       byId("reticle").animate(
@@ -296,6 +296,7 @@ export function firstPerson(editor: {
         aim.hits,
         scene.sandbox!.loose.size,
         aim.combo,
+        boosted,
       );
       if (Array.isArray(line)) {
         editor.notice();
@@ -400,8 +401,8 @@ export function firstPerson(editor: {
       hud.style.setProperty("--charge", String(firing ? 0 : aim.charge));
       if (firing) {
         firing = false;
-        recoil(player, direction);
-        discharge();
+        const boosted = recoil(player, direction);
+        discharge(boosted);
         wake();
       }
     } else if (firing) {

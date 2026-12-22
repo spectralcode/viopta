@@ -213,7 +213,7 @@ export function reactions(items: Assembly[]) {
     last = "",
     both = false;
   return {
-    shot(hits: SurfaceHit[], dislodged: number, combo = 0) {
+    shot(hits: SurfaceHit[], dislodged: number, combo = 0, boosted = false) {
       loose = dislodged;
       const targets = hits.filter((h) => h.hit);
       misses = hits.length ? 0 : misses + 1;
@@ -228,6 +228,7 @@ export function reactions(items: Assembly[]) {
         return;
       }
       if (hits.some((h) => h.kind === "Screw")) return screwJoke();
+      if (boosted) return "I asked for a raise. This works.";
       if (!hits.length)
         return misses % 5 === 0
           ? "Have you tried aligning the laser?"

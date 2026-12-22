@@ -277,18 +277,18 @@ test("a short jump allows one extra press in midair until landing", () => {
 test("pulse recoil adds lift only in midair and preserves the double jump", () => {
   const p = spawn([], -1, 105);
   const down = new V(0, 0, -1);
-  recoil(p, down);
+  assert.equal(recoil(p, down), false);
   assert.equal(p.speedZ, 0);
   jump(p);
   walk(p, new Set(), p.speedZ / gravity, []);
-  recoil(p, down);
+  assert.equal(recoil(p, down), true);
   walk(p, new Set(), p.speedZ / gravity, []);
-  assert.ok(Math.abs(p.feet - 35 - 70 ** 2 / (2 * gravity)) < 1e-8);
+  assert.ok(Math.abs(p.feet - 35 - 180 ** 2 / (2 * gravity)) < 1e-8);
   jump(p);
   assert.ok(p.speedZ > 0 && !p.canDoubleJump);
   recoil(p, down);
   assert.equal(p.canDoubleJump, false);
-  walk(p, new Set(), 2, []);
+  walk(p, new Set(), 2.1, []);
   assert.ok(p.grounded && p.feet === 0);
 });
 
@@ -297,11 +297,12 @@ test("a forward pulse kicks back even while steering and stops on landing", () =
   p.yaw = p.pitch = 0;
   const { x, y } = p.position;
   jump(p);
-  recoil(p, forward(p));
+  assert.equal(recoil(p, forward(p)), false);
   walk(p, new Set(["KeyA"]), 0.1, []);
   assert.ok(p.position.x < x && p.position.y > y);
   walk(p, new Set(), 1, []);
   const landed = p.position.x;
+  assert.ok(x - landed > 45 && x - landed < 50, "nearly two hole spacings");
   jump(p);
   walk(p, new Set(), 0.1, []);
   assert.equal(p.position.x, landed);
