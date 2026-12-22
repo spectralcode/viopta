@@ -96,6 +96,7 @@ const renderer = new T.WebGLRenderer({
 });
 const scene = new T.Scene();
 scene.userData.frame = 0;
+scene.matrixWorldAutoUpdate = false;
 // Keep shader programs alive until their replacements have drawn once.
 const retired: T.Object3D[] = [];
 const beams = new T.Group();
@@ -1585,8 +1586,6 @@ function reflectPost(i: number) {
     showBeams = beams.visible;
   beams.visible = outline.visible = post.visible = holder.visible = false;
   room.visible = true;
-  // The depth pass already updated the transforms for all six cube faces.
-  scene.matrixWorldAutoUpdate = false;
   try {
     postCamera.update(renderer, scene);
     const target = polished.envMap?.renderTarget;
@@ -1599,7 +1598,6 @@ function reflectPost(i: number) {
     polished.roughness = 0.27;
     polished.needsUpdate = true;
   } finally {
-    scene.matrixWorldAutoUpdate = true;
     room.visible = false;
     post.visible = holder.visible = true;
     beams.visible = showBeams;
@@ -2190,6 +2188,8 @@ function overlay() {
       .join("") + '<circle r="3" fill="#43505c"/>';
 }
 function renderScene() {
+  // Depth, shadows and every reflection share the same world transforms.
+  scene.updateMatrixWorld();
   if (real && models.length) {
     measureDepth(renderer, scene, camera);
     if (reflectionsDirty && !sandbox?.loose.size) {
