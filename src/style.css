@@ -2298,9 +2298,7 @@ body.walking :is(header, aside, footer),
 }
 #walk:not(.pulsed) .walk-pulse,
 #walk.pulsed :is(.walk-fire, .walk-free),
-#walk:not(.unlocked) #walkHelp .walk-switch,
-#walk:not([data-mode="free"]) .walk-switch,
-#walk:not([data-mode="free"]) :is(.walk-free, .walk-run),
+#walk:not([data-mode="free"]) :is(.walk-switch, .walk-free, .walk-run),
 #walk:is([data-mode="holding"], [data-mode="blocked"]) .walk-fire {
   display: none;
 }

@@ -159,12 +159,6 @@ export function firstPerson(editor: {
   let loading = false,
     respawn = 0;
   let sound: AudioContext | undefined;
-  try {
-    hud.classList.toggle(
-      "unlocked",
-      localStorage.getItem("viopta.pulse") === "1",
-    );
-  } catch {}
 
   const award = byId("achievement");
   let awardTimer = 0,
@@ -231,10 +225,6 @@ export function firstPerson(editor: {
       engine = await import("cannon-es");
       if (lifetime.signal.aborted) return;
       equip(engine);
-      hud.classList.add("unlocked");
-      try {
-        localStorage.setItem("viopta.pulse", "1");
-      } catch {}
       if (announce) editor.notice(jokes.unlock());
     } catch {
       if (!lifetime.signal.aborted) {
