@@ -490,8 +490,14 @@ button("refocus").onclick = () => {
     );
   commit({ ...project, assemblies });
 };
-const unchanged = (a: Assembly, b: Assembly) =>
-  JSON.stringify(a) === JSON.stringify(b);
+function unchanged(a: Assembly, b: Assembly) {
+  // Moving a part keeps its STL vertices. Compare shared data by reference.
+  const keys = Object.keys({ ...a, ...b }) as (keyof Assembly)[];
+  return keys.every(
+    (key) =>
+      a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]),
+  );
+}
 function edit(a: Assembly) {
   const problem = placementProblem(a);
   if (problem) {
