@@ -94,10 +94,7 @@ export const fall = jokes([
   ["Industry, here I come!", "Your application was unsuccessful."],
   ["Goodbye, optical engineering!", "Ah, here we go again."],
   ["I quit academia!", "Your contract has been extended."],
-  [
-    "Finally, a real-world application of gravity.",
-    "Experiment successfully reproduced.",
-  ],
+  ["I have no results. I’m going home.", "Wait… the conference is WHEN?!"],
   ["I’m leaving this field!", "You are still in the field."],
   ["My PhD ends here!", "Reviewer 2 requests another experiment."],
   [
