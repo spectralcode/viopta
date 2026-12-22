@@ -23,6 +23,7 @@ export const turningBlock = {
 export const cagePlate = {
   pitch: 30,
   width: 40.6,
+  chamfer: 2.4,
   thickness: 8.9,
   clearRadius: 11.45,
 };
@@ -266,6 +267,17 @@ export function trapLaser(laser: Assembly, items: Assembly[]) {
 
 export const turningRotation = (a: Assembly) =>
   new Euler(0, Math.PI / 4 + (a.pitchRad ?? 0), a.yawRad ?? 0, "ZYX");
+
+// Coordinates on the plate, independent of the direction of approach.
+export function onPlate(a: Assembly, offset: V) {
+  const local = offset.clone().applyAxisAngle(axis, -a.rotationRad);
+  const x = Math.abs(a.kit === "tube" || a.kit === "stop" ? local.x : local.z);
+  const y = Math.abs(local.y);
+  return (
+    Math.max(x, y) <= cagePlate.width / 2 &&
+    x + y <= cagePlate.width - cagePlate.chamfer
+  );
+}
 
 export function cagePlane(a: Assembly) {
   const id = a.kit;

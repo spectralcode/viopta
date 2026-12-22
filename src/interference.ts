@@ -27,6 +27,8 @@ import {
 } from "./ghost.ts";
 import {
   cagePlane,
+  onPlate,
+  turningBlock,
   kit,
   objectiveF,
   trapLaser,
@@ -234,9 +236,11 @@ function inOpening(
   clear: number,
   halfWidth?: number,
   margin = 0,
+  major?: V,
 ) {
   return halfWidth === undefined
-    ? q.lengthSq() <= (clear + margin) ** 2
+    ? q.lengthSq() - (major ? 0.5 * q.dot(major) ** 2 : 0) <=
+        (clear + margin) ** 2
     : Math.abs(q.z) <= clear + margin &&
         Math.abs(q.x * normal.y - q.y * normal.x) <= halfWidth + margin;
 }
@@ -382,6 +386,7 @@ export function beamPath(start: V, source: Emitter) {
     normal: V,
     clear: number,
     halfWidth?: number,
+    major?: V,
   ) {
     const offset = p.clone().sub(point);
     const project = (v: V) =>
@@ -403,6 +408,8 @@ export function beamPath(start: V, source: Emitter) {
         normal,
         clear,
         halfWidth,
+        0,
+        major,
       );
     // The AO model propagates a single Gaussian mode through the pupil
     // relays. Integrate clipped power without retaining a second phase grid.
@@ -838,7 +845,20 @@ function nextHit(
         const r2 =
           offset.lengthSq() -
           (face.major ? 0.5 * offset.dot(face.major) ** 2 : 0);
-        if (r2 <= face.clear ** 2) select(a, t, "Cage optic", face.normal);
+        const plate = face.f || a.kit === "stop";
+        const margin =
+          plate && reference
+            ? reference.wave.radiusAt(t) / Math.abs(d.dot(face.normal))
+            : 0;
+        if (r2 <= (face.clear + margin) ** 2)
+          select(a, t, "Cage optic", face.normal);
+        else if (plate && onPlate(a, offset)) select(a, t, "Cage plate");
+        else if (
+          face.major &&
+          Math.max(Math.hypot(offset.x, offset.y), Math.abs(offset.z)) <=
+            turningBlock.size / 2
+        )
+          select(a, t, "Turning mirror housing");
       }
       continue;
     }
@@ -919,7 +939,7 @@ function nextHit(
               ? 63
               : 22;
         if (
-          a.optic === "Slit"
+          a.optic === "Slit" || a.optic === "Cylinder" || a.optic === "Grating"
             ? Math.max(Math.hypot(delta.x, delta.y), Math.abs(delta.z)) <=
               spectralFrame.halfMm
             : radial < radius
@@ -1030,8 +1050,13 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
   const x = offset.dot(side),
     z = offset.z;
   const incidence = d.dot(normal);
-  const outside = (width: number, height: number) =>
-    Math.abs(x) > width / 2 || Math.abs(z) > height / 2;
+  const outside = (width: number, height: number) => {
+    if (Math.abs(x) > width / 2 || Math.abs(z) > height / 2) return true;
+    // The line camera integrates the illuminated area pixel by pixel.
+    if (!beam || hit.optic === "Camera") return false;
+    beam.aperture(p, d, point, normal, height / 2, width / 2);
+    return !beam.transverse.power || !beam.weight;
+  };
 
   const opening = apertureFor(hit);
   if (opening) {
@@ -1060,7 +1085,11 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
   if (hit.optic === "Galvo") {
     const dx = galvo.mirrorWidthMm / 2 - Math.abs(x);
     const dz = galvo.mirrorHeightMm / 2 - Math.abs(z);
-    if (incidence >= 0 || dx < 0 || dz < 0 || dx + dz < galvo.chamferMm)
+    if (
+      incidence >= 0 ||
+      outside(galvo.mirrorWidthMm, galvo.mirrorHeightMm) ||
+      dx + dz < galvo.chamferMm
+    )
       return "Scanner mount";
     return reflectRay(ray, normal);
   }
@@ -1374,7 +1403,7 @@ function interact(
 
   switch (kind) {
     case "Cage optic": {
-      const { point, f, clear } = cagePlane(hit)!;
+      const { point, f, clear, major } = cagePlane(hit)!;
       if (hit.kit === "objective") {
         if (d.z < 0) {
           if (beam) trapFocus(beam, point, d, clear);
@@ -1382,6 +1411,9 @@ function interact(
         }
         return "Objective";
       }
+      beam?.aperture(p, d, point, normal, clear, undefined, major);
+      if (beam && !beam.transverse.power)
+        return major ? "Turning mirror housing" : "Cage plate";
       if (f) {
         focusRay(d, normal, p.clone().sub(point), f, beam);
         if (beam) beam.lensCount++;
@@ -1400,6 +1432,7 @@ function interact(
       const clear = cube ? splitterClearRadiusMm : sampleClearRadiusMm;
       if (!beam && p.distanceTo(point) > clear) return "Mount";
       beam?.aperture(p, d, point, normal, clear);
+      if (beam && !beam.transverse.power) return "Mount";
       if (cube) {
         if (beam) {
           // Measure the output path from the coating halfway through the cube.
@@ -1581,6 +1614,7 @@ export function traceFree(
       }),
   );
   let clipped = 0;
+  let deviation: Assembly | undefined;
   const diffuse = route.some((a) => a.optic === "Diffuser");
   const total = chiefOnly
     ? 0
@@ -1598,16 +1632,19 @@ export function traceFree(
           split: () =>
             pass < branch.length ? branch[pass++] === "R" : undefined,
         });
-        if (
-          stop !== loss ||
-          route.length !== other.length ||
-          route.some((a, i) => a !== other[i])
-        )
+        const index = route.findIndex((a, i) => a !== other[i]);
+        if (stop !== loss || route.length !== other.length || index >= 0) {
+          deviation ??=
+            index >= 0
+              ? (other[index] ?? route[index])
+              : (other[route.length] ?? other.at(-1));
           clipped++;
+        }
       });
   return {
     ...beam,
     route,
+    deviation,
     stop,
     light,
     clipped,

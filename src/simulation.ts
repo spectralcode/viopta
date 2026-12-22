@@ -25,7 +25,12 @@ import { output, beamPower, type Light } from "./source.ts";
 
 // The solver keeps its mutable ray and wave state. Return only measured values and geometry.
 type TracedPath = Path &
-  Partial<Pick<Beam, "stop" | "source" | "clipped" | "total" | "branch">> & {
+  Partial<
+    Pick<
+      Beam,
+      "stop" | "source" | "clipped" | "total" | "branch" | "deviation" | "route"
+    >
+  > & {
     skip?: number;
     light: Light;
   };
@@ -220,7 +225,7 @@ export function simulate(
   function record(beam: TracedPath, start: string) {
     if (!output(beam.light)) return;
     paths.push(pathData(beam, table));
-    readings.push(beamReading(beam, start));
+    readings.push(beamReading(beam, start, items));
   }
   const launches = sources.map((source) => traceBranches(source, items, table));
   const direct = launches.flat();
@@ -347,12 +352,16 @@ export function simulate(
   };
 }
 export type Simulation = ReturnType<typeof simulate>;
-function beamReading(beam: TracedPath, start: string) {
+function beamReading(beam: TracedPath, start: string, items: Assembly[]) {
+  const label = (a?: Assembly) =>
+    a ? title(a) + " (#" + (items.indexOf(a) + 1) + ")" : "";
   const { light, stop, branch = "", clipped = 0, total = 0 } = beam;
   return {
     source: start,
     branch,
     stop: stop || "Table edge",
+    endPart: stop && stop !== "Table" ? label(beam.route?.at(-1)) : "",
+    deviationAt: label(beam.deviation),
     wavelengthNm: light.wavelengthNm,
     lengthMm: beam.length,
     opticalPathLengthMm: beam.opticalLength,

@@ -36,6 +36,51 @@ import { parseProject, serializeProject } from "../src/project.ts";
 import { fieldUm, moveBead } from "../src/trap.ts";
 import { simulate } from "../src/simulation.ts";
 
+test("cage rays distinguish glass, solid frame and free space at either orientation", () => {
+  for (const id of ["long", "tube", "stop"]) {
+    const a = kitPart(id);
+    const { point, normal: d } = cagePlane(a);
+    const { root } = makeAssembly(a, false);
+    root.updateMatrixWorld(true);
+    for (const [offset, expected] of [
+      [2, "Cage optic"],
+      [11, "Cage optic"],
+      [16, "Cage plate"],
+      [23, "clear"],
+    ]) {
+      const p = point.clone().addScaledVector(d, -15);
+      p.y += offset;
+      assert.equal(nearest(p, d, 30, [a]).kind, expected, id + " " + offset);
+      assert.equal(
+        new Raycaster(p, d, 0, 30).intersectObject(root).length > 0,
+        expected !== "clear",
+        id + " " + offset,
+      );
+    }
+    dispose(root);
+  }
+});
+
+test("beam readings locate partial clipping and distinguish it from a blocked beam", () => {
+  const plate = kitPart("long");
+  const reading = (offset) =>
+    run([
+      {
+        ...standardAssembly("direct", "Source", plate.heightMm),
+        xMm: 100,
+        yMm: plate.yMm + offset,
+      },
+      plate,
+    ]).readings[0];
+  const partial = reading(10.9),
+    blocked = reading(16);
+  assert(partial.clipped > 0 && partial.clipped < partial.total);
+  assert.equal(blocked.stop, "Cage plate");
+  assert.match(blocked.endPart, /Expander output lens/);
+  assert.equal(partial.deviationAt, blocked.endPart);
+  assert(partial.incidentMw < reading(23).incidentMw);
+});
+
 const run = (assemblies) =>
   simulate({ assemblies, table: kitTable, measurement: "Trap camera" });
 const trapOptics = (items) => run(items).trap;
@@ -291,7 +336,7 @@ test("both ports of each turning mirror expose the traced ellipse and follow the
       }
       const outside = point.clone().addScaledVector(d, -32);
       outside.y += turningBlock.clearRadius + 0.1;
-      assert(!nearest(outside, d, 60, [a]).hit);
+      assert.equal(nearest(outside, d, 60, [a]).kind, "Turning mirror housing");
     }
     const tilted = { ...a, yawRad: 0.007, pitchRad: -0.005, rotationRad: 0.4 };
     update(tilted);

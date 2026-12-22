@@ -770,6 +770,8 @@ function showReadings({ readings: rows, paths }: Simulation) {
     }
     if (sample.incidentMw != null)
       row("Incident power", formatPower(sample.incidentMw));
+    if (r.endPart) row("End part", r.endPart);
+    if (r.deviationAt) row("Rays deviate at", r.deviationAt);
     if (r.total) row("Rays off path", r.clipped + " / " + r.total);
     hint.textContent =
       (beam.line ? "Horizontal / vertical. " : "") +

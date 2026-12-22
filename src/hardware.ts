@@ -583,8 +583,8 @@ const cageBody = sharedGeometry(
     const r = cagePlate.width / 2 - edge,
       pitch = cagePlate.pitch / 2;
     const side = new T.Path();
-    side.moveTo(r - 2.4, r);
-    side.lineTo(r, r - 2.4);
+    side.moveTo(r - cagePlate.chamfer, r);
+    side.lineTo(r, r - cagePlate.chamfer);
     if (open) {
       side.lineTo(r, -r + 0.5);
       side.absarc(pitch, -pitch, 3.1 + edge, -0.3, 1.3, false);
@@ -603,8 +603,8 @@ const cageBody = sharedGeometry(
       );
       side.lineTo(9.4, -r);
     } else {
-      side.lineTo(r, -r + 2.4);
-      side.lineTo(r - 2.4, -r);
+      side.lineTo(r, -r + cagePlate.chamfer);
+      side.lineTo(r - cagePlate.chamfer, -r);
     }
     const points = side.getPoints(12);
     const shape = new T.Shape([
