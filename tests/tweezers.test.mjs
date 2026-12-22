@@ -72,6 +72,20 @@ test("cage rays distinguish glass, solid frame and free space at either orientat
   }
 });
 
+test("the tweezers objective and dichroic also stop light on their mounts", () => {
+  for (const id of ["objective", "splitter"]) {
+    const a = kitPart(id);
+    const beam = (y) =>
+      nearest(new V(a.xMm, a.yMm + y, a.heightMm + 35), new V(0, 0, -1), 70, [
+        a,
+      ]);
+    assert.equal(beam(0).kind, "Cage optic");
+    assert.equal(beam(16).hit, a);
+    assert(!beam(16).normal);
+    assert.equal(beam(25).kind, "clear");
+  }
+});
+
 test("beam readings locate partial clipping and distinguish it from a blocked beam", () => {
   const plate = kitPart("long");
   const reading = (offset) =>

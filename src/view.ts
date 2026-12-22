@@ -1011,15 +1011,14 @@ function showScreen(
   active: boolean,
   screenLevels: HTMLCanvasElement[],
 ) {
-  const { light, screen, horizontal } = result;
-  const { falseColor } = spectrum(light.wavelengthNm);
+  const { lights, screen, horizontal } = result;
+  const nm =
+    [...new Set(lights.map((l) => l.wavelengthNm))].join(" + ") + " nm";
+  const falseColor = lights.some((l) => spectrum(l.wavelengthNm).falseColor);
   if (active) {
     byId("readout").textContent = !result.paths.length
       ? "Interferogram"
-      : "Interferogram · " +
-        light.wavelengthNm +
-        " nm" +
-        (falseColor ? " · false color" : "");
+      : "Interferogram · " + nm + (falseColor ? " · false color" : "");
     detector.show(result);
   }
   // Filter the full screen at each mip level before the GPU blends between them.
@@ -1031,10 +1030,8 @@ function showScreen(
         reading(
           items[result.index],
           power,
-          result.paths.length
-            ? light.wavelengthNm + " nm · Full screen estimate"
-            : "No light",
-          power / (output(light) || 1),
+          result.paths.length ? nm + " · Full screen estimate" : "No light",
+          power / (lights.reduce((sum, l) => sum + output(l), 0) || 1),
         );
     } else level.getContext("2d")!.drawImage(screenLevels[i - 1], 0, 0, n, n);
   });

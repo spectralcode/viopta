@@ -17,6 +17,7 @@ import {
   incident,
   lensAlignment,
   pattern,
+  screenData,
   trace,
   traceBranches,
 } from "../src/interference.ts";
@@ -47,6 +48,17 @@ test("screens sum three coherent fields but add independent sources in power", (
   const p = power(beam);
   assert(p > 0);
   near(power(beam, beam, beam), 9 * p);
+  const other = {
+    ...beam,
+    source: { ...source },
+    light: { ...beam.light, wavelengthNm: 633 },
+  };
+  const data = screenData(incident(screen, [beam, beam, other]));
+  assert.deepEqual(
+    data.lights.map((light) => light.wavelengthNm),
+    [532, 633],
+  );
+  assert.equal(data.pairs.length, 1);
   near(power(beam, beam, { ...beam, source: { ...source } }), 5 * p);
   const delayed = {
     ...beam,

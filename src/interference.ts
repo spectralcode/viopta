@@ -903,7 +903,14 @@ function nextHit(
           ) <= margin
         )
           select(a, t, "Cage optic", face.normal);
-        else if (plate && onPlate(a, offset)) select(a, t, "Cage plate");
+        else if ((plate || a.kit === "objective") && onPlate(a, offset))
+          select(a, t, "Cage plate");
+        else if (
+          a.kit === "splitter" &&
+          Math.max(Math.hypot(offset.x, offset.y), Math.abs(offset.z)) <=
+            kit.splitter.width / 2
+        )
+          select(a, t, "Dichroic housing");
         else if (
           face.major &&
           Math.max(Math.hypot(offset.x, offset.y), Math.abs(offset.z)) <=
@@ -2213,18 +2220,12 @@ export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
 export type Fields = ReturnType<typeof incident>;
 // Keep just the field samples and geometry needed to resample a screen at any zoom.
-export function screenData({
-  paths,
-  pairs,
-  screen,
-  horizontal,
-  light,
-}: Fields) {
+export function screenData({ paths, pairs, screen, horizontal }: Fields) {
   return {
     pairs,
     screen: xyz(screen),
     horizontal: xyz(horizontal),
-    light,
+    lights: [...new Map(paths.map((p) => [p.source, p.light])).values()],
     paths: paths.map((p) => ({
       profile: p.profile,
       weight: p.weight,
@@ -2240,7 +2241,7 @@ export function screenData({
 export type ScreenData = ReturnType<typeof screenData>;
 const dark = { re: 0, im: 0, path: 0, dx: 0, dz: 0 };
 export function pattern(
-  result: ScreenData,
+  result: Omit<ScreenData, "lights">,
   pixels: Uint8ClampedArray,
   size: number,
   { spanMm, xMm, zMm } = fullDetector,

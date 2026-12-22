@@ -958,7 +958,7 @@ function assemblies(id: Optic | Instrument, attach: boolean) {
 }
 function beamHeight(id?: Optic | Instrument, attach = false) {
   cancelPlacement();
-  menu("Beam height for new optics");
+  menu("Beam height");
   addMenu(`<p id="heightHelp">Existing optics keep their height. To adjust one, select it and choose <b>Match beam height</b>.</p>
  <form><label class="number"><input aria-label="Beam height for new optics" aria-describedby="heightHelp" id="target" required type="number" step="0.1" min="${beamHeightLimits[0]}" max="${beamHeightLimits[1]}" value="${project.beamHeightMm}">mm</label><button class="primary">Set default</button></form>`);
   popup.querySelector("form")!.onsubmit = (e) => {

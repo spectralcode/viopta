@@ -67,6 +67,7 @@ import { band } from "./channels.ts";
 import { knobAngle, type Knob } from "./knobs.ts";
 import {
   cagePlate,
+  cageSplitterRadius,
   sampleStage,
   kit,
   ledLevel,
@@ -1299,7 +1300,7 @@ export function makeAssembly(
           for (const k of sides)
             bolt(cover, j * 17, k * 17, 0, 2, 0.9, anodized);
         }
-        tube(mount, 0, 0, z + i * 18 - 3, 18, 6, anodized, 11);
+        tube(mount, 0, 0, z + i * 18 - 3, 18, 6, anodized, cageSplitterRadius);
       }
       const gap = kit.upper.x - spec.x - blockHalf - 20;
       tube(

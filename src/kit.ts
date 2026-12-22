@@ -53,6 +53,7 @@ export const objectiveF = 165 / 63;
 export const trapPupilMm = na * objectiveF;
 export const tubeF = 100;
 export const cageSplitNm = 605;
+export const cageSplitterRadius = 11;
 export const cageStopNm = 650;
 export const kit = {
   handles: part(
@@ -277,7 +278,7 @@ export const turningRotation = (a: Assembly) =>
 // Coordinates on the plate, independent of the direction of approach.
 export function onPlate(a: Assembly, offset: V) {
   const local = offset.clone().applyAxisAngle(axis, -a.rotationRad);
-  const x = Math.abs(a.kit === "tube" || a.kit === "stop" ? local.x : local.z);
+  const x = Math.abs(a.kit === "long" || a.kit === "short" ? local.z : local.x);
   const y = Math.abs(local.y);
   return (
     Math.max(x, y) <= cagePlate.width / 2 &&
@@ -316,7 +317,11 @@ export function cagePlane(a: Assembly) {
     normal,
     f,
     clear:
-      id === "short" ? 5.5 : id === "splitter" ? 11.5 : cagePlate.clearRadius,
+      id === "short"
+        ? 5.5
+        : id === "splitter"
+          ? cageSplitterRadius
+          : cagePlate.clearRadius,
   };
 }
 export const slideOffset = kit.objective.y - kit.stage.y;
