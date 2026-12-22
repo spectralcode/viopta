@@ -119,6 +119,7 @@ export function spawn(
     pitch: Math.asin(d.z),
     height: position.z,
     velocity: new V(),
+    recoil: new V(),
     speedZ: 0,
     feet: 0,
     grounded: true,
@@ -134,6 +135,12 @@ export function jump(player: Player) {
   if (!player.grounded) player.canDoubleJump = false;
   player.grounded = false;
   player.speedZ = Math.sqrt(2 * gravity * riseMm);
+}
+export function recoil(player: Player, direction: V) {
+  if (player.grounded || player.feet < 0) return;
+  const kick = 70; // mm/s, opposite the aim even when the pulse misses.
+  player.speedZ -= direction.z * kick;
+  player.recoil.addScaledVector(direction, -kick).setZ(0);
 }
 export function look(player: Player, dx: number, dy: number) {
   player.yaw -= dx;
@@ -165,7 +172,7 @@ export function walk(
     (key("ArrowRight") - key("ArrowLeft")) * turn,
     (key("ArrowDown") - key("ArrowUp")) * turn,
   );
-  const { position, yaw, table } = player;
+  const { position, yaw, table, recoil } = player;
   // Keep each step smaller than the feet even at low frame rates.
   const count = Math.max(1, Math.ceil(dt * 60));
   const time = dt / count;
@@ -195,9 +202,10 @@ export function walk(
     // Walk over baseplates, but clear taller obstacles with a jump.
     const stepHeight = player.grounded ? 11 : 0;
     for (const k of ["x", "y"] as const) {
-      if (!velocity[k]) continue;
+      const speed = velocity[k] + recoil[k];
+      if (!speed) continue;
       const next = position.clone();
-      next[k] += velocity[k] * time;
+      next[k] += speed * time;
       const top = floorAt(table, next.x, next.y, boxes);
       if (top > player.feet + stepHeight) continue;
       position[k] = next[k];
@@ -210,7 +218,8 @@ export function walk(
       player.feet = floor;
       player.speedZ = 0;
       player.canDoubleJump = true;
-    }
+      recoil.setScalar(0);
+    } else recoil.multiplyScalar(Math.exp(-6 * time));
   }
   position.z =
     player.height * (keys.has("KeyC") || stick?.crouch ? 0.46 : 1) +

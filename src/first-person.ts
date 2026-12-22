@@ -13,6 +13,7 @@ import {
   grab,
   jump,
   look,
+  recoil,
   spawn,
   walk,
 } from "./walk";
@@ -385,6 +386,7 @@ export function firstPerson(editor: {
       hud.style.setProperty("--charge", String(firing ? 0 : aim.charge));
       if (firing) {
         firing = false;
+        recoil(player, direction);
         discharge();
         wake();
       }

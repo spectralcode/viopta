@@ -19,10 +19,12 @@ import {
   entersBeam,
   forward,
   grab,
+  gravity,
   jump,
   look,
   platforms,
   pointerRay,
+  recoil,
   shine,
   spawn,
   walk,
@@ -270,6 +272,39 @@ test("a short jump allows one extra press in midair until landing", () => {
   assert.equal(p.feet, 0);
   jump(p);
   assert.ok(p.speedZ > 0);
+});
+
+test("pulse recoil adds lift only in midair and preserves the double jump", () => {
+  const p = spawn([], -1, 105);
+  const down = new V(0, 0, -1);
+  recoil(p, down);
+  assert.equal(p.speedZ, 0);
+  jump(p);
+  walk(p, new Set(), p.speedZ / gravity, []);
+  recoil(p, down);
+  walk(p, new Set(), p.speedZ / gravity, []);
+  assert.ok(Math.abs(p.feet - 35 - 70 ** 2 / (2 * gravity)) < 1e-8);
+  jump(p);
+  assert.ok(p.speedZ > 0 && !p.canDoubleJump);
+  recoil(p, down);
+  assert.equal(p.canDoubleJump, false);
+  walk(p, new Set(), 2, []);
+  assert.ok(p.grounded && p.feet === 0);
+});
+
+test("a forward pulse kicks back even while steering and stops on landing", () => {
+  const p = spawn([], -1, 105);
+  p.yaw = p.pitch = 0;
+  const { x, y } = p.position;
+  jump(p);
+  recoil(p, forward(p));
+  walk(p, new Set(["KeyA"]), 0.1, []);
+  assert.ok(p.position.x < x && p.position.y > y);
+  walk(p, new Set(), 1, []);
+  const landed = p.position.x;
+  jump(p);
+  walk(p, new Set(), 0.1, []);
+  assert.equal(p.position.x, landed);
 });
 
 test("double jump onto a mirror mount, jump again and step off onto its stage", () => {
