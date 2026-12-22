@@ -101,7 +101,7 @@ const retired: T.Object3D[] = [];
 const beams = new T.Group();
 const beamSegments: BeamSegment[] = [];
 scene.add(beams);
-let dirty = false;
+let dirty: boolean | "motion" = false;
 let measurement: Measurement = "Off";
 export const detector = createDetector(
   byId("fringes") as HTMLCanvasElement,
@@ -123,14 +123,16 @@ function showPath(
   beam: BeamPath,
   group = beams,
   segments = beamSegments,
-  gain = 1,
+  gain?: number,
 ) {
+  const handheld = gain !== undefined;
   const { light, skip, guideNm } = beam;
   // Make single photons and the two half-maximum wavelengths visible only in the view.
-  const visible =
-    group !== beams || paths.getAttribute("aria-pressed") === "true";
+  const visible = handheld || paths.getAttribute("aria-pressed") === "true";
   if (guideNm && !visible) return;
-  const power = beam.pair ? 5 : (output(light) * gain) / (guideNm ? 2 : 1);
+  const power = beam.pair
+    ? 5
+    : (output(light) * (gain ?? 1)) / (guideNm ? 2 : 1);
   if (!power) return;
   const color = new T.Color(spectrum(guideNm ?? light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
@@ -152,7 +154,7 @@ function showPath(
       if (
         section.medium === "air" &&
         section.weight > 0 &&
-        (group === beams || i > 1)
+        (!handheld || i > 1)
       )
         segments.push({ beam, index: i });
       if (!visible) continue;
@@ -764,8 +766,8 @@ function showReadings({ readings: rows, paths }: Simulation) {
   );
 }
 
-function requestSimulation() {
-  dirty = true;
+function requestSimulation(motion = false) {
+  dirty = motion ? dirty || "motion" : true;
   draw();
 }
 
@@ -790,7 +792,7 @@ function sendScan(
 ) {
   let worker = solvers.find((w) => !w.onmessage);
   if (!worker) {
-    worker = new ScanWorker({ name: "Confocal scan" });
+    worker = new ScanWorker({ name: "Optical simulation" });
     solvers.push(worker);
     worker.onerror = (event) => {
       event.preventDefault();
@@ -822,6 +824,13 @@ export function prepareScan({ assemblies, table, measurement }: ScanProject) {
   }
 }
 function updateSimulation() {
+  if (sandbox?.loose.size) {
+    if (canUseWorker && solvers.some((w) => w.onmessage)) return;
+    if (!sandbox.needsTrace(dirty === "motion" ? beamSegments : undefined)) {
+      dirty = false;
+      return;
+    }
+  }
   const { table } = surface;
   const project: ScanProject = sandbox?.loose.size
     ? {
@@ -844,8 +853,7 @@ function updateSimulation() {
     display(result);
     return;
   }
-  if (canUseWorker && volume) {
-    // Leave the newest edit pending until a worker is free.
+  if (canUseWorker && (volume || project.sceneOnly)) {
     if (solvers.length >= capacity && solvers.every((w) => w.onmessage)) return;
     try {
       dirty = false;
@@ -857,8 +865,10 @@ function updateSimulation() {
         display(data, dirty || frame < submitted ? volume : undefined);
         draw();
       });
-      byId("microscope").setAttribute("aria-busy", "true");
-      button("exportPaths").disabled = true;
+      if (!project.sceneOnly) {
+        byId("microscope").setAttribute("aria-busy", "true");
+        button("exportPaths").disabled = true;
+      }
       return;
     } catch {
       // Local browser policies can block workers. Run the same solver here.
@@ -870,7 +880,34 @@ function updateSimulation() {
   display(simulate(project, selected));
 }
 
+// Compare the previous frame only. The complex field and beam textures are
+// typed arrays, so serializing them as JSON would cost more than drawing them.
+function unchanged(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (
+    (a instanceof Float64Array && b instanceof Float64Array) ||
+    (a instanceof Uint8Array && b instanceof Uint8Array)
+  ) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => unchanged(Reflect.get(a, k), Reflect.get(b, k)))
+  );
+}
+
+type Layer = {
+  data: BeamPath | Simulation["screens"][number];
+  group: T.Group;
+  segments: BeamSegment[];
+};
+let layers: Layer[] = [];
 function clearBeams() {
+  layers = [];
   inspectedPoint = undefined;
   retired.push(...beams.children);
   beams.clear();
@@ -881,14 +918,31 @@ export function onMeasurement(receive: typeof report) {
   report = receive;
 }
 function display(result: Simulation, pendingVolume?: Assembly) {
-  clearBeams();
-  for (const beam of result.paths) showPath(beam);
+  const moving = !!sandbox?.loose.size;
+  if (!moving || !layers.length || result.ao) clearBeams();
   if (result.ao) showFibers(sandbox?.optics() ?? items);
-  // The sandbox has its own part indices. Update the physical screens only.
-  if (sandbox?.loose.size) {
-    for (const screen of result.screens) paintScreen(screen, mipmaps());
+  if (moving) {
+    // Keep an unchanged branch or screen, including its uploaded textures.
+    beamSegments.length = 0;
+    const inputs = [...result.screens, ...result.paths];
+    for (const [i, data] of inputs.entries()) {
+      let layer = layers[i];
+      if (!layer || !unchanged(layer.data, data)) {
+        if (layer) retired.push(layer.group.removeFromParent());
+        const group = new T.Group(),
+          segments: BeamSegment[] = [];
+        if ("sections" in data) showPath(data, group, segments);
+        else paintScreen(data, mipmaps(), group);
+        beams.add(group);
+        layers[i] = layer = { data, group, segments };
+      }
+      beamSegments.push(...layer.segments);
+    }
+    for (const layer of layers.splice(inputs.length))
+      retired.push(layer.group.removeFromParent());
     return;
   }
+  for (const beam of result.paths) showPath(beam);
   if (pendingVolume)
     return showScans(result.results, scanWidthUm(pendingVolume));
   byId("microscope").removeAttribute("aria-busy");
@@ -1014,6 +1068,7 @@ function showScreen(
 function paintScreen(
   result: Simulation["screens"][number],
   screenLevels: HTMLCanvasElement[],
+  group = beams,
 ) {
   const { screen, horizontal } = result;
   // Filter the full screen at each mip level before the GPU blends between them.
@@ -1042,7 +1097,7 @@ function paintScreen(
   monitor.position
     .copy(screen)
     .addScaledVector(new T.Vector3(horizontal.y, -horizontal.x, 0), 5.8);
-  beams.add(monitor);
+  group.add(monitor);
   return power;
 }
 let fullDepth = false;
@@ -1519,7 +1574,8 @@ const plane = new T.Plane(new T.Vector3(0, 0, 1));
 const postCube = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType });
 const postCamera = new T.CubeCamera(0.1, perspective.far, postCube);
 let pmrem: T.PMREMGenerator;
-let refresh = 0;
+let refresh = 0,
+  reflectionsDirty = false;
 function reflectPost(i: number) {
   const { polished, post, holder } = models[i];
   if (!polished) return;
@@ -1552,7 +1608,7 @@ function reflectPost(i: number) {
 }
 
 function updateLighting() {
-  renderer.shadowMap.needsUpdate = real;
+  reflectionsDirty = renderer.shadowMap.needsUpdate = real;
   clearTimeout(refresh);
 }
 
@@ -2135,9 +2191,11 @@ function overlay() {
 }
 function renderScene() {
   if (real && models.length) {
-    const lightingChanged = renderer.shadowMap.needsUpdate;
     measureDepth(renderer, scene, camera);
-    if (lightingChanged && !sandbox?.loose.size) refreshPosts();
+    if (reflectionsDirty && !sandbox?.loose.size) {
+      reflectionsDirty = false;
+      refreshPosts();
+    }
   }
   scene.userData.frame++;
   // Keep selection tints out of the post reflections.
@@ -2340,7 +2398,7 @@ export function firstPersonView(
   function refreshOptics(motion = false) {
     // Drop scans with the wrong parts, but let scans finish during continuous motion.
     if (!motion) shown = submitted;
-    requestSimulation();
+    requestSimulation(motion);
   }
   function clearSandbox() {
     if (sandbox?.loose.size) refreshOptics();
@@ -2349,7 +2407,8 @@ export function firstPersonView(
     for (const effect of effects) effect.step(Infinity);
     effects = [];
     cooldown = 0;
-    updateLighting();
+    // The restored posts already have their original reflections.
+    renderer.shadowMap.needsUpdate = real;
   }
   function equip(engine?: Physics) {
     if (engine)

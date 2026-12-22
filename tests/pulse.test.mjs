@@ -55,8 +55,16 @@ test("knocking away the stage mirror leaves one arm illuminated and the other op
   let changes = 0;
   const sandbox = pulseTable(C, items, roots, [], () => changes++);
   sandbox.strike(strikes(items).find((h) => h.hit === items[0]));
-  for (let i = 0; i < 30; i++) sandbox.step(1 / 60);
+  for (let i = 0; i < 5; i++) sandbox.step(1 / 60);
+  sandbox.needsTrace();
+  const arm = { tip: new V(325, 187.5, 105), aim: new V(1, 0, 0) };
+  const [grazing] = shine(arm, sandbox.optics());
+  for (let i = 5; i < 30; i++) sandbox.step(1 / 60);
   assert.ok(changes > 1, "the trace follows the moving face");
+  assert.ok(
+    sandbox.needsTrace([{ beam: grazing, index: 1 }]),
+    "clear the last partial reflection",
+  );
   const { paths, screens } = simulate({
     table: defaultTable,
     assemblies: sandbox.optics(),
@@ -64,7 +72,15 @@ test("knocking away the stage mirror leaves one arm illuminated and the other op
   assert.equal(screens[0].paths.length, 1);
   assert.equal(screens[0].pairs.length, 0);
   assert.ok(paths.some((b) => b.path.at(-1).x === defaultTable.width));
+  const [open] = shine(arm, sandbox.optics());
+  const segments = [{ beam: open, index: 1 }];
+  assert.equal(
+    sandbox.needsTrace(segments),
+    false,
+    "reuse the unobstructed path",
+  );
   for (let i = 0; i < 180; i++) sandbox.step(1 / 60);
+  assert.ok(sandbox.needsTrace(segments), "restore the reflection on re-entry");
   const landed = { table: defaultTable, assemblies: sandbox.optics() };
   const full = simulate(landed);
   assert.equal(full.screens[0].pairs.length, 1);

@@ -11,8 +11,18 @@ import {
   type Assembly,
 } from "./catalog.ts";
 import { cageSlide } from "./kit.ts";
-import { gravity, platforms, shine, type pointerRay } from "./walk.ts";
-import { displacedMirror, type SurfaceHit } from "./interference.ts";
+import {
+  gravity,
+  platforms,
+  shine,
+  type BeamSegment,
+  type pointerRay,
+} from "./walk.ts";
+import {
+  displacedMirror,
+  mirrorCrossing,
+  type SurfaceHit,
+} from "./interference.ts";
 import { dispose } from "./hardware.ts";
 
 export type Physics = typeof import("cannon-es");
@@ -98,6 +108,7 @@ export function pulseTable(
   const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
   const mirrors = new Map<Assembly, Assembly>();
+  let traced: Assembly[] = [];
   const optics = () =>
     items.flatMap((a) => mirrors.get(a) ?? (loose.has(a) ? [] : a));
   function release(item: Assembly) {
@@ -111,6 +122,25 @@ export function pulseTable(
   return {
     loose,
     optics,
+    // Check both poses: the previous one may have reflected or stopped the beam.
+    // Once the mirror is clear, keep the scene until it crosses a ray again.
+    needsTrace(segments?: BeamSegment[]) {
+      const current = [...mirrors.values()];
+      if (segments) {
+        const hit = mirrorCrossing(traced.concat(current));
+        const start = new T.Vector3(),
+          direction = new T.Vector3();
+        const intersects = ({ beam, index }: BeamSegment) => {
+          start.copy(beam.path[index - 1]);
+          direction.subVectors(beam.path[index], start);
+          const length = direction.length();
+          return hit(start, direction.normalize(), length);
+        };
+        if (!segments.some(intersects)) return false;
+      }
+      traced = current;
+      return true;
+    },
     fallen,
     // Pointer edits can move a fixed assembly while other bodies are in flight.
     sync(next: Assembly[], roots: T.Group[]) {
@@ -230,7 +260,7 @@ export function pulseTable(
           }
         }
       }
-      if (changed) onChange?.(true);
+      if (changed) onChange?.(active);
       return active;
     },
     restore() {

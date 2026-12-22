@@ -620,6 +620,7 @@ function mirrorHit(
       if (beam && (radius - clearRadiusMm) * incidence <= beam.wave.radiusAt(t))
         return { distance: t, normal };
       return {
+        front: t,
         distance: radius <= rimRadiusMm ? t : t + inset,
         normal: undefined,
       };
@@ -840,6 +841,17 @@ function surface(a: TraceAssembly) {
 
 export function nearest(p: V, d: V, max: number, items: Assembly[]) {
   return nextHit(p, d, max, items.map(surface));
+}
+
+// A beam can partially reflect at the front plane even when the central ray
+// hits the recessed metal. Include both faces when checking motion.
+export function mirrorCrossing(mirrors: Assembly[]) {
+  const planes = mirrors.map(mirrorPlane);
+  return (p: V, d: V, length: number) =>
+    planes.some((plane) => {
+      const hit = mirrorHit(plane, p, d);
+      return hit && (hit.front ?? hit.distance) <= length + 1e-6;
+    });
 }
 function nextHit(
   p: V,
