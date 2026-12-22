@@ -49,11 +49,13 @@ export function createDetector(display: HTMLCanvasElement, label: HTMLElement) {
   let area = initial;
   let fields: ScreenData | undefined;
   let pending = 0;
+  const panel = display.closest("details")!;
+  panel.addEventListener("toggle", redraw);
 
   // Only resample the detector on zoom. The 3D screen always shows the full field.
   function render() {
     pending = 0;
-    if (!fields) return;
+    if (!fields || !panel.open) return;
     const size = Math.round(
       display.getBoundingClientRect().width * devicePixelRatio,
     );
