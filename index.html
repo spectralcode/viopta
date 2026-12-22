@@ -132,7 +132,9 @@
           </button>
         </details>
         <button id="moreTable" data-icon="grid">Table and background</button>
-        <button id="moreInfo" data-icon="info">Model compatibility</button>
+        <button id="moreInfo" data-icon="info" aria-haspopup="dialog">
+          About
+        </button>
       </div>
       <button
         class="primary"
@@ -848,7 +850,9 @@
             <button id="exportPaths" class="link">Export all path endpoints as CSV</button>
           </details>
           <div id="inspector"></div>
-          <button id="info" data-icon="info">Model compatibility</button>
+          <button id="info" data-icon="info" aria-haspopup="dialog">
+            About
+          </button>
         </div>
       </aside>
       <footer>
@@ -867,11 +871,27 @@
         </div>
       </footer>
     </main>
-    <dialog aria-labelledby="modelTitle">
+    <dialog aria-labelledby="aboutTitle">
       <form method="dialog">
         <button data-icon="close" aria-label="Close"></button>
       </form>
-      <h2 id="modelTitle">Model compatibility</h2>
+      <h2 id="aboutTitle">About viopta</h2>
+      <p>
+        <strong>Virtual Optical Table</strong><br />
+        An open-source tool for designing and simulating optical experiments
+        directly in your browser.
+      </p>
+      <p>
+        Created by Miroslav Zabic ·
+        <a
+          href="https://github.com/spectralcode/viopta"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+        · MIT License
+      </p>
+      <h3>Model compatibility</h3>
       <p id="modelNote">
         Independent viopta models. “Ref.” codes compare nominal dimensions or
         functions. Verify fit before building.
@@ -880,6 +900,11 @@
         No manufacturer supplies, certifies or endorses these models. Check
         drawings, threads, tolerances, clearances and optical specifications
         against the intended hardware.
+      </p>
+      <p>
+        Feel free to reach out if you have any ideas, suggestions or comments
+        about viopta.<br />
+        <strong>zabic<span hidden>magic</span>@spectralcode.de</strong>
       </p>
     </dialog>
     <script type="module" src="./src/main.ts"></script>

@@ -230,7 +230,8 @@ header [popover] {
   margin: 8px 0 0;
   white-space: normal;
 }
-#exampleGuide a {
+#exampleGuide a,
+dialog a {
   color: var(--link);
 }
 header [popover] button {
@@ -1796,6 +1797,14 @@ dialog {
 }
 dialog form {
   float: right;
+}
+dialog strong {
+  color: var(--text);
+}
+dialog p:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-bottom: 0;
 }
 dialog::backdrop {
   background: #07152380;
