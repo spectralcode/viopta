@@ -28,6 +28,9 @@ import {
   pinholeMountRadiusMm,
   holderRadiusMm,
   sampleClearRadiusMm,
+  sampleMountRadiusMm,
+  screenMount,
+  delayMount,
   delayMirror,
   spectralFrame,
   prism,
@@ -2013,7 +2016,14 @@ export function makeAssembly(
       -25.4,
     );
     if (sample) {
-      mesh(mount, ring(16, port, 9), black, 0, -4, 0).rotation.x = -Math.PI / 2;
+      mesh(
+        mount,
+        ring(sampleMountRadiusMm, port, 9),
+        black,
+        0,
+        -4,
+        0,
+      ).rotation.x = -Math.PI / 2;
       mesh(mount, ring(13.8, port, 1), steel, 0, -4.2, 0).rotation.x =
         -Math.PI / 2;
       if (a.leaf || a.optic === "GhostLeaf") return addLeaf();
@@ -2196,7 +2206,15 @@ export function makeAssembly(
   }
 
   function addScreen() {
-    mesh(mount, new T.BoxGeometry(33, 5, 50), black, 0, -3, 0);
+    const { widthMm, depthMm, heightMm, yMm } = screenMount;
+    mesh(
+      mount,
+      new T.BoxGeometry(widthMm, depthMm, heightMm),
+      black,
+      0,
+      yMm,
+      0,
+    );
     mesh(
       optic,
       new T.BoxGeometry(screenWidthMm, 1, screenWidthMm),
@@ -2572,7 +2590,15 @@ export function makeAssembly(
           face(ring(4, 1.5, 1), steel, 0, 1, 0, dial);
         }
     } else if (a.optic === "DelayMirror") {
-      block(mount, 124, 10, 35, 0, 9, 0);
+      block(
+        mount,
+        delayMount.widthMm,
+        delayMount.depthMm,
+        delayMount.heightMm,
+        0,
+        delayMount.yMm,
+        0,
+      );
       const { widthMm, heightMm } = delayMirror;
       block(optic, widthMm, 4, heightMm, 0, 2, 0, silver);
       for (const x of [-52, 52])

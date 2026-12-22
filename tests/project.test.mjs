@@ -40,6 +40,32 @@ function roundTrip(assemblies, measurement) {
   return loaded.assemblies;
 }
 
+test("the screen and its backing stop rays at the rendered surfaces", () => {
+  const part = michelson()[4];
+  for (const angle of [0, 0.7]) {
+    part.rotationRad = angle;
+    const { root } = makeAssembly(part, false);
+    root.updateMatrixWorld(true);
+    const d = new V(Math.sin(angle), -Math.cos(angle), 0);
+    for (const [x, z, kind] of [
+      [0, 0, "Screen"],
+      [0, 20, "Housing"],
+      [16, 24, "Housing"],
+      [17, 20, "clear"],
+      [0, 26, "clear"],
+    ]) {
+      const p = new V(part.xMm, part.yMm, part.heightMm + z)
+        .addScaledVector(d, -40)
+        .add(new V(-d.y * x, d.x * x, 0));
+      const hit = nearest(p, d, 80, [part]);
+      const mesh = new Raycaster(p, d).intersectObject(root)[0];
+      assert.equal(hit.kind, kind);
+      assert(Math.abs(hit.distance - (mesh?.distance ?? 80)) < 1e-6);
+    }
+    dispose(root);
+  }
+});
+
 test("custom parts survive saving, rotate and block rays at the rendered face", () => {
   const a = mechanicalPart("Spacer", 50, 20, 45);
   const [b] = roundTrip([rotate(a, Math.PI / 2)]);

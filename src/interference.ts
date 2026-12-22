@@ -69,6 +69,9 @@ import {
   pinholeMountRadiusMm,
   holderRadiusMm,
   sampleClearRadiusMm,
+  sampleMountRadiusMm,
+  screenMount,
+  delayMount,
   delayMirror,
   spectralFrame,
   sensor,
@@ -769,8 +772,6 @@ function detectorHit(
   return { distance };
 }
 
-// Prepare the fixed surfaces once for all rays in this trace. The entrance
-// face of an objective still depends on which way the ray is traveling.
 function mechanicalHit(a: Assembly, p: V, d: V) {
   const { width, depth, vertices } = a.custom!;
   const angle = -(a.baseRotationRad ?? 0);
@@ -811,6 +812,7 @@ function mechanicalHit(a: Assembly, p: V, d: V) {
   return distance;
 }
 
+// Prepare the fixed surfaces once for all rays in this trace.
 function surface(a: Assembly) {
   const type = opticType(a.optic);
   const shift = carriage(a);
@@ -823,16 +825,28 @@ function surface(a: Assembly) {
     isObjective(a.optic) || mirror || detector || a.kit
       ? undefined
       : opticPlane(a);
+  const mount =
+    a.role === "Screen"
+      ? screenMount
+      : a.optic === "DelayMirror"
+        ? delayMount
+        : undefined;
+  const backing =
+    mount &&
+    new Box3().setFromCenterAndSize(
+      new V(0, mount.yMm, 0),
+      new V(mount.widthMm, mount.depthMm, mount.heightMm),
+    );
   let radius = isMicroscopy(a)
     ? Infinity
-    : a.optic === "DelayMirror"
-      ? 65
+    : mount
+      ? Math.hypot(mount.widthMm / 2, Math.abs(mount.yMm) + mount.depthMm / 2)
       : 22 + mirrorOffsetMm;
   if (detector) {
     const { widthMm, frontMm, depthMm } = receiverFor(a);
     radius = Math.hypot(widthMm / 2, frontMm + depthMm);
   }
-  return { a, x, y, type, mirror, detector, plane, cage, radius };
+  return { a, x, y, type, mirror, detector, plane, cage, radius, backing };
 }
 
 export function nearest(p: V, d: V, max: number, items: Assembly[]) {
@@ -937,22 +951,50 @@ function nextHit(
     const u = along / horizontal;
     const h = p.z + u * d.z,
       r = across / speed;
-    if (
-      a.role === "Beam splitter" ||
-      a.role === "Screen" ||
-      a.role === "Sample"
-    ) {
+    if (s.backing) {
+      // The active face and its backing have different extents and depths.
+      const { normal: face, point } = s.plane!;
+      const angle = -a.rotationRad;
+      const ray = new Ray(
+        p.clone().sub(point).applyAxisAngle(axis, angle),
+        d.clone().applyAxisAngle(axis, angle),
+      );
+      const screen = a.role === "Screen";
+      const back = ray.intersectBox(s.backing, new V());
+      const t = intersection(p, d, point, face);
+      const width = screen ? screenWidthMm : delayMirror.widthMm;
+      const height = screen ? screenWidthMm : delayMirror.heightMm;
+      if (back) {
+        const at = ray.origin.distanceTo(back);
+        if (at > 0.001 && at < distance)
+          select(a, at, screen ? "Housing" : "Mirror bracket");
+      }
+      if (
+        t > 0.001 &&
+        t < distance &&
+        Math.abs(ray.origin.x + t * ray.direction.x) <= width / 2 &&
+        Math.abs(ray.origin.z + t * d.z) <= height / 2
+      )
+        select(
+          a,
+          t,
+          screen ? (d.dot(face) < 0 ? "Screen" : "Housing") : "optic",
+          face,
+          undefined,
+          point,
+        );
+      if (hit === a || h >= a.heightMm - s.backing.max.z) continue;
+    } else if (a.role === "Beam splitter" || a.role === "Sample") {
       const splitter = a.role === "Beam splitter";
       const { normal: face, point } = s.plane!;
       const t = intersection(p, d, point, face);
       if (t > 0.001 && t < distance) {
-        const q = p.clone().addScaledVector(d, t).sub(point);
-        const radius = splitter
-          ? q.length()
-          : Math.max(Math.hypot(q.x, q.y), Math.abs(q.z));
-        if (radius < (splitter ? 18 : 16)) {
+        const radius = p.clone().addScaledVector(d, t).distanceTo(point);
+        if (
+          radius < (splitter ? cubeWidthMm / Math.SQRT2 : sampleMountRadiusMm)
+        ) {
           const active =
-            splitter || (d.dot(face) < 0 && radius <= screenWidthMm / 2);
+            splitter || (d.dot(face) < 0 && radius <= sampleClearRadiusMm);
           select(a, t, active ? a.role : "Housing", face, undefined, point);
           continue;
         }
@@ -982,7 +1024,7 @@ function nextHit(
         select(a, face.distance, name, face.normal);
       }
       if (h >= a.heightMm - 12) continue;
-    } else if (type && type !== "Source") {
+    } else if (!s.backing && type && type !== "Source") {
       const lens = type === "Lens";
       const plane = s.plane ?? opticPlane(a, d);
       const t = intersection(p, d, plane.point, plane.normal);
@@ -993,9 +1035,7 @@ function nextHit(
           ? lensMount.radiusMm
           : a.optic === "Pinhole"
             ? pinholeMountRadiusMm
-            : a.optic === "DelayMirror"
-              ? 63
-              : 22;
+            : 22;
         if (
           a.optic === "Slit" || a.optic === "Cylinder" || a.optic === "Grating"
             ? Math.max(Math.hypot(delta.x, delta.y), Math.abs(delta.z)) <=
