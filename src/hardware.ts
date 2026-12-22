@@ -2330,6 +2330,8 @@ export function makeAssembly(
       // Only the main perspective camera sees this layer. Reflections stop at one bounce.
       const mirror = new Reflector(disk, {
         color: gold ? 0xf6b858 : 0xb9bdc1,
+        // Keep beam end caps on the mirror face inside the reflection's clip plane.
+        clipBias: 0.00001,
         textureWidth: 768,
         textureHeight: 768,
         multisample: 0,
