@@ -11,9 +11,7 @@ import {
   validFocalLength,
   defaultHeightMm,
   defaultTable,
-  table,
   tableLimits,
-  useTable,
   validDimension,
   fitLayout,
   defaultLabel,
@@ -261,7 +259,7 @@ function inspectPart(index: number) {
   panel.parentElement!.scrollTop = 0;
 }
 function refresh(moved?: Assembly) {
-  useTable(project.table);
+  const { table } = project;
   byId("dimensions").textContent = `${table.width} × ${table.depth} mm`;
   byId("gridPitch").textContent = `M6 · ${table.pitch} mm grid`;
   const items = project.assemblies;
@@ -410,7 +408,7 @@ function refresh(moved?: Assembly) {
   button("redo").disabled = button("fileRedo").disabled = !future.length;
   byId("beamHeight").textContent = project.beamHeightMm + " mm";
   if (moved) view.update(moved);
-  else view.sync(items, selected, active);
+  else view.sync({ assemblies: items, table, measurement: active }, selected);
   inspect();
 }
 function commit(next: Project, moved?: Assembly) {
@@ -486,7 +484,8 @@ function placementProblem(a: Assembly, neighbors?: Assembly[]) {
     a.kit && !neighbors ? replaceAssembly(items, selected, a) : undefined;
   const moved = next?.filter((part, i) => part !== items[i]) ?? [a];
   for (const part of moved) {
-    if (!fitsTable(part)) return "Move or rotate the base to fit the table.";
+    if (!fitsTable(part, project.table))
+      return "Move or rotate the base to fit the table.";
     const rest = next
       ? next.filter((b) => b !== part)
       : (neighbors ?? others());
@@ -500,7 +499,7 @@ function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
   if (placing) {
     alignLens = undefined;
-    placing = snap(a, a.xMm, a.yMm, "fine");
+    placing = snap(a, a.xMm, a.yMm, "fine", project.table);
     view.update(placing);
   } else edit(a);
 }
@@ -572,7 +571,7 @@ function chooseMeasurement(active: Measurement) {
   if (
     active === "AO spectral OCT" &&
     !project.assemblies.length &&
-    (table.width < aoTable.width || table.depth < aoTable.depth)
+    (project.table.width < aoTable.width || project.table.depth < aoTable.depth)
   )
     commit({ ...project, measurement: active, table: aoTable });
   else if (active === "Trap camera" && startKit())
@@ -1069,10 +1068,11 @@ function replacements(key: string) {
 
 function place(a: Assembly) {
   close();
-  a = snap(a, a.xMm, a.yMm, "fine");
-  if (!fitsTable(a)) {
-    a = snap(turnAssembly(a, 1), a.xMm, a.yMm, "fine");
-    if (!fitsTable(a)) return notice("This assembly needs a larger table.");
+  a = snap(a, a.xMm, a.yMm, "fine", project.table);
+  if (!fitsTable(a, project.table)) {
+    a = snap(turnAssembly(a, 1), a.xMm, a.yMm, "fine", project.table);
+    if (!fitsTable(a, project.table))
+      return notice("This assembly needs a larger table.");
   }
   notice();
   placementPointer = undefined;
@@ -1087,9 +1087,12 @@ function place(a: Assembly) {
   byId("microscope").hidden = !scan;
   byId("trap").hidden = true;
   view.sync(
-    [...project.assemblies, ...placement(placing)],
+    {
+      assemblies: [...project.assemblies, ...placement(placing)],
+      table: project.table,
+      measurement: scan ? "Confocal image" : "Off",
+    },
     project.assemblies.length,
-    scan ? "Confocal image" : "Off",
   );
   view.frame("Top", true);
   panel.innerHTML = `<h2>Place ${title(a).toLowerCase()}</h2><p>Click to place on the grid. Hold <kbd>Shift</kbd> to place between holes.${alignLens ? " The optic aligns to the nearest beam. Rotate manually to override." : ""}</p><p id="coordinates"></p><button id="turn">${icon("rotate")} Rotate assembly (R)</button><button class="link" id="cancel">Cancel placement</button>`;
@@ -1111,8 +1114,9 @@ function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
   if (!placing || !point) return;
   placementPointer = e;
   const mode = fine ? "fine" : "grid";
-  placing = snap(placing, point.x, point.y, mode);
-  if (alignLens) placing = snap(alignLens(placing), point.x, point.y, mode);
+  placing = snap(placing, point.x, point.y, mode, project.table);
+  if (alignLens)
+    placing = snap(alignLens(placing), point.x, point.y, mode, project.table);
   const problem = placementProblem(placing, project.assemblies);
   byId("coordinates").textContent =
     coordinates(placing) + (problem ? " · " + problem : "");
@@ -1129,9 +1133,9 @@ function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
 function startKit() {
   return (
     !project.assemblies.length &&
-    (table === defaultTable ||
-      table.width < kitTable.width ||
-      table.depth < kitTable.depth)
+    (project.table === defaultTable ||
+      project.table.width < kitTable.width ||
+      project.table.depth < kitTable.depth)
   );
 }
 function addPlacement(next: Assembly) {
@@ -1468,7 +1472,7 @@ byId("meterList").onclick = byId("microDetail").onclick = (e) => {
 };
 button("addChannel").onclick = () => {
   const items = project.assemblies;
-  const next = secondChannel(items);
+  const next = secondChannel(items, project.table);
   menu("Add second channel");
   if (!next) {
     addMenu(
@@ -1762,7 +1766,7 @@ function galvoControls(a: Assembly) {
     timer = window.setInterval(() => {
       if (!run.isConnected || current() !== a) {
         clearInterval(timer);
-        if (!placing) view.sync(project.assemblies, selected);
+        if (!placing) view.sync(project, selected);
         return;
       }
       range.value = Math.sin(
@@ -2278,7 +2282,9 @@ function drag(
 }
 function stepAssembly(direction: Direction, fine: boolean) {
   const a = current();
-  edit(nudge(a, direction, fine, cageSlide(a, project.assemblies)));
+  edit(
+    nudge(a, direction, fine, cageSlide(a, project.assemblies), project.table),
+  );
 }
 function moveAssembly(e: PointerEvent, direction?: Direction) {
   const a = current();
@@ -2286,7 +2292,7 @@ function moveAssembly(e: PointerEvent, direction?: Direction) {
   const axis = slide?.direction ?? direction?.axis;
   const start = view.point(e, 0, axis);
   if (!start) return;
-  const move = translation(a, start, slide);
+  const move = translation(a, start, slide, project.table);
   drag(
     e,
     a,
@@ -2517,6 +2523,7 @@ function tableMenu() {
   cancelPlacement();
   menu("Table and background");
   backgroundControls();
+  const { table } = project;
   const { pitch } = table;
   const [min, max] = tableLimits;
   const presets = [
@@ -2666,7 +2673,7 @@ function showProject(next: Project) {
     measurementPanel(active).open = canvas.clientWidth >= 640;
   view.frame(
     "3D",
-    isDemo() || next.assemblies.length > 1 || table !== defaultTable,
+    isDemo() || next.assemblies.length > 1 || next.table !== defaultTable,
   );
 }
 const toolbarExamples = {

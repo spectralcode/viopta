@@ -76,6 +76,7 @@ export function firstPerson(editor: {
       editor.selected,
       editor.project().beamHeightMm,
       scene.obstacles(),
+      editor.project().table,
     );
   let player = start();
   let reply = "",

@@ -27,8 +27,7 @@ import {
   snap,
   standardAssembly,
   starters,
-  table,
-  useTable,
+  defaultTable as table,
   travel,
   turnAssembly,
   footprint,
@@ -285,19 +284,18 @@ test("post replacements preserve height or expose the closest limit", () => {
   assert.equal(travel({ ...a, heightMm: 120.5 }).fits, false);
   assert.equal(travel(standardAssembly("BA2/M", "LB1471", 270)).fits, false);
 });
-test("the hole grid, snap limits and ray endpoints follow a resized table", (t) => {
-  const previous = table;
-  t.after(() => useTable(previous));
-  useTable({ ...table, width: 2400, depth: 300 });
+test("the hole grid, snap limits and ray endpoints follow a resized table", () => {
+  const size = { ...table, width: 2400, depth: 300 };
   const source = standardAssembly("BA1/M", "Source", 105);
-  const edge = snap(source, 3000, 900);
+  const edge = snap(source, 3000, 900, "grid", size);
+  assert.notDeepEqual(edge, snap(source, 3000, 900));
   assert.equal(edge.xMm, 2362.5);
   assert.equal(edge.yMm, 287.5);
-  assert.equal(traceFree(source, [source], table).spot.x, table.width);
+  assert.equal(traceFree(source, [source], size).spot.x, size.width);
   const {
     root,
     screws: [screw],
-  } = makeTable(false);
+  } = makeTable(false, false, [], size);
   assert.equal(root.children.find((o) => o.isInstancedMesh).count, 96 * 12);
   assert.ok(screw.position.x > 2300);
   dispose(root);

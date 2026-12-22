@@ -6,7 +6,8 @@ import {
   isLens,
   isolationTable,
   opticType,
-  table,
+  defaultTable,
+  type Table,
   type Assembly,
 } from "./catalog.ts";
 import { cageSlide } from "./kit.ts";
@@ -32,6 +33,7 @@ export function pulseTable(
   roots: T.Group[],
   screws: T.Group[] = [],
   onRelease?: () => void,
+  table: Table = defaultTable,
 ) {
   const { Body, Box, Vec3 } = C;
   const world = new C.World({
@@ -121,18 +123,24 @@ export function pulseTable(
       // Dislodged hardware can still take a direct hit, but its old optical
       // surface must no longer redirect pulses from an empty position.
       const hits = new Map<Assembly | T.Group | undefined, SurfaceHit>();
-      const rays = shine(shot, fixed(), metal, (strike) => {
-        const screw =
-          strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
-        if (screw) {
-          screw.visible = false;
-          hits.set(screw, {
-            ...strike,
-            kind: "Screw",
-            point: screw.position.clone().setZ(0),
-          });
-        } else if (!hits.has(strike.hit)) hits.set(strike.hit, strike);
-      });
+      const rays = shine(
+        shot,
+        fixed(),
+        metal,
+        (strike) => {
+          const screw =
+            strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
+          if (screw) {
+            screw.visible = false;
+            hits.set(screw, {
+              ...strike,
+              kind: "Screw",
+              point: screw.position.clone().setZ(0),
+            });
+          } else if (!hits.has(strike.hit)) hits.set(strike.hit, strike);
+        },
+        table,
+      );
       if (target && (metal || !hits.size)) {
         const hit = items[target.index];
         hits.set(hit, {

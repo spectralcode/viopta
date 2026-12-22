@@ -12,7 +12,8 @@ import {
   fineScale,
   opticType,
   rotate,
-  table,
+  defaultTable,
+  type Table,
   translation,
   type Assembly,
 } from "./catalog.ts";
@@ -30,7 +31,7 @@ import { adjustKnob, type Knob } from "./knobs.ts";
 
 const margin = 24;
 export const gravity = 560; // mm/s² at table scale
-function onTable(p: V) {
+function onTable(table: Table, p: V) {
   p.x = clamp(p.x, margin, table.width - margin);
   p.y = clamp(p.y, margin, table.depth - margin);
   return p;
@@ -48,7 +49,7 @@ export function platforms(root: Object3D) {
   return boxes;
 }
 
-function floorAt(x: number, y: number, boxes: Box3[]) {
+function floorAt(table: Table, x: number, y: number, boxes: Box3[]) {
   if (x < 0 || y < 0 || x > table.width || y > table.depth) return -Infinity;
   const radius = 6;
   let floor = 0;
@@ -71,10 +72,11 @@ export function spawn(
   selected: number,
   heightMm: number,
   boxes: Box3[] = [],
+  table: Table = defaultTable,
 ) {
   const part = items[selected] ?? items[0];
   const eye = clamp(heightMm, 50, 180);
-  const position = onTable(new V(table.width / 2, 36, eye));
+  const position = onTable(table, new V(table.width / 2, 36, eye));
   const target =
     part && part.kit !== "handles"
       ? new V(part.xMm, part.yMm, part.heightMm)
@@ -85,10 +87,15 @@ export function spawn(
     const face = mirrorPoint(a);
     for (const angle of [0.55, -0.55, 0]) {
       const start = onTable(
+        table,
         new V(0, -135, 0).applyAxisAngle(axis, a.rotationRad + angle).add(face),
       );
       const d = face.clone().sub(start);
-      if (start.z < 24 || d.length() < 60 || floorAt(start.x, start.y, boxes))
+      if (
+        start.z < 24 ||
+        d.length() < 60 ||
+        floorAt(table, start.x, start.y, boxes)
+      )
         continue;
       const hit = nearest(start, d.normalize(), 160, items);
       if (hit.hit === a && hit.kind === "mirror") {
@@ -98,14 +105,15 @@ export function spawn(
       }
     }
   }
-  if (floorAt(position.x, position.y, boxes)) {
+  if (floorAt(table, position.x, position.y, boxes)) {
     for (let x = margin; x < table.width - margin; x += table.pitch) {
       position.x = x;
-      if (!floorAt(position.x, position.y, boxes)) break;
+      if (!floorAt(table, position.x, position.y, boxes)) break;
     }
   }
   const d = target.sub(position).normalize();
   return {
+    table,
     position,
     yaw: Math.atan2(d.y, d.x),
     pitch: Math.asin(d.z),
@@ -157,7 +165,7 @@ export function walk(
     (key("ArrowRight") - key("ArrowLeft")) * turn,
     (key("ArrowDown") - key("ArrowUp")) * turn,
   );
-  const { position, yaw } = player;
+  const { position, yaw, table } = player;
   // Keep each step smaller than the feet even at low frame rates.
   const count = Math.max(1, Math.ceil(dt * 60));
   const time = dt / count;
@@ -176,7 +184,7 @@ export function walk(
     .clampLength(0, 1)
     .applyAxisAngle(axis, yaw)
     .multiplyScalar(105 * (fine ? fineScale : run ? 2 : 1));
-  let floor = floorAt(position.x, position.y, boxes);
+  let floor = floorAt(table, position.x, position.y, boxes);
   for (let i = 0; i < count; i++) {
     // Carry takeoff speed beyond the edge. Steer until the table is out of reach.
     const { velocity } = player;
@@ -190,7 +198,7 @@ export function walk(
       if (!velocity[k]) continue;
       const next = position.clone();
       next[k] += velocity[k] * time;
-      const top = floorAt(next.x, next.y, boxes);
+      const top = floorAt(table, next.x, next.y, boxes);
       if (top > player.feet + stepHeight) continue;
       position[k] = next[k];
       floor = top;
@@ -268,6 +276,7 @@ export function beamSpot(camera: PerspectiveCamera, segments: BeamSegment[]) {
 // Aim partway up the assembly so the mount and foot both stay in view.
 // A cage plate keeps its original sight line and travels on its rods.
 export function grab(player: Player, start: Assembly, slide?: CageSlide) {
+  const { table } = player;
   const dx = start.xMm - player.position.x,
     dy = start.yMm - player.position.y;
   const reach = Math.hypot(dx, dy);
@@ -293,7 +302,7 @@ export function grab(player: Player, start: Assembly, slide?: CageSlide) {
     };
   };
   // Walking and looking already account for Shift.
-  const move = translation(start, anchor(), slide, 1);
+  const move = translation(start, anchor(), slide, table, 1);
   return {
     start,
     slide,
@@ -351,6 +360,7 @@ export function shine(
   items: Assembly[],
   metal?: Intersection,
   onHit?: (hit: SurfaceHit) => void,
+  table: Table = defaultTable,
 ) {
   const source = {
     optic: "Source",

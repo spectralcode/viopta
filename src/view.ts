@@ -52,7 +52,7 @@ import {
   screenWidthMm,
   scanWidthUm,
   specimens,
-  table,
+  type Table,
   type Assembly,
   type Direction,
 } from "./catalog";
@@ -851,6 +851,7 @@ export function prepareScan({ assemblies, table, measurement }: ScanProject) {
   }
 }
 function updateSimulation() {
+  const { table } = surface;
   const project: ScanProject = sandbox?.loose.size
     ? { assemblies: sandbox.fixed(), table, measurement: "Off" }
     : { assemblies: items, table, measurement };
@@ -1653,17 +1654,19 @@ export function setMode(realistic: boolean) {
     light.shadow.map = null;
     light.shadow.mapPass = null;
   }
-  buildTable();
+  const table = surface?.table ?? defaultTable;
+  buildTable(table);
   resize();
-  sync(items, selected, measurement, true);
+  sync({ assemblies: items, table, measurement }, selected, true);
 }
 
 export function resetScrews() {
-  scatterScrews(surface.screws, items);
+  scatterScrews(surface.screws, items, surface.table);
   updateLighting();
 }
 
 function buildTable(
+  table: Table,
   portable = items.some((a) => a.kit === "handles"),
   layout = items,
 ) {
@@ -1700,7 +1703,7 @@ function buildTable(
     scene.remove(surface.root);
     dispose(surface.root);
   }
-  surface = makeTable(real, portable, layout);
+  surface = makeTable(real, portable, layout, table);
   if (real) shadeTable(surface.root, light);
   previous?.forEach((part, index) => {
     const screw = surface.screws[index];
@@ -1755,9 +1758,8 @@ function resize() {
 new ResizeObserver(resize).observe(canvas);
 
 export function sync(
-  list: Assembly[],
+  { assemblies: list, table, measurement: active = measurement }: ScanProject,
   index: number,
-  active = measurement,
   rebuild = false,
 ) {
   const replacing = list.every((part, i) => part !== items[i]);
@@ -1772,8 +1774,9 @@ export function sync(
   }
   measurement = active;
   const portable = list.some((a) => a.kit === "handles");
+  if (surface.table !== table) rebuild = true;
   if (surface.table !== table || surface.portable !== portable)
-    buildTable(portable, list);
+    buildTable(table, portable, list);
   dirty = true;
   highlight("");
   if (index !== selected || list[index]?.role !== items[selected]?.role)
@@ -1788,7 +1791,7 @@ export function sync(
   });
   models = list.map((a, i) => {
     if (keep(i)) return models[i];
-    const model = makeAssembly(a, real);
+    const model = makeAssembly(a, real, "table", table);
     if (real) shadeAssembly(model.root, scene);
     scene.add(model.root);
     return model;
@@ -2005,7 +2008,7 @@ function assemblyArrows(a: Assembly) {
       );
       button.setAttribute(
         "aria-description",
-        `Drag to move. Click for ${symbol}${slide ? 1 : table.pitch} mm. Shift-click for ${symbol}1 µm.`,
+        `Drag to move. Click for ${symbol}${slide ? 1 : surface.table.pitch} mm. Shift-click for ${symbol}1 µm.`,
       );
       vector.copy(pivot);
       if (slide)
@@ -2199,6 +2202,7 @@ const assemblyTop = (a: Assembly) =>
 // Find the nearest camera position that keeps each table corner and optic
 // inside the perspective view, with a margin for the controls.
 function tableDistance(direction: T.Vector3, aspect: number) {
+  const { table } = surface;
   const right = new T.Vector3(-direction.y, direction.x, 0).normalize();
   const up = direction.clone().cross(right);
   const slope = Math.tan(T.MathUtils.degToRad(perspective.fov / 2));
@@ -2217,6 +2221,7 @@ function tableDistance(direction: T.Vector3, aspect: number) {
   return distance;
 }
 export function frame(mode = "3D", all = false) {
+  const { table } = surface;
   const a = items[selected];
   const full = all || !a;
   const z = full ? 0 : a.kit ? a.heightMm : assemblyTop(a) / 2;
@@ -2329,6 +2334,7 @@ export function firstPersonView(
   onBeam: (point: T.Vector3 | undefined, reflected: boolean) => void,
   reducedMotion: boolean,
 ) {
+  const { table } = surface;
   const returns: BeamSegment[] = [];
   updateGlare = () => {
     const reflected = !sandbox ? beamSpot(walkCamera, returns) : undefined;
@@ -2364,6 +2370,7 @@ export function firstPersonView(
           models.map((m) => m.root),
           surface.screws,
           refreshOptics,
+          table,
         )
       : undefined;
     for (const effect of effects) effect.step(Infinity);
@@ -2425,7 +2432,7 @@ export function firstPersonView(
   );
   floor.position.set(table.width / 2, table.depth / 2, floorZ);
   floor.layers.set(1);
-  floor.add(makeIsolationBase(real, surface.portable));
+  floor.add(makeIsolationBase(real, surface.portable, table));
   scene.add(pointer.root, laser, floor);
   resize();
   return {
@@ -2550,7 +2557,9 @@ export function firstPersonView(
           : undefined;
       const pulse =
         sandbox && firing ? sandbox.fire(shot, target, metal) : undefined;
-      const rays = pulse?.rays ?? (firing ? shine(shot, items, metal) : []);
+      const rays =
+        pulse?.rays ??
+        (firing ? shine(shot, items, metal, undefined, table) : []);
       if (!sandbox || firing || (charge > 0.17 && laser.children.length))
         clearLaser();
       for (const beam of rays) showPath(pathData(beam, table), laser, returns);
@@ -2671,7 +2680,7 @@ export function point(
       : new T.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, 0);
     if (rod && Math.abs(ray.ray.direction.dot(direction)) > 0.995) return null;
     const center = new T.Vector3(xMm, yMm, rod ? heightMm : 0);
-    const length = Math.max(table.width, table.depth);
+    const length = Math.max(surface.table.width, surface.table.depth);
     const start = center.clone().addScaledVector(direction, -length);
     const end = center.addScaledVector(direction, length);
     const position = new T.Vector3();

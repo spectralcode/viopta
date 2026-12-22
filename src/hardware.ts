@@ -59,7 +59,8 @@ import {
   baseHeight,
   offset,
   opticType,
-  table,
+  defaultTable,
+  type Table,
   washer,
   type Assembly,
 } from "./catalog.ts";
@@ -174,6 +175,7 @@ export function makeTable(
   real: boolean,
   portable = false,
   items: Assembly[] = [],
+  table: Table = defaultTable,
 ) {
   const group = new T.Group();
   const positions: number[] = [],
@@ -298,13 +300,17 @@ export function makeTable(
     );
   const screw = grubScrew(real);
   const screws = [screw, screw.clone(), screw.clone(), screw.clone()];
-  scatterScrews(screws, items);
+  scatterScrews(screws, items, table);
   group.add(...screws);
   return { root: group, screws, table, portable };
 }
 
 // Mounted beneath the existing tapped surface in first-person view only.
-export function makeIsolationBase(real: boolean, portable: boolean) {
+export function makeIsolationBase(
+  real: boolean,
+  portable: boolean,
+  table: Table = defaultTable,
+) {
   const { width, depth } = table;
   const {
     x,
@@ -426,7 +432,11 @@ export function makeIsolationBase(real: boolean, portable: boolean) {
 
 // The corner screw always lands in the same bore. Draw the other holes
 // without replacement, preferring clear space even on crowded tables.
-export function scatterScrews(screws: T.Group[], items: Assembly[]) {
+export function scatterScrews(
+  screws: T.Group[],
+  items: Assembly[],
+  table: Table,
+) {
   const { width, depth, pitch } = table;
   const r = pitch / 2;
   const holes: T.Vector3[] = [];
@@ -868,7 +878,12 @@ export function makePointer(real: boolean, pulsed = false) {
   return { root, update };
 }
 
-function assemblyParts(a: Assembly, real: boolean, view: "table" | "preview") {
+function assemblyParts(
+  a: Assembly,
+  real: boolean,
+  view: "table" | "preview",
+  table: Table,
+) {
   const root = new T.Group();
   function part(name: string, parent = root) {
     const group = new T.Group();
@@ -962,6 +977,7 @@ function assemblyParts(a: Assembly, real: boolean, view: "table" | "preview") {
     a,
     real,
     view,
+    table,
     root,
     base,
     holder,
@@ -986,8 +1002,9 @@ export function makeAssembly(
   a: Assembly,
   real: boolean,
   view: "table" | "preview" = "table",
+  table: Table = defaultTable,
 ) {
-  const parts = assemblyParts(a, real, view);
+  const parts = assemblyParts(a, real, view, table);
   if (a.custom) {
     const {
       root,
@@ -1623,6 +1640,7 @@ function buildKit(parts: Parts, id: keyof typeof kit) {
 }
 
 function buildMounted(parts: Parts) {
+  const { table } = parts;
   const { a, real, edge } = parts;
   const { root, base, holder, post, mount, optic } = parts;
   const { black, anodized, steel, dark } = parts.materials;
@@ -2869,6 +2887,7 @@ function addSpectral(parts: Parts) {
 }
 
 function addMicroscopy(parts: Parts, baseFasteners: Fasteners) {
+  const { table } = parts;
   const { a, real, edge, mount, optic } = parts;
   const { black, anodized, steel, brass, dark } = parts.materials;
   const { bolt, face, block, addKnob, opticFace } = parts;

@@ -5,7 +5,7 @@ import {
   fitLayout,
   standardAssembly,
   starters,
-  table,
+  defaultTable as table,
 } from "../src/catalog.ts";
 import {
   confocal,

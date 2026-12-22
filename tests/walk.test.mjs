@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera, Vector3 as V } from "three";
 import { leafOct, michelson, oct } from "../src/builder.ts";
-import { fineScale, replaceAssembly, rotate, table } from "../src/catalog.ts";
+import {
+  fineScale,
+  replaceAssembly,
+  rotate,
+  defaultTable as table,
+} from "../src/catalog.ts";
 import { knobReading } from "../src/knobs.ts";
 import { dispose, makeAssembly, makePointer } from "../src/hardware.ts";
 import { mirrorPoint } from "../src/interference.ts";

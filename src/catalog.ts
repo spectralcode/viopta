@@ -88,11 +88,6 @@ export function validDimension(mm: unknown): mm is number {
     mm % defaultTable.pitch === 0
   );
 }
-// Placement and rendering use the active table. The tracer receives each project’s size directly.
-export let table: Table = defaultTable;
-export function useTable(size: Table) {
-  table = size;
-}
 export const cageScrew = { diameterMm: 4, pitchMm: 0.7, lengthMm: 5, hexMm: 2 };
 export const fineStepMm = 0.001;
 export const fineScale = 0.1;
@@ -1004,7 +999,7 @@ export const footprintOffset = (a: Assembly) =>
         a,
         a.stageMm === undefined
           ? 0
-          : (table.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
+          : (defaultTable.pitch + micrometer.totalMm - micrometer.lengthMm) / 2,
         0,
       );
 // New parts snap to the holes. Whole steps preserve a fine adjustment.
@@ -1013,7 +1008,7 @@ export function snap(
   xMm: number,
   yMm: number,
   mode: "grid" | "step" | "fine" = "grid",
-  size = table,
+  size: Table = defaultTable,
 ) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
@@ -1043,7 +1038,7 @@ export function snap(
   };
 }
 
-export function fitsTable(a: Assembly, size = table) {
+export function fitsTable(a: Assembly, size: Table = defaultTable) {
   const { width, depth } = footprint(a);
   if (width > size.width || depth > size.depth) return false;
   const p = snap(a, a.xMm, a.yMm, "fine", size);
@@ -1081,6 +1076,7 @@ export function nudge(
   { axis, sign }: Direction,
   fine: boolean,
   slide?: CageSlide,
+  table: Table = defaultTable,
 ) {
   if (slide)
     return axis === slide.keyAxis
@@ -1092,6 +1088,7 @@ export function nudge(
     a.xMm + (axis === "x" ? step : 0),
     a.yMm + (axis === "y" ? step : 0),
     fine ? "fine" : "step",
+    table,
   );
 }
 
@@ -1099,6 +1096,7 @@ export function translation(
   a: Assembly,
   start: { x: number; y: number; z?: number },
   slide?: CageSlide,
+  table: Table = defaultTable,
   sensitivity = fineScale,
 ) {
   let last = start,
@@ -1133,6 +1131,7 @@ export function translation(
       a.xMm + (point.x - start.x) * scale,
       a.yMm + (point.y - start.y) * scale,
       fine ? "fine" : "step",
+      table,
     );
     return next;
   };

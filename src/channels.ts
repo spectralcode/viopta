@@ -1,5 +1,7 @@
 import {
   defaultLabel,
+  defaultTable,
+  type Table,
   fitsTable,
   labels,
   optics,
@@ -83,7 +85,7 @@ export function matchLabel(items: Assembly[], labelNm: Label) {
 
 // Keep the original detector path. Split the collimated light before the
 // tube lens and put each bandpass between its lens and pinhole.
-export function secondChannel(items: Assembly[]) {
+export function secondChannel(items: Assembly[], table: Table = defaultTable) {
   const filter = items.find((a) => a.optic === "Emission");
   const slide = items.find((a) => a.optic === "Slide");
   if (!filter || !slide || items.some((a) => a.optic === "Channel")) return;
@@ -119,7 +121,7 @@ export function secondChannel(items: Assembly[]) {
     if (
       [primary, ...branch].every(
         (a) =>
-          fitsTable(a) &&
+          fitsTable(a, table) &&
           travel(a).fits &&
           !overlaps(
             a,

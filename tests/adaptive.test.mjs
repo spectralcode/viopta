@@ -1,23 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adaptiveOct, aoTable, nextPart, placement } from "../src/builder.ts";
-import { snap, useTable, defaultTable } from "../src/catalog.ts";
+import { snap } from "../src/catalog.ts";
 import { adaptiveImage, pixels } from "../src/adaptive.ts";
 import { adaptivePaths } from "../src/interference.ts";
 import { sld } from "../src/source.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 
 const capture = (items) => adaptiveImage(items, adaptivePaths(items, aoTable));
-function setup(t) {
-  useTable(aoTable);
-  t.after(() => useTable(defaultTable));
+function setup() {
   const items = adaptiveOct();
   const part = (id) => items.find((a) => a.optic === id);
   return { items, part, read: () => capture(items) };
 }
 
-test("AO OCT builds from individual assemblies on the metric grid and reopens without the example", (t) => {
-  const { items, read } = setup(t);
+test("AO OCT builds from individual assemblies on the metric grid and reopens without the example", () => {
+  const { items, read } = setup();
   const assemblies = [];
   for (let i = 0; i < items.length; i++) {
     const a = nextPart("AO spectral OCT", assemblies, 105, aoTable);
@@ -26,7 +24,7 @@ test("AO OCT builds from individual assemblies on the metric grid and reopens wi
   }
   assert.equal(assemblies.length, items.length);
   for (const a of assemblies) {
-    const p = snap(a, a.xMm, a.yMm, "grid");
+    const p = snap(a, a.xMm, a.yMm, "grid", aoTable);
     assert.equal(p.xMm, a.xMm);
     assert.equal(p.yMm, a.yMm);
   }
@@ -41,8 +39,8 @@ test("AO OCT builds from individual assemblies on the metric grid and reopens wi
   assert.deepEqual(capture(project.assemblies.reverse()).depth, read().depth);
 });
 
-test("folded OCT reference returns through the same fiber and a 100 µm stage motion moves the peak by 200 µm", (t) => {
-  const { items, read, part } = setup(t);
+test("folded OCT reference returns through the same fiber and a 100 µm stage motion moves the peak by 200 µm", () => {
+  const { items, read, part } = setup();
   const paths = adaptivePaths(items, aoTable);
   const ref = paths.find((b) => b.receiver === part("Reference"));
   assert.equal(ref.route.filter((a) => a.optic === "DelayMirror").length, 12);
@@ -64,8 +62,8 @@ test("folded OCT reference returns through the same fiber and a 100 µm stage mo
   assert.equal(read().peak, 0);
 });
 
-test("doubling the SLD bandwidth halves axial width at fixed in-band power", (t) => {
-  const { part, read } = setup(t);
+test("doubling the SLD bandwidth halves axial width at fixed in-band power", () => {
+  const { part, read } = setup();
   const source = part("SLD");
   const total = (image) => image.raw.reduce((sum, power) => sum + power, 0);
   function scan(bandwidthNm) {
@@ -97,8 +95,8 @@ test("doubling the SLD bandwidth halves axial width at fixed in-band power", (t)
   assert.equal(read().peak, wide.peak / 2);
 });
 
-test("the finite AO spectrometer clips broad spectra and rejects unresolved depth", (t) => {
-  const { part, read } = setup(t);
+test("the finite AO spectrometer clips broad spectra and rejects unresolved depth", () => {
+  const { part, read } = setup();
   const source = part("SLD");
   const nominal = read();
   assert.ok(Math.abs(nominal.resolutionUm - 3) < 0.2);
@@ -116,8 +114,8 @@ test("the finite AO spectrometer clips broad spectra and rejects unresolved dept
   assert.match(read().status, /outside/);
 });
 
-test("the flip mirror selects one source and the wavefront sensor requires a real return", (t) => {
-  const { items, part, read } = setup(t);
+test("the flip mirror selects one source and the wavefront sensor requires a real return", () => {
+  const { items, part, read } = setup();
   const dm = part("DM"),
     corrected = read();
   dm.pitchRad = 0.001;
@@ -148,8 +146,8 @@ test("the flip mirror selects one source and the wavefront sensor requires a rea
   );
 });
 
-test("axial and lateral controls move the sampled section and preserve fiber coupling", (t) => {
-  const { items, read, part } = setup(t);
+test("axial and lateral controls move the sampled section and preserve fiber coupling", () => {
+  const { items, read, part } = setup();
   const a = read();
   part("DM").defocusUm = -20;
   assert(Math.abs(read().focusUm + 20) < 0.5);
