@@ -806,9 +806,6 @@ details canvas {
 #detector[open]:has(#octDisplay:not([hidden])) {
   min-width: 220px;
 }
-#reflectionRange {
-  margin-bottom: 16px;
-}
 #power {
   font-variant-numeric: tabular-nums;
   font-size: 12px;

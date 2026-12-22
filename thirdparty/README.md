@@ -19,7 +19,6 @@ The MIT license in the project root covers original viopta work. Other authors r
 ## Optical models
 
 - The ten 25.4 mm N-BK7 singlets use nominal focal lengths, radii of curvature and center thicknesses at the precision given in the [biconvex](https://www.thorlabs.com/catalogpages/V21/676.PDF), [plano-convex](https://www.thorlabs.com/images/Catalog/V20/V20_3_Optics.pdf#page=9) and [plano-concave](https://www.thorlabs.com/catalogpages/710.pdf#page=3) tables. The mesh and ray tracer share these dimensions. Rounding and glass dispersion can shift the focus from the nominal value.
-- No supplier design files are bundled. The optional `node --experimental-strip-types scripts/lenses.mjs <folder>` compares two profiles against local `LB1471.zmx` and `LB1676.zmx` files and prints differences. It writes no files and runs separately from the build.
 - The six crown glass Sellmeier coefficients match the N-BK7 formula 2 record in the [refractiveindex.info database](https://refractiveindex.info/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). The application computes dispersion and paraxial propagation locally.
 
 ## Mechanical references
