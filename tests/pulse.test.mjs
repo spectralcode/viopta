@@ -66,6 +66,33 @@ test("knocking away the stage mirror leaves one arm illuminated and the other op
   roots.forEach(dispose);
 });
 
+test("editing a fixed mirror preserves a previous hit and updates the next pulse", () => {
+  const items = michelson();
+  const models = items.map((a) => makeAssembly(a, false));
+  const roots = models.map((m) => m.root);
+  const sandbox = pulseTable(C, items, roots);
+  sandbox.strike(strikes(items).find((h) => h.hit === items[0]));
+  sandbox.step(1 / 30);
+  const before = roots[0].position.clone();
+  const moved = { ...items[1], yMm: items[1].yMm - 25 };
+  models[1].update(moved);
+  const edited = roots[1].position.clone();
+  const next = items.with(1, moved);
+  sandbox.sync(next, roots);
+  assert.deepEqual(sandbox.fixed(), next.slice(1));
+  sandbox.step(1 / 30);
+  assert.ok(roots[0].position.x > before.x);
+  const shot = { tip: new V(145, 187.5, 105), aim: new V(1, 0, 0) };
+  const hit = sandbox.fire(shot).hits.find((h) => h.hit === moved);
+  assert.ok(hit);
+  sandbox.strike(hit);
+  sandbox.step(1 / 30);
+  assert.ok(roots[1].position.z > edited.z);
+  sandbox.restore();
+  assert.deepEqual(roots[1].position, edited);
+  roots.forEach(dispose);
+});
+
 test("an off-center pulse tumbles the lens into its neighbors without editing the project", () => {
   const items = michelson();
   const original = structuredClone(items);
@@ -127,24 +154,26 @@ test("a pulse vaporizes only the screw in its path and restoring preserves hand 
   const { root, screws } = makeTable(false);
   screws[1].visible = false;
   const sandbox = pulseTable(C, [], [], screws);
-  assert.ok(screws.every((s) => s.visible));
+  assert.equal(screws[1].visible, false);
+  screws[2].visible = false;
   const fire = (s, offset = 0) =>
     sandbox.fire({
       tip: s.position.clone().setZ(105).addScalar(offset),
       aim: new V(0.001, 0, -1).normalize(),
     }).hits[0].kind;
   assert.equal(fire(screws[0], 8), "Table");
-  for (const [i, screw] of screws.entries()) {
+  assert.equal(fire(screws[1]), "Table");
+  for (const [i, screw] of [screws[0], screws[3]].entries()) {
     assert.equal(fire(screw), "Screw");
     assert.equal(fire(screw), "Table");
-    assert.equal(sandbox.vaporized, i === 3);
-    assert.equal(screws.filter((s) => s.visible).length, 3 - i);
+    assert.equal(sandbox.vaporized, i === 1);
+    assert.equal(screws.filter((s) => s.visible).length, 1 - i);
   }
   assert.ok(!sandbox.empty, "a blank table cannot win by itself");
   sandbox.restore();
   assert.deepEqual(
     screws.map((s) => s.visible),
-    [true, false, true, true],
+    [true, false, false, true],
   );
   dispose(root);
 });

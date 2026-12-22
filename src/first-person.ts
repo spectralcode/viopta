@@ -155,7 +155,7 @@ export function firstPerson(editor: {
   }
 
   let aim: ReturnType<typeof scene.aim>;
-  let physics: Physics | undefined;
+  let engine: Physics | undefined;
   let loading = false,
     respawn = 0;
   let sound: AudioContext | undefined;
@@ -202,30 +202,33 @@ export function firstPerson(editor: {
     awardTimer = window.setTimeout(hideAward, 4500);
   }
 
-  function equip(engine?: Physics) {
-    releaseTouches();
+  function reset() {
     hideAward();
     level = 0;
     reactions = jokes.reactions(items());
     respawn = 0;
+    scene.clearSandbox();
+    equip(engine);
+    player = start();
+  }
+  function equip(laser?: Physics) {
+    releaseTouches();
     onBeam(undefined, false);
-    scene.equip(engine);
-    hud.classList.toggle("pulsed", !!engine);
-    if (physics) player = start();
-    physics = engine;
+    scene.equip(laser);
+    hud.classList.toggle("pulsed", scene.pulsed);
     wake();
   }
   async function switchLaser(announce = true) {
     if (held || tuning || loading || prizeUntil > performance.now()) return;
-    if (physics) {
-      equip();
-      editor.notice("Laser pointer · Setup restored");
+    if (engine) {
+      equip(scene.pulsed ? undefined : engine);
+      editor.notice(scene.pulsed ? "High-power pulsed laser" : "Laser pointer");
       return;
     }
     loading = true;
     hud.classList.add("pulsed");
     try {
-      const engine = await import("cannon-es");
+      engine = await import("cannon-es");
       if (lifetime.signal.aborted) return;
       equip(engine);
       hud.classList.add("unlocked");
@@ -338,7 +341,7 @@ export function firstPerson(editor: {
       const free = !held && !tuning;
       byId("walkFree").hidden = !free;
       byId("walkEdit").hidden = free;
-      const busy = loading || !!physics || prize || firing;
+      const busy = loading || scene.pulsed || prize || firing;
       byId("walkGrab").hidden = busy || (!aim.screw && aim.index < 0);
       byId("walkAdjust").hidden = busy || !aim.keys.length;
       byId("walkRotate").hidden = !held || !!held.slide;
@@ -384,11 +387,11 @@ export function firstPerson(editor: {
         .join("");
       label = `<strong>Adjusting</strong> ${title(tuning.part)}
         <div class="walk-dials">${settings}</div><small>${tuning.keys.length > 1 ? "Tab Next knob · " : ""}Wheel or Q / R to turn · E Apply · X Cancel</small>`;
-    } else if (physics && !reply) {
+    } else if (scene.pulsed && !reply) {
       label =
         aim.screw && !firing
           ? "<strong>Loose grub screw</strong><small>Left click to vaporize</small>"
-          : "<strong>High-power pulsed laser</strong><small>Temporary · P Switch back and restore</small>";
+          : "<strong>High-power pulsed laser</strong><small>P Switch laser · R Restore setup</small>";
       hud.style.setProperty("--charge", String(firing ? 0 : aim.charge));
       if (firing) {
         firing = false;
@@ -420,7 +423,7 @@ export function firstPerson(editor: {
     const moving = scene.step(dt);
     if (respawn && time >= respawn) {
       keys.clear();
-      equip(physics);
+      reset();
     }
     const sandbox = scene.sandbox;
     if (sandbox && !respawn && !reply) {
@@ -448,7 +451,7 @@ export function firstPerson(editor: {
         stick,
       );
       if (touch) joystick.classList.toggle("running", running);
-      if (physics && scene.ready && pressed("walkLaser")) firing = true;
+      if (scene.pulsed && scene.ready && pressed("walkLaser")) firing = true;
     }
     if (player.feet < 0) {
       if (!reply) {
@@ -474,7 +477,7 @@ export function firstPerson(editor: {
         reply = "";
       }
     } else if (
-      !physics &&
+      !scene.pulsed &&
       !warned &&
       time >= nextFlash &&
       entersBeam(previous, player.position, scene.beamSegments)
@@ -536,7 +539,7 @@ export function firstPerson(editor: {
   }
 
   function interact(adjust = false) {
-    if (physics || loading) return;
+    if (scene.pulsed || loading) return;
     if (held || tuning) return finish();
     render();
     if (prizeUntil > performance.now()) return;
@@ -602,7 +605,7 @@ export function firstPerson(editor: {
           break;
         case "KeyQ":
         case "KeyR":
-          if (physics) {
+          if (scene.pulsed) {
             if (e.code === "KeyR" && !e.repeat) restore();
             return;
           }
@@ -632,7 +635,7 @@ export function firstPerson(editor: {
     (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (reply || physics) return;
+      if (reply || scene.pulsed) return;
       if (!held && !tuning && aim.knob) interact(true);
       turn(-Math.sign(e.deltaY || e.deltaX), e.shiftKey);
     },
@@ -646,8 +649,8 @@ export function firstPerson(editor: {
   }
 
   function restore() {
-    if (!physics) return;
-    equip(physics);
+    if (!scene.pulsed) return;
+    reset();
     editor.notice(
       ++resets % 3 === 0
         ? "The beauty of numerical simulations."

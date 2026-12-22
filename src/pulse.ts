@@ -52,12 +52,14 @@ export function pulseTable(
       position: new Vec3(x, y, -z),
     }),
   );
-  const parts = roots.map((root, i) => ({
+  const capture = (root: T.Group, index: number) => ({
     root,
-    item: items[i],
+    index,
+    item: items[index],
     position: root.position.clone(),
     rotation: root.quaternion.clone(),
-  }));
+  });
+  const parts = roots.map(capture);
   const groups = new Map<Assembly, typeof parts>();
   for (const part of parts) {
     const a = part.item;
@@ -68,7 +70,7 @@ export function pulseTable(
     if (!groups.has(owner)) groups.set(owner, []);
     groups.get(owner)!.push(part);
   }
-  const bodies = Array.from(groups.values(), (members) => {
+  function makeBody(members: typeof parts) {
     const bounds = new T.Box3();
     for (const { root } of members)
       for (const box of platforms(root)) bounds.union(box);
@@ -90,9 +92,9 @@ export function pulseTable(
     world.addBody(body);
     body.sleep();
     return { body, center, members };
-  });
-  const collected = screws.filter((s) => !s.visible);
-  for (const screw of screws) screw.visible = true;
+  }
+  const bodies = Array.from(groups.values(), makeBody);
+  const vaporized: T.Group[] = [];
   const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
   const fixed = () => items.filter((a) => !loose.has(a));
@@ -107,6 +109,22 @@ export function pulseTable(
     loose,
     fixed,
     fallen,
+    // Pointer edits can move a fixed assembly while other bodies are in flight.
+    sync(next: Assembly[], roots: T.Group[]) {
+      items = next;
+      for (const [i, { body, members }] of bodies.entries()) {
+        if (
+          members.every(
+            (p) => p.item === items[p.index] && p.root === roots[p.index],
+          )
+        )
+          continue;
+        world.removeBody(body);
+        bodies[i] = makeBody(
+          members.map(({ index }) => capture(roots[index], index)),
+        );
+      }
+    },
     get vaporized() {
       return screws.length > 0 && screws.every((s) => !s.visible);
     },
@@ -132,6 +150,7 @@ export function pulseTable(
             strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
           if (screw) {
             screw.visible = false;
+            vaporized.push(screw);
             hits.set(screw, {
               ...strike,
               kind: "Screw",
@@ -199,12 +218,13 @@ export function pulseTable(
       return active;
     },
     restore() {
-      for (const screw of screws) screw.visible = !collected.includes(screw);
-      for (const { root, position, rotation } of parts) {
-        root.position.copy(position);
-        root.quaternion.copy(rotation);
-        root.visible = true;
-      }
+      for (const screw of vaporized) screw.visible = true;
+      for (const { members } of bodies)
+        for (const { root, position, rotation } of members) {
+          root.position.copy(position);
+          root.quaternion.copy(rotation);
+          root.visible = true;
+        }
     },
   };
 }

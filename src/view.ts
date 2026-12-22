@@ -119,16 +119,18 @@ const beamStatus = new Map<Assembly, string>();
 
 // Integrate the scattered light along the camera ray inside each beam segment.
 // The squared radius is quadratic in distance in a homogeneous medium.
-function showPath(beam: BeamPath, group = beams, segments = beamSegments) {
+function showPath(
+  beam: BeamPath,
+  group = beams,
+  segments = beamSegments,
+  gain = 1,
+) {
   const { light, skip, guideNm } = beam;
   // Make single photons and the two half-maximum wavelengths visible only in the view.
   const visible =
     group !== beams || paths.getAttribute("aria-pressed") === "true";
   if (guideNm && !visible) return;
-  const power = beam.pair
-    ? 5
-    : (output(light) / (guideNm ? 2 : 1)) *
-      (sandbox && group !== beams ? 160 : 1);
+  const power = beam.pair ? 5 : (output(light) * gain) / (guideNm ? 2 : 1);
   if (!power) return;
   const color = new T.Color(spectrum(guideNm ?? light.wavelengthNm).color);
   const { path, radii, spots, sections } = beam;
@@ -1781,7 +1783,7 @@ export function sync(
       renderer.compile(scene, camera);
     }
   }
-  items = [...list];
+  setItems([...list]);
   buildMeters(previous);
   select(index, rotationTarget);
 }
@@ -1842,13 +1844,20 @@ export function select(
   }
   draw();
 }
+function setItems(next: Assembly[]) {
+  items = next;
+  sandbox?.sync(
+    items,
+    models.map((m) => m.root),
+  );
+}
 export function update(a: Assembly) {
   if (items[selected] === a) return requestSimulation();
   const next = replaceAssembly(items, selected, a);
   next.forEach((item, i) => {
     if (items[i] !== item) models[i].update(item);
   });
-  items = next;
+  setItems(next);
   updateLighting();
   requestSimulation();
 }
@@ -2123,7 +2132,7 @@ function renderScene() {
   if (real && models.length) {
     const lightingChanged = renderer.shadowMap.needsUpdate;
     measureDepth(renderer, scene, camera);
-    if (lightingChanged && !sandbox) refreshPosts();
+    if (lightingChanged && !sandbox?.loose.size) refreshPosts();
   }
   scene.userData.frame++;
   // Keep selection tints out of the post reflections.
@@ -2302,9 +2311,10 @@ export function firstPersonView(
   reducedMotion: boolean,
 ) {
   const { table } = surface;
+  let pulsed = false;
   const returns: BeamSegment[] = [];
   updateGlare = () => {
-    const reflected = !sandbox ? beamSpot(walkCamera, returns) : undefined;
+    const reflected = !pulsed ? beamSpot(walkCamera, returns) : undefined;
     onBeam(reflected ?? beamSpot(walkCamera, beamSegments), !!reflected);
   };
   const original = camera;
@@ -2327,28 +2337,31 @@ export function firstPersonView(
     shown = submitted;
     requestSimulation();
   }
-  function equip(engine?: Physics) {
+  function clearSandbox() {
     if (sandbox?.loose.size) refreshOptics();
     sandbox?.restore();
-    sandbox = engine
-      ? pulseTable(
-          engine,
-          items,
-          models.map((m) => m.root),
-          surface.screws,
-          refreshOptics,
-          table,
-        )
-      : undefined;
+    sandbox = undefined;
     for (const effect of effects) effect.step(Infinity);
     effects = [];
-    clearLaser();
     cooldown = 0;
+    updateLighting();
+  }
+  function equip(engine?: Physics) {
+    if (engine)
+      sandbox ??= pulseTable(
+        engine,
+        items,
+        models.map((m) => m.root),
+        surface.screws,
+        refreshOptics,
+        table,
+      );
+    pulsed = !!engine;
+    clearLaser();
     scene.remove(pointer.root);
     dispose(pointer.root);
     pointer = makePointer(real, !!engine);
     scene.add(pointer.root);
-    updateLighting();
   }
   const dial = byId("walkKnob");
   const bounds = new WeakMap<Assembly, T.Box3[]>();
@@ -2406,8 +2419,12 @@ export function firstPersonView(
     floorZ,
     beamSegments,
     equip,
+    clearSandbox,
+    get pulsed() {
+      return pulsed;
+    },
     get ready() {
-      return !cooldown;
+      return !pulsed || !cooldown;
     },
     get sandbox() {
       return sandbox;
@@ -2488,12 +2505,12 @@ export function firstPersonView(
       const tableDistance =
         direction.z < 0 && eye.z > 0 ? -eye.z / direction.z : Infinity;
       const candidate =
-        action === "free" && tableDistance < (sandbox ? Infinity : 200)
+        action === "free" && tableDistance < (pulsed ? Infinity : 200)
           ? screwAt(surface.screws, ray.ray.at(tableDistance, vector))
           : undefined;
       // Skip the full model raycast between pulses unless there is a screw to aim at.
       const model =
-        firing || candidate || (!sandbox && action === "free")
+        firing || candidate || (!pulsed && action === "free")
           ? hitModel()
           : undefined;
       const target =
@@ -2503,10 +2520,10 @@ export function firstPersonView(
         tableDistance,
         1500,
       );
-      const charge = 1 - cooldown / recharge;
+      const charge = pulsed ? 1 - cooldown / recharge : 1;
       const shot = pointerRay(eye, direction, distance);
       const kick =
-        !reducedMotion && cooldown > 0
+        pulsed && !reducedMotion && cooldown > 0
           ? Math.max(0, 1 - (recharge - cooldown) * 6)
           : 0;
       if (kick)
@@ -2516,20 +2533,24 @@ export function firstPersonView(
       pointer.root.visible = !prize && (action === "free" || firing);
       pointer.update(camera, shot.tip, shot.scale, firing, charge);
       const part = target && items[target.index];
+      const loose = part && sandbox?.loose.has(part);
       const metal =
         target &&
         ((target.part !== "optic" && target.hit.object.name !== "mirror") ||
-          (part && sandbox?.loose.has(part)))
+          loose)
           ? target.hit
           : undefined;
       const pulse =
-        sandbox && firing ? sandbox.fire(shot, target, metal) : undefined;
+        pulsed && firing ? sandbox?.fire(shot, target, metal) : undefined;
       const rays =
         pulse?.rays ??
-        (firing ? shine(shot, items, metal, undefined, table) : []);
-      if (!sandbox || firing || (charge > 0.17 && laser.children.length))
+        (firing
+          ? shine(shot, sandbox?.fixed() ?? items, metal, undefined, table)
+          : []);
+      if (!pulsed || firing || (charge > 0.17 && laser.children.length))
         clearLaser();
-      for (const beam of rays) showPath(pathData(beam, table), laser, returns);
+      for (const beam of rays)
+        showPath(pathData(beam, table), laser, returns, pulse ? 160 : 1);
       for (const child of laser.children) child.layers.set(1);
       const returned = !!(pulse && beamSpot(walkCamera, returns));
       if (sandbox && pulse) {
@@ -2543,7 +2564,7 @@ export function firstPersonView(
         }
       }
       draw();
-      const index = target?.index ?? -1;
+      const index = loose ? -1 : (target?.index ?? -1);
       const keys: Knob[] =
         models[index]?.knobs
           .map((k) => k.key)
@@ -2551,7 +2572,7 @@ export function firstPersonView(
       if (items[index]?.stageMm !== undefined) keys.push("stageMm");
       return {
         index,
-        knob: isKnob(target?.knob) ? target.knob : undefined,
+        knob: !loose && isKnob(target?.knob) ? target.knob : undefined,
         keys,
         screw: target ? undefined : candidate,
         rays,
@@ -2562,7 +2583,7 @@ export function firstPersonView(
     },
     exit() {
       updateGlare = undefined;
-      if (sandbox) equip();
+      if (sandbox) clearSandbox();
       carried.length = 0;
       outline.material.color.copy(outlineColor);
       if (prize) scene.remove(prize);
