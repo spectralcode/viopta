@@ -769,50 +769,64 @@
         <div id="popup" class="float" hidden></div>
         <p id="message" role="status" hidden></p>
         <div id="navigation" class="float">
-          <button data-view="3D" data-icon="cube" aria-pressed="true">
-            3D
-          </button>
-          <button data-view="Top">Top</button>
-          <button data-view="Side">Side</button>
           <button
-            id="walkStart"
-            aria-label="First-person view"
-            data-icon="aim"
+            id="toggleInspector"
+            aria-label="Assembly details and detector readings"
+            aria-controls="assemblyPanel"
+            aria-expanded="false"
+            data-icon="down"
           >
+            <span id="inspectorLabel"></span>
+          </button>
+          <button id="walkStart" aria-label="First-person view" data-icon="aim">
             First person
           </button>
-          <span class="divider"></span>
           <button
-            id="out"
-            data-icon="minus"
-            aria-label="Zoom out"
-            title="Zoom out"
+            id="moreViews"
+            aria-label="View options"
+            aria-controls="viewOptions"
+            aria-expanded="false"
+            data-icon="more"
           ></button>
-          <button
-            id="in"
-            data-icon="plus"
-            aria-label="Zoom in"
-            title="Zoom in"
-          ></button>
-          <button
-            id="frame"
-            data-icon="frame"
-            title="Frame selection (F)"
-            aria-label="Frame selection"
-          ></button>
-          <button
-            id="fit"
-            data-icon="table"
-            title="Show whole table"
-            aria-label="Show whole table"
-          ></button>
+          <div id="viewOptions">
+            <button data-view="3D" data-icon="cube" aria-pressed="true">
+              3D
+            </button>
+            <button data-view="Top">Top</button>
+            <button data-view="Side">Side</button>
+            <span class="divider"></span>
+            <button
+              id="out"
+              data-icon="minus"
+              aria-label="Zoom out"
+              title="Zoom out"
+            ></button>
+            <button
+              id="in"
+              data-icon="plus"
+              aria-label="Zoom in"
+              title="Zoom in"
+            ></button>
+            <button
+              id="frame"
+              data-icon="frame"
+              title="Frame selection (F)"
+              aria-label="Frame selection"
+            ></button>
+            <button
+              id="fit"
+              data-icon="table"
+              title="Show whole table"
+              aria-label="Show whole table"
+            ></button>
+          </div>
         </div>
         <div id="unavailable" hidden>
           viopta needs WebGL 2. Enable hardware acceleration or try a browser
           that supports WebGL 2.
         </div>
       </section>
-      <aside aria-label="Assembly inspector">
+      <aside id="assemblyPanel" aria-label="Assembly inspector">
         <details id="meters" hidden open>
           <summary>Detector readings</summary>
           <div id="meterList"></div>

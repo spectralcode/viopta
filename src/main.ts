@@ -169,6 +169,8 @@ import {
   slider,
 } from "./controls";
 
+const mobile = matchMedia("(pointer: coarse)").matches;
+document.body.classList.toggle("mobile", mobile);
 const canvas = document.querySelector("canvas")!;
 const panel = byId("inspector"),
   popup = byId("popup"),
@@ -184,11 +186,14 @@ panel.onkeydown = (e) => {
 };
 const current = () => project.assemblies[selected];
 const first = standardAssembly("BA1/M", defaultMirror, defaultHeightMm);
-let project: Project = {
+const workspace: Project = {
   table: defaultTable,
   beamHeightMm: first.heightMm,
   assemblies: [first],
 };
+let project: Project = mobile
+  ? { ...exampleProject("Michelson"), workspace }
+  : workspace;
 const resets = [
   "resetDemo",
   "resetMicroscope",
@@ -207,7 +212,7 @@ const emitter = () =>
   );
 const past: Project[] = [],
   future: Project[] = [];
-let selected = 0;
+let selected = mobile ? -1 : 0;
 let placing: Assembly | undefined;
 let placementPointer: PointerEvent | undefined;
 let alignLens: ReturnType<typeof lensAlignment> | undefined;
@@ -227,8 +232,18 @@ function close() {
   openPartKey = "";
   view.highlight("");
 }
+function expand(control: "toggleInspector" | "moreViews", open: boolean) {
+  if (!mobile) return;
+  const toggle = button(control);
+  toggle.setAttribute("aria-expanded", String(open));
+  byId(toggle.getAttribute("aria-controls")!).hidden = !open;
+}
+function showInspector() {
+  expand("toggleInspector", true);
+}
 function inspectPart(index: number) {
   close();
+  if (index >= 0 && byId("walk").hidden) showInspector();
   selected = index;
   view.select(index);
   inspect();
@@ -582,6 +597,7 @@ function measureMenu() {
       const panel = details("beamReadout");
       if (panel.hidden) return catalogSearch("source");
       close();
+      showInspector();
       panel.open = true;
       panel.scrollIntoView({ block: "nearest" });
       select("beamPath").focus();
@@ -980,6 +996,8 @@ function place(a: Assembly) {
     ? lensAlignment(project.assemblies, project.table)
     : undefined;
   placing = alignLens?.(a) ?? a;
+  showInspector();
+  byId("inspectorLabel").textContent = "Placement";
   const scan = measurement() === "Confocal image" && !byId("slideScan").hidden;
   byId("detector").hidden = true;
   byId("microscope").hidden = !scan;
@@ -1799,6 +1817,10 @@ function postControls(a: Assembly) {
 }
 function inspect() {
   const a = current();
+  if (mobile)
+    byId("inspectorLabel").textContent = a
+      ? title(a)
+      : (project.example ?? "Setup details");
   if (!project.assemblies.length) {
     panel.innerHTML =
       '<h2>Empty table</h2><p>Choose parts from the catalog or select a measurement for step-by-step suggestions.</p><button id="empty" class="primary">Add to table</button><button id="emptyMeasure" class="link">Choose measurement</button>';
@@ -2698,9 +2720,7 @@ button("firstPerson").onclick = (event) => {
   close();
   notice();
   firstPerson({
-    touch:
-      ("pointerType" in event && event.pointerType === "touch") ||
-      matchMedia("(pointer: coarse)").matches,
+    touch: mobile || ("pointerType" in event && event.pointerType === "touch"),
     project: () => project,
     notice,
     selected,
@@ -2710,6 +2730,19 @@ button("firstPerson").onclick = (event) => {
   });
 };
 button("walkStart").onclick = button("firstPerson").onclick;
+if (mobile) {
+  for (const id of ["toggleInspector", "moreViews"] as const) {
+    const toggle = button(id);
+    expand(id, false);
+    toggle.onclick = () =>
+      expand(id, toggle.getAttribute("aria-expanded") !== "true");
+  }
+  byId("viewOptions").append(button("beam"), button("paths"));
+  byId("viewOptions").onclick = (e) => {
+    if (!(e.target as Element).closest("#in, #out")) expand("moreViews", false);
+  };
+}
+
 button("frame").onclick = () => view.frame();
 button("fit").onclick = () => view.frame("Top", true);
 button("in").onclick = () => view.zoom(1.2);
@@ -2719,6 +2752,12 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
     view.frame(b.dataset.view, isDemo() || measurement() !== "Off");
 document.addEventListener("pointerdown", (e) => {
   if (
+    mobile &&
+    !byId("viewOptions").hidden &&
+    !(e.target as Element).closest("#moreViews, #viewOptions")
+  )
+    expand("moreViews", false);
+  if (
     !popup.contains(e.target as Node) &&
     !(e.target as Element).closest("[data-part], #theme")
   )
@@ -2726,6 +2765,7 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    expand("moreViews", false);
     close();
     cancelDrag?.();
     cancelPlacement();
@@ -2775,6 +2815,7 @@ try {
 } catch {}
 view.prepareScan(exampleProject("Confocal microscope"));
 mode(realistic);
+if (mobile) measurementPanel(measurement()).open = false;
 refresh();
 view.resetScrews();
-view.frame();
+view.frame("3D", isDemo());

@@ -214,7 +214,7 @@ export function firstPerson(editor: {
     physics = engine;
     wake();
   }
-  async function switchLaser() {
+  async function switchLaser(announce = true) {
     if (held || tuning || loading || prizeUntil > performance.now()) return;
     if (physics) {
       equip();
@@ -222,6 +222,7 @@ export function firstPerson(editor: {
       return;
     }
     loading = true;
+    hud.classList.add("pulsed");
     try {
       const engine = await import("cannon-es");
       if (lifetime.signal.aborted) return;
@@ -230,10 +231,13 @@ export function firstPerson(editor: {
       try {
         localStorage.setItem("viopta.pulse", "1");
       } catch {}
-      editor.notice(jokes.unlock());
+      if (announce) editor.notice(jokes.unlock());
     } catch {
-      if (!lifetime.signal.aborted)
+      if (!lifetime.signal.aborted) {
+        hud.classList.remove("pulsed");
         editor.notice("Couldn’t load the pulsed laser. Try again.");
+        wake();
+      }
     } finally {
       loading = false;
     }
@@ -333,10 +337,9 @@ export function firstPerson(editor: {
       const free = !held && !tuning;
       byId("walkFree").hidden = !free;
       byId("walkEdit").hidden = free;
-      byId("walkGrab").hidden =
-        !!physics || prize || firing || (!aim.screw && aim.index < 0);
-      byId("walkAdjust").hidden =
-        !!physics || prize || firing || !aim.keys.length;
+      const busy = loading || !!physics || prize || firing;
+      byId("walkGrab").hidden = busy || (!aim.screw && aim.index < 0);
+      byId("walkAdjust").hidden = busy || !aim.keys.length;
       byId("walkRotate").hidden = !held || !!held.slide;
       dial.hidden = !tuning;
       byId("walkAxis").hidden = !tuning || tuning.keys.length < 2;
@@ -878,6 +881,7 @@ export function firstPerson(editor: {
     options,
   );
   byId("lookHelp").textContent = "Right drag / arrows to look";
+  if (touch) void switchLaser(false);
   render();
   if (touch) return;
   try {
