@@ -1,14 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aoTaper, axialWidth, pixels } from "../src/adaptive.ts";
-import { assemblyFor, michelson } from "../src/builder.ts";
+import { scan } from "../src/oct.ts";
+import { microscope } from "../src/microscope.ts";
+import { assemblyFor, michelson, oct, confocal } from "../src/builder.ts";
 import {
   defaultTable,
   lensData,
   screenWidthMm,
   sensor,
 } from "../src/catalog.ts";
-import { pattern, screenData, trace, traceFree } from "../src/interference.ts";
+import {
+  fluorescence,
+  pattern,
+  screenData,
+  trace,
+  traceFree,
+} from "../src/interference.ts";
 import { inspectBeam, simulate } from "../src/simulation.ts";
 import { defaults, glassIndex } from "../src/source.ts";
 import { octSpectrum } from "../src/spectral.ts";
@@ -197,4 +205,140 @@ test("OCT mirror width in air with finite detector coverage", (t) => {
     );
     assert.ok(hann > tukey && Number.isFinite(hann));
   }
+});
+
+test("Michelson · recover the HeNe wavelength from a stage scan", (t) => {
+  const items = michelson().slice(0, 5);
+  const [stage, mirror, source, , screen] = items;
+  mirror.yMm = 337.5;
+  source.light = { ...defaults, wavelengthNm: 632.8, diameterMm: 6 };
+  const values = [];
+  for (let nm = 0; nm <= 400; nm += 2) {
+    stage.stageMm = nm * 1e-6;
+    const r = trace(items, defaultTable, screen, true);
+    assert(
+      Math.abs(
+        Math.abs(r.b.opticalLength - r.a.opticalLength) - 2 * stage.stageMm,
+      ) < 1e-9,
+    );
+    values.push(
+      pattern(r, new Uint8ClampedArray(4), 1, {
+        spanMm: 0.001,
+        xMm: 0,
+        zMm: 0,
+      }),
+    );
+  }
+  const min = Math.min(...values),
+    max = Math.max(...values);
+  compare(t, "Visibility", (max - min) / (max + min), 1, 0.001);
+  const trough = values.indexOf(min);
+  const y = values[trough];
+  const fraction =
+    (values[trough - 1] - values[trough + 1]) /
+    (2 * (values[trough - 1] + values[trough + 1] - 2 * y));
+  const nm = 4 * 2 * (trough + fraction);
+  compare(t, "Inferred wavelength (nm)", nm, 632.8, 1e-5);
+  compare(t, "Modjtahedzadeh (nm)", nm, 630.6, 7.9 / 630.6);
+});
+
+test("swept OCT · mirror depth, amplitude width and linewidth roll-off", (t) => {
+  const items = oct();
+  const { light } = items.find((a) => a.optic === "Source");
+  for (const a of items) if (a.stageMm !== undefined) a.stageMm = -0.8;
+  for (const [sweepRateKhz, sweepNm, measured] of [
+    [5, 10, 135],
+    [40, 7, 170],
+  ]) {
+    Object.assign(light, {
+      wavelengthNm: 1300,
+      sweepNm,
+      sweepRateKhz,
+      bandwidthNm: 0,
+    });
+    const { profile, binMm, peakMm } = scan(items);
+    compare(t, "Depth (mm)", peakMm, 1, 0.0001);
+    const max = Math.max(...profile);
+    const edge = (step) => {
+      let j = profile.indexOf(max);
+      while (profile[j] > max / 2) j += step;
+      return (
+        j - (step * (max / 2 - profile[j])) / (profile[j - step] - profile[j])
+      );
+    };
+    const width = 1000 * binMm * (edge(1) - edge(-1));
+    compare(
+      t,
+      "Hann amplitude FWHM (µm)",
+      width,
+      (1300 ** 2 - (sweepNm / 2) ** 2) / sweepNm / 1000,
+      0.005,
+    );
+    t.diagnostic(
+      sweepRateKhz +
+        " kHz · " +
+        measured +
+        " µm measured · " +
+        (100 * (width / measured - 1)).toFixed(1) +
+        "% mismatch",
+    );
+    // For a Gaussian instantaneous linewidth, set visibility to 1/2 at 2 mm OPD.
+    light.bandwidthNm = (2 * Math.LN2 * 1300 ** 2) / (2e6 * Math.PI);
+    compare(
+      t,
+      "Amplitude ratio",
+      Math.max(...scan(items).profile) / max,
+      0.5,
+      0.0001,
+    );
+  }
+});
+
+test("confocal · scan a point through focus and compare pinhole-dependent widths", (t) => {
+  const items = confocal(),
+    [source, , , , slide, , , hole] = items;
+  slide.specimen = "points";
+  function signal(stageYUm = 0, focusUm = 0) {
+    Object.assign(slide, { stageYUm, focusUm });
+    const beam = traceFree(source, items, defaultTable, true);
+    return microscope(beam, fluorescence(beam, items)).signal;
+  }
+  const emission = fluorescence(
+    traceFree(source, items, defaultTable, true),
+    items,
+  );
+  const airy =
+    (1.22 * emission.magnification * emission.light.wavelengthNm) /
+    1000 /
+    emission.na;
+  let last = 0;
+  const widths = [];
+  for (const au of [0.2, 1, 2]) {
+    hole.pinholeUm = au * airy;
+    const peak = signal();
+    assert(peak > last);
+    last = peak;
+    function width(axial) {
+      let lo = 0,
+        hi = axial ? 3 : 0.6;
+      for (let i = 0; i < 12; i++) {
+        const m = (lo + hi) / 2;
+        if ((axial ? signal(0, m) : signal(m)) > peak / 2) lo = m;
+        else hi = m;
+      }
+      return lo + hi;
+    }
+    widths.push(width(false));
+    const z = width(true);
+    t.diagnostic(
+      au +
+        " AU · lateral / axial FWHM (µm) " +
+        widths.at(-1).toFixed(4) +
+        " / " +
+        z.toFixed(4),
+    );
+    assert(z > 2.8 && z < 3.5);
+  }
+  for (const [i, nm] of [184, 220].entries())
+    compare(t, "Width relative to 2 AU", widths[i] / widths[2], nm / 246, 0.12);
 });
