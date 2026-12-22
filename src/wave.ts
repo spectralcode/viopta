@@ -103,21 +103,16 @@ export function spatialField(gaussian: boolean, resolution?: number) {
     power = Math.min(1, (total * pitch * pitch * 2) / Math.PI);
   }
   // Resolve partial coverage only at an edge. Amplitude scales as √area.
-  function pupil(inside: (x: number, y: number) => boolean, feature: number) {
+  function pupil(distance: (x: number, y: number) => number, feature: number) {
     sampleMask((x, y) => {
       const h = extent / (2 * size);
-      const center = inside(x, y);
-      if (
-        inside(x - h, y - h) === center &&
-        inside(x + h, y - h) === center &&
-        inside(x - h, y + h) === center &&
-        inside(x + h, y + h) === center
-      )
-        return Number(center);
+      // A projected cell extends at most two half-pitches from its center.
+      const d = distance(x, y);
+      if (Math.abs(d) > 2 * h) return Number(d < 0);
       let count = 0;
       for (let i = -7; i <= 7; i += 2)
         for (let j = -7; j <= 7; j += 2)
-          if (inside(x + (h * i) / 8, y + (h * j) / 8)) count++;
+          if (distance(x + (h * i) / 8, y + (h * j) / 8) <= 0) count++;
       return Math.sqrt(count / 64);
     }, feature);
   }

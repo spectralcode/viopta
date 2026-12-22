@@ -995,7 +995,7 @@ test("a narrow pupil refines the grid and converges to encircled Gaussian power"
   const exact = 1 - Math.exp(-0.32);
   const measure = (n) => {
     const f = spatialField(true, n);
-    f.pupil((x, y) => x * x + y * y <= 0.16, 0.4);
+    f.pupil((x, y) => Math.sqrt(x * x + y * y) - 0.4, 0.4);
     return f.power;
   };
   assert.equal(measure(), measure(256));

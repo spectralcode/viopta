@@ -232,22 +232,22 @@ function beamFocus(wave: ReturnType<typeof envelope>) {
 // Rectangular openings use their in-plane half-width and vertical half-height.
 // A single dimension describes a circular opening.
 // A 45° circular port projects to an ellipse with a √2 longer major axis.
-function inOpening(
+function edgeDistance(
   q: V,
   normal: V,
   clear: number,
   halfWidth?: number,
-  margin = 0,
   major?: V,
 ) {
   return halfWidth === undefined
-    ? q.lengthSq() - (major ? 0.5 * q.dot(major) ** 2 : 0) <=
-        (clear + margin) ** 2
-    : Math.abs(q.z) <= clear + margin &&
-        Math.abs(q.x * normal.y - q.y * normal.x) <= halfWidth + margin;
+    ? Math.sqrt(q.lengthSq() - (major ? 0.5 * q.dot(major) ** 2 : 0)) - clear
+    : Math.max(
+        Math.abs(q.z) - clear,
+        Math.abs(q.x * normal.y - q.y * normal.x) - halfWidth,
+      );
 }
 
-export function beamPath(start: V, source: Emitter) {
+export function beamPath(start: V, source: Emitter, skip = 0) {
   const light = lightFor(source);
   const fiberSystem =
     source.optic === "Probe" ||
@@ -365,8 +365,9 @@ export function beamPath(start: V, source: Emitter) {
       spread: medium === "air" ? wave.slopeSquared * length ** 2 : 0,
       fraction: transverse.power,
       medium,
+      // Forks replay the incoming field. The first path already drew these segments.
       profile:
-        medium === "air" && length > 0
+        medium === "air" && length > 0 && sections.length >= skip
           ? transverse.profile(
               wave.gouyAt(-length / 2),
               vertical.gouyAt(-length / 2),
@@ -404,15 +405,14 @@ export function beamPath(start: V, source: Emitter) {
     if (offset.length() + 2.5 * span < Math.min(clear, halfWidth ?? clear))
       return;
     const q = new V();
-    const inside = (x: number, y: number) =>
-      inOpening(
+    const distance = (x: number, y: number) =>
+      edgeDistance(
         q.copy(offset).addScaledVector(h, x).addScaledVector(v, y),
         normal,
         clear,
         halfWidth,
-        0,
         major,
-      );
+      ) / span;
     // The AO model propagates a single Gaussian mode through the pupil
     // relays. Integrate clipped power without retaining a second phase grid.
     if (fiberSystem && light.gaussian) {
@@ -432,13 +432,13 @@ export function beamPath(start: V, source: Emitter) {
             y = j / 8,
             weight = Math.exp(-2 * (x * x + y * y));
           total += weight;
-          if (inside(x, y)) passed += weight;
+          if (distance(x, y) <= 0) passed += weight;
         }
       beam.weight *= passed / total;
       return;
     }
     transverse.advance(wave.gouy, vertical.gouy);
-    transverse.pupil(inside, Math.min(clear, halfWidth ?? clear) / span);
+    transverse.pupil(distance, Math.min(clear, halfWidth ?? clear) / span);
   }
   function reflect(normal: V, direction: V) {
     right.reflect(normal);
@@ -894,14 +894,13 @@ function nextHit(
             ? reference.wave.radiusAt(t) / Math.abs(d.dot(face.normal))
             : 0;
         if (
-          inOpening(
+          edgeDistance(
             offset,
             face.normal,
             face.clear,
             undefined,
-            margin,
             face.major,
-          )
+          ) <= margin
         )
           select(a, t, "Cage optic", face.normal);
         else if (plate && onPlate(a, offset)) select(a, t, "Cage plate");
@@ -1117,7 +1116,8 @@ function throughOptic(ray: Flight, hit: Assembly, point: V, normal: V) {
     const margin = beam
       ? Math.max(beam.wave.radius, beam.vertical.radius) / Math.abs(incidence)
       : 0;
-    if (!inOpening(offset, normal, clearMm, halfWidthMm, margin)) return stop;
+    if (edgeDistance(offset, normal, clearMm, halfWidthMm) > margin)
+      return stop;
     beam?.aperture(p, d, point, normal, clearMm, halfWidthMm);
     if (beam && !beam.transverse.power) return stop;
   }
@@ -1624,10 +1624,11 @@ export function traceFree(
   choices = "",
   fork?: (choices: string, skip: number) => void,
   onHit?: (hit: SurfaceHit) => void,
+  skip = 0,
 ) {
   const p = center(source),
     light = lightFor(source),
-    beam = beamPath(p, source);
+    beam = beamPath(p, source, skip);
   const n = glassIndex(light.wavelengthNm),
     route: Assembly[] = [];
   const exit = launch(source).direction;
@@ -1735,6 +1736,7 @@ export function traceBranches(
       choices,
       fork,
       onHit,
+      skip,
     );
     beams.push({ ...pump, skip });
     if (pump.stop === "SPDC" && !source.pair)
@@ -2254,7 +2256,6 @@ export function pattern(
   const arms = paths.map((a) => ({
     field: detectorField(a.profile, horizontal),
     value: dark,
-    signal: 0,
     weight: a.weight * output(a.light),
     rgb: spectrum(a.light.wavelengthNm).rgb,
   }));
@@ -2280,10 +2281,17 @@ export function pattern(
         xMm + ((i + 0.5) / size - 0.5) * spanMm,
       );
       p.z += zMm + (0.5 - (j + 0.5) / size) * spanMm;
-      let signal = 0;
+      let signal = 0,
+        red = 0,
+        green = 0,
+        blue = 0;
       for (const arm of arms) {
         const u = (arm.value = arm.field(p));
-        signal += arm.signal = arm.weight * (u.re ** 2 + u.im ** 2);
+        const power = arm.weight * (u.re ** 2 + u.im ** 2);
+        signal += power;
+        red += power * arm.rgb[0];
+        green += power * arm.rgb[1];
+        blue += power * arm.rgb[2];
       }
       for (const { i, j, light, wavelength, amplitude, shift, bins } of pairs) {
         if (!amplitude) continue;
@@ -2317,17 +2325,12 @@ export function pattern(
             fringe((2 * Math.PI * diff) / wavelength + shift);
         cross *= amplitude * contrast;
         signal += cross;
-        arms[i].signal += cross;
+        const rgb = arms[i].rgb;
+        red += cross * rgb[0];
+        green += cross * rgb[1];
+        blue += cross * rgb[2];
       }
       total += Math.max(0, signal);
-      let red = 0,
-        green = 0,
-        blue = 0;
-      for (const arm of arms) {
-        red += arm.signal * arm.rgb[0];
-        green += arm.signal * arm.rgb[1];
-        blue += arm.signal * arm.rgb[2];
-      }
       const scale =
         signal > 0 ? (1 - Math.exp(-4 * signal * exposure)) / signal : 0;
       pixels[iPixel] = 4 + scale * red;
