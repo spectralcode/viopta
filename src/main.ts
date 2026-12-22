@@ -1014,7 +1014,12 @@ function beamHeight(id?: Optic | Instrument, attach = false) {
     const apply = input("matchAll").checked;
     const plan = heightPlan(project.assemblies, input("target").valueAsNumber);
     byId("heightPreview").innerText = apply
-      ? [plan.moved + " assemblies will move", ...plan.preview].join("\n")
+      ? [
+          plan.moved === 1
+            ? "1 assembly will move"
+            : plan.moved + " assemblies will move",
+          ...plan.preview,
+        ].join("\n")
       : "";
     popup.querySelector("form button")!.textContent = apply
       ? "Apply"

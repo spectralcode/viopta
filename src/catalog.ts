@@ -909,14 +909,16 @@ export function heightPlan(items: Assembly[], heightMm: number) {
     if (a.heightMm === heightMm) return a;
     const candidate = fitSupport({ ...a, heightMm });
     const fits = (a.post || a.optic === "Slide") && travel(candidate).fits;
+    const label = i + 1 + ". " + title(a) + " · ";
+    if (!fits) {
+      preview.push(label + "unchanged · out of range or fixed");
+      return a;
+    }
     const changes = [];
-    if (!fits) changes.push("unchanged · out of range or fixed");
     if (candidate.post !== a.post) changes.push(candidate.post + " mm post");
     if (candidate.postHolder !== a.postHolder)
       changes.push(candidate.postHolder + " mm holder");
-    if (changes.length)
-      preview.push(i + 1 + ". " + title(a) + " · " + changes.join(", "));
-    if (!fits) return a;
+    if (changes.length) preview.push(label + changes.join(", "));
     moved++;
     return candidate;
   });

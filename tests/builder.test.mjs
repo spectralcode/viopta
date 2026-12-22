@@ -28,7 +28,10 @@ test("batch height preview reuses compatible posts and leaves unreachable parts 
   assert.equal(plan.moved, items.length);
   assert(plan.assemblies.every((a) => a.heightMm === 125 && travel(a).fits));
   assert.deepEqual(items, copy);
-  assert.equal(heightPlan(items, 300).moved, 0);
+  const fixed = heightPlan(items, 300);
+  assert.equal(fixed.moved, 0);
+  assert.deepEqual(fixed.assemblies, items);
+  assert(fixed.preview.every((line) => line.endsWith("out of range or fixed")));
   assert.equal(heightPlan(items, items[0].heightMm).moved, 0);
 });
 
