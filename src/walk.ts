@@ -302,7 +302,7 @@ export function grab(player: Player, start: Assembly, slide?: CageSlide) {
     };
   };
   // Walking and looking already account for Shift.
-  const move = translation(start, anchor(), slide, table, 1);
+  const move = translation(start, anchor(), table, slide, 1);
   return {
     start,
     slide,

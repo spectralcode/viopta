@@ -2715,7 +2715,7 @@ function fillPreview() {
 export function renderThumbnail(a: Assembly, part = "") {
   // Cached parts previews show the supplied hardware even when it cannot fit here.
   const sample = makeAssembly(
-    snap({ ...a, baseRotationRad: 0 }, a.xMm, a.yMm),
+    snap({ ...a, baseRotationRad: 0 }, a.xMm, a.yMm, defaultTable),
     real,
     "preview",
   );

@@ -127,7 +127,7 @@ test("the guided build reproduces the portable table without an example flag", (
     assert.equal(part.kit, id);
     assert(fitsTable(part, kitTable));
     assert(!overlaps(part, items));
-    assert.deepEqual(snap(part, part.xMm, part.yMm, "grid", kitTable), part);
+    assert.deepEqual(snap(part, part.xMm, part.yMm, kitTable), part);
     items.push(part);
     assert.deepEqual(reload(items), items);
   }
@@ -155,9 +155,9 @@ test("expander plates slide along the rods and follow their support when turned"
   const [support, lens, laser] = items;
   const slide = cageSlide(lens, items);
   const [right, left, up] = directions;
-  assert.equal(nudge(lens, up, false, slide), lens);
-  assert.equal(nudge(lens, left, true, slide).xMm, lens.xMm - 0.001);
-  const move = translation(lens, { x: 0, y: 0 }, slide);
+  assert.equal(nudge(lens, up, false, kitTable, slide), lens);
+  assert.equal(nudge(lens, left, true, kitTable, slide).xMm, lens.xMm - 0.001);
+  const move = translation(lens, { x: 0, y: 0 }, kitTable, slide);
   assert.equal(move({ x: 0, y: 75 }, false), lens);
   assert.equal(move({ x: -50, y: 75 }, true).xMm, lens.xMm - 5);
   assert.equal(move({ x: 500, y: 0 }, false).xMm, support.xMm + slide.max);
@@ -173,8 +173,8 @@ test("expander plates slide along the rods and follow their support when turned"
   assert.equal(next.value, 80);
   assert.equal(turned[2].yMm, 262.5);
   assert.equal(turned[1].xMm, support.xMm);
-  assert.equal(nudge(turned[1], right, false, next), turned[1]);
-  assert.equal(nudge(turned[1], up, false, next).yMm, 118.5);
+  assert.equal(nudge(turned[1], right, false, kitTable, next), turned[1]);
+  assert.equal(nudge(turned[1], up, false, kitTable, next).yMm, 118.5);
   assert.equal(seatPlate(lens, [turned[0]]).yMm, 157.5);
   assert(!cageSlide(lens, turned));
   assert(!cageSlide(lens, [lens]));
@@ -186,7 +186,7 @@ test("vertical cage plates stop at their neighbors and shift the optics with the
   const tube = part("tube"),
     stop = part("stop");
   const slide = cageSlide(tube, items);
-  const move = translation(tube, { x: 0, y: 0, z: 0 }, slide);
+  const move = translation(tube, { x: 0, y: 0, z: 0 }, kitTable, slide);
   assert.equal(move({ x: 50, y: 50, z: 0 }, false), tube);
   const low = move({ x: 10, y: 20, z: -50 }, false);
   assert.equal(low.heightMm, stop.heightMm + 10);

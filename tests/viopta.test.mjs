@@ -71,7 +71,7 @@ test("the catalog and example inspectors have offline previews for every part", 
   ];
   const assemblies = [
     ...Object.keys(examples).flatMap(exampleLayout),
-    ...secondChannel(exampleLayout("Confocal microscope")),
+    ...secondChannel(exampleLayout("Confocal microscope"), table),
     ...Object.keys(optics).map((optic) => assemblyFor(optic, "BA1/M")),
     ...starters.map(([, a]) => a),
   ];
@@ -287,8 +287,8 @@ test("post replacements preserve height or expose the closest limit", () => {
 test("the hole grid, snap limits and ray endpoints follow a resized table", () => {
   const size = { ...table, width: 2400, depth: 300 };
   const source = standardAssembly("BA1/M", "Source", 105);
-  const edge = snap(source, 3000, 900, "grid", size);
-  assert.notDeepEqual(edge, snap(source, 3000, 900));
+  const edge = snap(source, 3000, 900, size);
+  assert.notDeepEqual(edge, snap(source, 3000, 900, table));
   assert.equal(edge.xMm, 2362.5);
   assert.equal(edge.yMm, 287.5);
   assert.equal(traceFree(source, [source], size).spot.x, size.width);
@@ -303,15 +303,15 @@ test("the hole grid, snap limits and ray endpoints follow a resized table", () =
 
 test("grid snapping respects table edges and touching bases", () => {
   const a = standardAssembly("BA1/M"),
-    b = snap(a, 0, 500);
+    b = snap(a, 0, 500, table);
   assert.equal(b.xMm, 37.5);
   assert.equal(b.yMm, 437.5);
-  assert.equal(overlaps(snap(b, 87, 437), [b]), true);
-  assert.equal(overlaps(snap(b, 112, 437), [b]), false);
+  assert.equal(overlaps(snap(b, 87, 437, table), [b]), true);
+  assert.equal(overlaps(snap(b, 112, 437, table), [b]), false);
 });
 test("fine translation starts at the displayed position and preserves the offset on release", () => {
   const a = standardAssembly("BA1/M");
-  const move = translation(a, { x: 0, y: 0 });
+  const move = translation(a, { x: 0, y: 0 }, table);
   const coarse = move({ x: 19, y: 3 }, false);
   assert.equal(coarse.xMm, a.xMm + 25);
   assert.deepEqual(move({ x: 19, y: 3 }, true), coarse);
@@ -323,28 +323,31 @@ test("fine translation starts at the displayed position and preserves the offset
     ...fine,
     xMm: fine.xMm + 25,
   });
-  assert.deepEqual(snap(fine, fine.xMm, fine.yMm), coarse);
+  assert.deepEqual(snap(fine, fine.xMm, fine.yMm, table), coarse);
 });
 test("translation arrows follow table axes and retain fine offsets on a rotated base", () => {
   const a = rotate(standardAssembly("BA1/M"), Math.PI / 4);
   const [right, left, up, down] = directions;
-  const fine = nudge(a, up, true);
+  const fine = nudge(a, up, true, table);
   assert.deepEqual(fine, { ...a, yMm: 212.501 });
-  const moved = nudge(fine, right, false);
+  const moved = nudge(fine, right, false, table);
   assert.deepEqual(moved, { ...fine, xMm: 312.5 });
-  assert.deepEqual(nudge(nudge(moved, down, true), left, false), a);
-  const edge = snap(a, 0, 0, "fine");
-  assert.deepEqual(nudge(edge, left, true), edge);
+  assert.deepEqual(
+    nudge(nudge(moved, down, true, table), left, false, table),
+    a,
+  );
+  const edge = snap(a, 0, 0, table, "fine");
+  assert.deepEqual(nudge(edge, left, true, table), edge);
 });
 test("fine positions respect the footprint at a table edge and a neighboring base", () => {
   const a = standardAssembly("BA1/M");
-  const edge = snap(a, 0, 34.5678, "fine");
+  const edge = snap(a, 0, 34.5678, table, "fine");
   assert.equal(edge.xMm, 37.5);
   assert.equal(edge.yMm, 34.568);
-  assert(fitsTable(edge));
-  assert(!fitsTable(turnAssembly(edge, 1)));
-  assert(!overlaps(snap(a, 112.5, edge.yMm, "fine"), [edge]));
-  assert(overlaps(snap(a, 112.499, edge.yMm, "fine"), [edge]));
+  assert(fitsTable(edge, table));
+  assert(!fitsTable(turnAssembly(edge, 1), table));
+  assert(!overlaps(snap(a, 112.5, edge.yMm, table, "fine"), [edge]));
+  assert(overlaps(snap(a, 112.499, edge.yMm, table, "fine"), [edge]));
 });
 test("turning the base carries the mount, bolt spacing and collision footprint", () => {
   const a = {
@@ -355,7 +358,7 @@ test("turning the base carries the mount, bolt spacing and collision footprint",
   assert.equal(b.rotationRad, 0);
   assert.equal(b.baseRotationRad, Math.PI / 2);
   assert.deepEqual(footprint(b), { width: 25, depth: 75 });
-  assert.equal(snap(b, 0, 0).yMm, 37.5);
+  assert.equal(snap(b, 0, 0, table).yMm, 37.5);
   const neighbor = { ...a, yMm: a.yMm + 25 };
   assert.equal(overlaps(a, [neighbor]), false);
   assert.equal(overlaps(b, [neighbor]), true);
@@ -379,7 +382,7 @@ test("angled bases check their own edges and can realign both screws", () => {
   assert.ok(footprint(a).width > 50);
   assert.equal(overlaps(a, [b]), false);
   assert.equal(overlaps(a, [{ ...b, yMm: a.yMm + 25 }]), true);
-  assert.equal(snap(a, 0, 0).yMm, 37.5);
+  assert.equal(snap(a, 0, 0, table).yMm, 37.5);
   assert.equal(gridCorrection(a), Math.PI / 4);
   assert.equal(gridCorrection(rotate(a, gridCorrection(a))), 0);
   assert.equal(gridCorrection({ ...a, base: "direct" }), 0);
@@ -707,7 +710,7 @@ test("Michelson bases sit across the beam and use separate mounting holes", () =
   const source = rig.find((a) => a.optic === "Source");
   const holes = new Set();
   for (const a of rig) {
-    assert.ok(fitsTable(a));
+    assert.ok(fitsTable(a, table));
     const others = rig.filter((b) => b !== a);
     assert.ok(!overlaps(a, others));
     const { root } = makeAssembly(a, false);
@@ -748,8 +751,8 @@ test("the PT1 moves mirror A along the beam and changes only its round trip", ()
   }
   const sideways = turnAssembly(rig[0], 1);
   assert.equal(carriage(sideways).y, micrometer.limitMm);
-  assert.equal(snap(sideways, 450, 450).yMm, 287.5);
-  assert.equal(snap(a, 600, 0).xMm, a.xMm);
+  assert.equal(snap(sideways, 450, 450, table).yMm, 287.5);
+  assert.equal(snap(a, 600, 0, table).xMm, a.xMm);
   assert.equal(overlaps(a, rig.slice(1)), false);
   const lens = { ...rig[5], xMm: a.xMm - 75 };
   assert.equal(overlaps(a, [lens]), false);

@@ -533,7 +533,7 @@ function rotateAssembly(steps: number) {
   const a = turnAssembly(placing ?? current(), steps);
   if (placing) {
     alignLens = undefined;
-    placing = snap(a, a.xMm, a.yMm, "fine", project.table);
+    placing = snap(a, a.xMm, a.yMm, project.table, "fine");
     view.update(placing);
   } else edit(a);
 }
@@ -1103,9 +1103,9 @@ function replacements(key: string) {
 
 function place(a: Assembly) {
   close();
-  a = snap(a, a.xMm, a.yMm, "fine", project.table);
+  a = snap(a, a.xMm, a.yMm, project.table, "fine");
   if (!fitsTable(a, project.table)) {
-    a = snap(turnAssembly(a, 1), a.xMm, a.yMm, "fine", project.table);
+    a = snap(turnAssembly(a, 1), a.xMm, a.yMm, project.table, "fine");
     if (!fitsTable(a, project.table))
       return notice("This assembly needs a larger table.");
   }
@@ -1149,9 +1149,9 @@ function position(e: PointerEvent, confirm = false, fine = e.shiftKey) {
   if (!placing || !point) return;
   placementPointer = e;
   const mode = fine ? "fine" : "grid";
-  placing = snap(placing, point.x, point.y, mode, project.table);
+  placing = snap(placing, point.x, point.y, project.table, mode);
   if (alignLens)
-    placing = snap(alignLens(placing), point.x, point.y, mode, project.table);
+    placing = snap(alignLens(placing), point.x, point.y, project.table, mode);
   const problem = placementProblem(placing, project.assemblies);
   byId("coordinates").textContent =
     coordinates(placing) + (problem ? " · " + problem : "");
@@ -1982,7 +1982,12 @@ function inspectAssembly(a: Assembly, list: string) {
     a.kit === "laser";
   const adjustable = (a.optic || a.role) && a.heightMm !== project.beamHeightMm;
   const plate = cageSlide(a, project.assemblies);
-  const aligned = snap(rotate(a, gridCorrection(a)), a.xMm, a.yMm);
+  const aligned = snap(
+    rotate(a, gridCorrection(a)),
+    a.xMm,
+    a.yMm,
+    project.table,
+  );
   const offGrid =
     aligned.baseRotationRad !== a.baseRotationRad ||
     aligned.xMm !== a.xMm ||
@@ -2170,6 +2175,7 @@ function inspectAssembly(a: Assembly, list: string) {
         a,
         id === "x" ? value : a.xMm,
         id === "y" ? value : a.yMm,
+        project.table,
         "fine",
       );
       edit(next);
@@ -2318,7 +2324,7 @@ function drag(
 function stepAssembly(direction: Direction, fine: boolean) {
   const a = current();
   edit(
-    nudge(a, direction, fine, cageSlide(a, project.assemblies), project.table),
+    nudge(a, direction, fine, project.table, cageSlide(a, project.assemblies)),
   );
 }
 function moveAssembly(e: PointerEvent, direction?: Direction) {
@@ -2327,7 +2333,7 @@ function moveAssembly(e: PointerEvent, direction?: Direction) {
   const axis = slide?.direction ?? direction?.axis;
   const start = view.point(e, 0, axis);
   if (!start) return;
-  const move = translation(a, start, slide, project.table);
+  const move = translation(a, start, project.table, slide);
   drag(
     e,
     a,

@@ -1007,8 +1007,8 @@ export function snap(
   a: Assembly,
   xMm: number,
   yMm: number,
+  size: Table,
   mode: "grid" | "step" | "fine" = "grid",
-  size: Table = defaultTable,
 ) {
   const { width, depth } = footprint(a);
   const shift = footprintOffset(a);
@@ -1038,10 +1038,10 @@ export function snap(
   };
 }
 
-export function fitsTable(a: Assembly, size: Table = defaultTable) {
+export function fitsTable(a: Assembly, size: Table) {
   const { width, depth } = footprint(a);
   if (width > size.width || depth > size.depth) return false;
-  const p = snap(a, a.xMm, a.yMm, "fine", size);
+  const p = snap(a, a.xMm, a.yMm, size, "fine");
   return p.xMm === a.xMm && p.yMm === a.yMm;
 }
 
@@ -1075,8 +1075,8 @@ export function nudge(
   a: Assembly,
   { axis, sign }: Direction,
   fine: boolean,
+  table: Table,
   slide?: CageSlide,
-  table: Table = defaultTable,
 ) {
   if (slide)
     return axis === slide.keyAxis
@@ -1087,16 +1087,16 @@ export function nudge(
     a,
     a.xMm + (axis === "x" ? step : 0),
     a.yMm + (axis === "y" ? step : 0),
-    fine ? "fine" : "step",
     table,
+    fine ? "fine" : "step",
   );
 }
 
 export function translation(
   a: Assembly,
   start: { x: number; y: number; z?: number },
+  table: Table,
   slide?: CageSlide,
-  table: Table = defaultTable,
   sensitivity = fineScale,
 ) {
   let last = start,
@@ -1130,8 +1130,8 @@ export function translation(
       a,
       a.xMm + (point.x - start.x) * scale,
       a.yMm + (point.y - start.y) * scale,
-      fine ? "fine" : "step",
       table,
+      fine ? "fine" : "step",
     );
     return next;
   };

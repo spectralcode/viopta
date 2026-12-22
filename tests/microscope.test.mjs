@@ -89,7 +89,7 @@ test("adding a detector preserves the specimen, stage and first scan", () => {
     Object.assign(items[4], settings);
     const slide = { ...items[4] };
     const [before] = readings(items);
-    const dual = secondChannel(items);
+    const dual = secondChannel(items, defaultTable);
     assert.deepEqual(dual[4], slide);
     const [first, second] = readings(dual);
     assert.equal(first.span, before.span);
@@ -104,11 +104,11 @@ test("adding a detector preserves the specimen, stage and first scan", () => {
 
 test("the second channel routes two wavelengths to separate detectors for every filter set", () => {
   const base = matureRoot();
-  const dual = secondChannel(base);
+  const dual = secondChannel(base, defaultTable);
   assert.deepEqual(base, matureRoot());
-  assert.equal(secondChannel(dual), undefined);
+  assert.equal(secondChannel(dual, defaultTable), undefined);
   for (const a of dual) {
-    assert(fitsTable(a) && travel(a).fits);
+    assert(fitsTable(a, defaultTable) && travel(a).fits);
     assert(
       !overlaps(
         a,
@@ -127,7 +127,7 @@ test("the second channel routes two wavelengths to separate detectors for every 
 });
 
 test("chlorophyll, the red filter, pinhole and detector can change independently", () => {
-  const items = secondChannel(matureRoot());
+  const items = secondChannel(matureRoot(), defaultTable);
   const slide = items.find((a) => a.optic === "Slide");
   const filter = items.findLast((a) => a.optic === "Emission");
   const hole = items.findLast((a) => a.optic === "Pinhole");
@@ -187,7 +187,7 @@ test("a confocal microscope assembles from standard supports aligned to the two 
   const items = [];
   for (const a of confocal()) {
     assert(travel(a).fits);
-    assert.deepEqual(snap(a, a.xMm, a.yMm), a);
+    assert.deepEqual(snap(a, a.xMm, a.yMm, defaultTable), a);
     assert(!overlaps(a, items));
     items.push(
       a.optic === "Source"
@@ -307,7 +307,9 @@ test("the collection lens cannot stand in for the tube lens and the pinhole stil
   assert.equal(nextPart("Confocal image", shifted, 105), undefined);
   const result = scan(items);
   assert(result.signal > 0);
-  assert(readings(secondChannel(items)).every((s) => s.signal > 0));
+  assert(
+    readings(secondChannel(items, defaultTable)).every((s) => s.signal > 0),
+  );
   items[7].pinholeUm = 2;
   assert(scan(items).signal < result.signal);
   items.splice(7, 1);
@@ -382,7 +384,7 @@ test("the 50× pupil limits the excitation cone and a narrower beam clears it", 
   items[0].light.diameterMm = 4;
   assert.equal(traceFree(items[0], items, defaultTable).clipped, 0);
   assert.doesNotMatch(scan(items).detail, /overfills/);
-  const [green, red] = readings(secondChannel(items));
+  const [green, red] = readings(secondChannel(items, defaultTable));
   assert(green.signal > 0 && red.signal > 0);
   assert.doesNotMatch(green.detail, /Outside objective/);
   assert.match(red.detail, /Outside objective design range/);
@@ -547,6 +549,7 @@ test("moving the XYZ stage base scans the same tissue as moving its deck", () =>
       slide,
       slide.xMm + dx / 1000,
       slide.yMm + dy / 1000,
+      defaultTable,
       "fine",
     );
     const moved = scan(items);
@@ -614,7 +617,7 @@ test("the XYZ stage envelope includes the extended drives and rotates about the 
     size.y <= footprint(slide).depth && footprint(slide).depth - size.y < 0.5,
   );
   assert(overlaps(rotate(slide, Math.PI), [items[3]]));
-  assert(snap(slide, 600, 0).xMm < 475);
+  assert(snap(slide, 600, 0, defaultTable).xMm < 475);
   dispose(model.root);
 });
 test("the return spot responds to focal length, pinhole alignment and diameter", () => {
@@ -639,15 +642,27 @@ test("fine assembly moves shift the confocal lens and pinhole in the traced beam
     pinhole = items[7];
   items[4].specimen = "points";
   const { signal } = scan(items);
-  items[7] = snap(pinhole, pinhole.xMm, pinhole.yMm + 0.01, "fine");
+  items[7] = snap(
+    pinhole,
+    pinhole.xMm,
+    pinhole.yMm + 0.01,
+    defaultTable,
+    "fine",
+  );
   const displaced = scan(items).signal;
   assert(displaced > 0 && displaced < signal / 2);
   items[7] = { ...pinhole, offsetUm: 10 };
   assert(Math.abs(scan(items).signal - displaced) < 1e-8);
   items[7] = pinhole;
-  items[6] = snap(lens, lens.xMm + 0.5, lens.yMm, "fine");
+  items[6] = snap(lens, lens.xMm + 0.5, lens.yMm, defaultTable, "fine");
   assert(scan(items).signal < signal);
-  items[7] = snap(pinhole, pinhole.xMm + 0.5, pinhole.yMm, "fine");
+  items[7] = snap(
+    pinhole,
+    pinhole.xMm + 0.5,
+    pinhole.yMm,
+    defaultTable,
+    "fine",
+  );
   assert(scan(items).signal > signal * 0.99);
 });
 test("the 488 nm scan survives removing either or both ideal filters", () => {

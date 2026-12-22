@@ -61,7 +61,7 @@ export function matchArms(items: Assembly[], size: Table, screen: Assembly) {
       Math.abs(dx * axis.y - dy * axis.x) < 1e-8;
     const next = stage
       ? { ...mirror, stageMm: Number(travel.toFixed(6)) }
-      : snap(mirror, mirror.xMm + dx, mirror.yMm + dy, "fine", size);
+      : snap(mirror, mirror.xMm + dx, mirror.yMm + dy, size, "fine");
     const rest = items.filter((p) => p !== mirror);
     if (!fitsTable(next, size) || overlaps(next, rest)) continue;
     const trial = returns(items.map((p) => (p === mirror ? next : p)));

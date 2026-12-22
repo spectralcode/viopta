@@ -312,7 +312,7 @@ test("both PT1 mirrors and the swept source reproduce the same balanced signal",
 });
 
 test("the confocal project preserves a second channel and a removed pinhole", () => {
-  const items = secondChannel(matchLabel(confocal(), 561));
+  const items = secondChannel(matchLabel(confocal(), 561), table);
   const slide = items.find((a) => a.optic === "Slide");
   Object.assign(slide, { stageZUm: -15.1, focusUm: 1.3, scanWidthUm: 50 });
   items.splice(
@@ -323,7 +323,7 @@ test("the confocal project preserves a second channel and a removed pinhole", ()
 });
 
 test("legacy greened roots reopen as mature sections and keep their detector path", () => {
-  const assemblies = secondChannel(confocal());
+  const assemblies = secondChannel(confocal(), table);
   Object.assign(assemblies[4], { specimen: "mature", chlorophyll: true });
   const file = serializeProject({ assemblies, beamHeightMm: 105 });
   const old = JSON.parse(file);

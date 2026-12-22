@@ -25,7 +25,7 @@ test("AO OCT builds from individual assemblies on the metric grid and reopens wi
   }
   assert.equal(assemblies.length, items.length);
   for (const a of assemblies) {
-    const p = snap(a, a.xMm, a.yMm, "grid", aoTable);
+    const p = snap(a, a.xMm, a.yMm, aoTable);
     assert.equal(p.xMm, a.xMm);
     assert.equal(p.yMm, a.yMm);
   }

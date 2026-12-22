@@ -23,7 +23,11 @@ test("the guided ghost imaging build is an editable, saveable table", () => {
   for (const part of ghostImaging()) {
     const next = nextPart("Ghost image", items, 105);
     assert.deepEqual(next, part);
-    assert.ok(fitsTable(next) && travel(next).fits && !overlaps(next, items));
+    assert.ok(
+      fitsTable(next, defaultTable) &&
+        travel(next).fits &&
+        !overlaps(next, items),
+    );
     items.push(next);
   }
   assert.equal(automaticMeasurement(items), "Ghost image");

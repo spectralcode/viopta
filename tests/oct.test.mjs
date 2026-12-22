@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
 import {
+  defaultTable,
   balancedReceiver,
   overlaps,
   replaceAssembly,
@@ -197,7 +198,7 @@ test("two right-angle folds bring both arms to each balanced detector head", () 
   const rig = oct();
   for (const a of rig) {
     assert.ok(travel(a).fits);
-    assert.deepEqual(snap(a, a.xMm, a.yMm), a);
+    assert.deepEqual(snap(a, a.xMm, a.yMm, defaultTable), a);
     assert.ok(
       !overlaps(
         a,
