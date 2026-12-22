@@ -16,7 +16,7 @@ import {
   optics,
   posts,
   screenWidthMm,
-  standardAssembly,
+  fitSupport,
   travel,
   title,
   washer,
@@ -267,16 +267,9 @@ export function alternatives(
     case "base":
       return baseList
         .filter((base) => base !== "direct")
-        .map((base) => ({ ...a, base }));
+        .map((base) => fitSupport({ ...a, base }));
     case "mount":
-      return baseList.map((base) => {
-        const { post, postHolder } = standardAssembly(
-          base,
-          a.optic,
-          a.heightMm,
-        );
-        return { ...a, base, post, postHolder };
-      });
+      return baseList.map((base) => fitSupport({ ...a, base }));
     default:
       return [];
   }

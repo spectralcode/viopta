@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultTable,
+  heightPlan,
+  travel,
   mirrorOffsetMm,
   standardAssembly,
 } from "../src/catalog.ts";
@@ -24,6 +26,17 @@ import { balanced, scan } from "../src/oct.ts";
 import { detectorScans } from "../src/microscope.ts";
 import { parseProject, serializeProject } from "../src/project.ts";
 import { alternatives, partList } from "../src/parts.ts";
+
+test("batch height preview reuses compatible posts and leaves unreachable parts alone", () => {
+  const items = michelson();
+  const copy = structuredClone(items);
+  const plan = heightPlan(items, 125);
+  assert.equal(plan.moved, items.length);
+  assert(plan.assemblies.every((a) => a.heightMm === 125 && travel(a).fits));
+  assert.deepEqual(items, copy);
+  assert.equal(heightPlan(items, 300).moved, 0);
+  assert.equal(heightPlan(items, items[0].heightMm).moved, 0);
+});
 
 test("matching optical paths offers only feasible single-mirror moves and accounts for the stage", () => {
   const items = michelson();

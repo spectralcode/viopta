@@ -32,6 +32,12 @@ export const sampleStage = {
   height: 20.6,
   base: 11.8,
   dialRadius: 8.9,
+  slideWidth: 76,
+  slideDepth: 26,
+  cover: 18,
+  coverThickness: 0.16,
+  gap: 0.01,
+  noseRadius: 6,
 };
 const mirror = (name: string, z: number, span: Pair) =>
   part(
@@ -314,6 +320,29 @@ export function cagePlane(a: Assembly) {
   };
 }
 export const slideOffset = kit.objective.y - kit.stage.y;
+// Signed gap from the objective nose to the moving coverslip or slide.
+export function sampleGap(a: Assembly, b: Assembly) {
+  const [stage, lens] = a.kit === "stage" ? [a, b] : [b, a];
+  if (stage.kit !== "stage" || lens.kit !== "objective") return Infinity;
+  const p = new V(lens.xMm - stage.xMm, lens.yMm - stage.yMm, 0).applyAxisAngle(
+    axis,
+    -stage.rotationRad,
+  );
+  const x = Math.abs(p.x - (stage.trapXUm ?? 0) / 1000);
+  const y = Math.abs(p.y - slideOffset - (stage.trapYUm ?? 0) / 1000);
+  const { slideWidth, slideDepth, cover, coverThickness, gap, noseRadius } =
+    sampleStage;
+  const touches = (w: number, h: number) =>
+    Math.hypot(Math.max(0, x - w / 2), Math.max(0, y - h / 2)) < noseRadius;
+  if (!touches(slideWidth, slideDepth)) return Infinity;
+  const bottom = kit.objective.bottom + (lens.heightMm - kit.objective.z);
+  return (
+    bottom -
+    stage.heightMm -
+    (stage.trapZUm ?? 0) / 1000 -
+    (touches(cover, cover) ? gap + coverThickness : 0)
+  );
+}
 export function kitPart(id: KitPart): Assembly {
   const { x, y, z } = kit[id];
   return {

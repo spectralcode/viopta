@@ -36,6 +36,17 @@ import { parseProject, serializeProject } from "../src/project.ts";
 import { fieldUm, moveBead } from "../src/trap.ts";
 import { simulate } from "../src/simulation.ts";
 
+test("the moving slide clears the objective until its coverslip reaches the nose", () => {
+  const stage = kitPart("stage"),
+    lens = kitPart("objective");
+  const raised = { ...stage, trapZUm: 131 };
+  assert(!overlaps({ ...stage, trapZUm: 129 }, [lens]));
+  assert(overlaps(raised, [lens]));
+  assert(overlaps(lens, [raised]));
+  assert(!overlaps({ ...lens, heightMm: lens.heightMm + 1 }, [raised]));
+  assert(!overlaps({ ...lens, xMm: lens.xMm + 75 }, [raised]));
+});
+
 test("cage rays distinguish glass, solid frame and free space at either orientation", () => {
   for (const id of ["long", "tube", "stop"]) {
     const a = kitPart(id);

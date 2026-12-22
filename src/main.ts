@@ -25,7 +25,8 @@ import {
   polarizationOptics,
   objectives,
   isObjective,
-  posts,
+  heightPlan,
+  fitSupport,
   overlaps,
   rotate,
   gridCorrection,
@@ -140,6 +141,7 @@ import { ghostPump, ghostDefaults } from "./ghost";
 import { aoDefaults } from "./adaptive";
 import {
   cageSlide,
+  sampleGap,
   seatPlate,
   kitIds,
   kitDefaults,
@@ -479,6 +481,8 @@ function placementProblem(a: Assembly, neighbors?: Assembly[]) {
     const rest = next
       ? next.filter((b) => b !== part)
       : (neighbors ?? others());
+    if (part.kit && rest.some((b) => sampleGap(part, b) < -1e-8))
+      return "Sample would hit the objective. Lower the stage or raise the objective.";
     if (overlaps(part, rest)) return "Bases overlap. Choose an open position.";
   }
 }
@@ -903,9 +907,30 @@ function beamHeight(id?: Optic | Instrument, attach = false) {
   popup.querySelector("form")!.onsubmit = (e) => {
     e.preventDefault();
     const beamHeightMm = input("target").valueAsNumber;
-    commit({ ...project, beamHeightMm });
+    commit({
+      ...project,
+      beamHeightMm,
+      ...(input("matchAll").checked && {
+        assemblies: heightPlan(project.assemblies, beamHeightMm).assemblies,
+      }),
+    });
     if (id) assemblies(id, attach);
   };
+  addMenu(
+    '<label><input id="matchAll" type="checkbox"> Also match existing optics</label><p id="heightPreview"></p>',
+  );
+  const preview = () => {
+    const apply = input("matchAll").checked;
+    const plan = heightPlan(project.assemblies, input("target").valueAsNumber);
+    byId("heightPreview").innerText = apply
+      ? [plan.moved + " assemblies will move", ...plan.preview].join("\n")
+      : "";
+    popup.querySelector("form button")!.textContent = apply
+      ? "Apply"
+      : "Set default";
+    byId("heightHelp").hidden = apply;
+  };
+  input("target").oninput = input("matchAll").onchange = preview;
   input("target").select();
 }
 function replacements(key: string) {
@@ -962,7 +987,9 @@ function replacements(key: string) {
           : !a.post
             ? ""
             : range.fits
-              ? "Keeps height"
+              ? b.post !== a.post || b.postHolder !== a.postHolder
+                ? `Keeps height · ${b.post} mm post / ${b.postHolder} mm holder`
+                : "Keeps height"
               : `Moves to ${range.height} mm`,
       action:
         same || conflict
@@ -1271,7 +1298,9 @@ function bindSlider(
     range,
     (v) => {
       field.value = range.value;
-      view.update(change(v));
+      const next = change(v);
+      if (next.kit && placementProblem(next)) return;
+      view.update(next);
     },
     apply,
   );
@@ -2081,10 +2110,9 @@ function setHeight(n: number) {
       detail: `Set height to ${next.heightMm} mm`,
       action: () => edit(next),
     });
-  for (const post of posts) {
-    const next = { ...b, post };
-    if (travel(next).fits) option(`${post} mm post · Ref. TR${post}/M`, next);
-  }
+  const next = fitSupport(b);
+  if (travel(next).fits)
+    option(`Use ${next.post} mm post and ${next.postHolder} mm holder`, next);
   option("Keep current post", { ...b, heightMm: r.height });
 }
 
@@ -2610,7 +2638,13 @@ button("toggleLaser").onclick = () => {
 };
 trapControls((next) => {
   const stage = project.assemblies.find((a) => a.kit === "stage");
-  if (stage) updatePart(stage, next);
+  if (!stage) return;
+  const problem = placementProblem(
+    next,
+    project.assemblies.filter((a) => a !== stage),
+  );
+  if (problem) return notice(problem);
+  updatePart(stage, next);
 });
 for (const enlarge of [
   button("enlargeScan"),

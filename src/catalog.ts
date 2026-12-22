@@ -2,6 +2,7 @@ import type { Light } from "./source.ts";
 import {
   cageHeights,
   cageSlide,
+  sampleGap,
   kit,
   plateMm,
   type CageSlide,
@@ -818,21 +819,51 @@ export function standardAssembly(
       postHolder: 0,
       rotationRad: Math.PI / 2,
     };
-  // Prefer the common 50 mm holder and post, then the closest reachable height.
+  return fitSupport({ ...seed, post: holders[0], postHolder: holders[0] });
+}
+
+// Prefer the current support, then a single swap at the same height.
+export function fitSupport(seed: Assembly) {
+  if (!seed.post || travel(seed).fits) return seed;
+  const { heightMm } = seed;
   let best: Assembly | undefined,
     error = Infinity;
+  let swaps = Infinity;
   for (const postHolder of holders)
     for (const post of posts) {
       const part = { ...seed, post, postHolder };
       const distance = Math.abs(heightMm - travel(part).height);
-      if (!distance) return part;
-      if (distance < error) {
+      const count =
+        Number(postHolder !== seed.postHolder) + Number(post !== seed.post);
+      if (distance < error || (distance === error && count < swaps)) {
+        swaps = count;
         best = part;
         error = distance;
       }
     }
   return best!;
 }
+export function heightPlan(items: Assembly[], heightMm: number) {
+  const preview: string[] = [];
+  let moved = 0;
+  const assemblies = items.map((a, i) => {
+    if (a.heightMm === heightMm) return a;
+    const candidate = fitSupport({ ...a, heightMm });
+    const fits = (a.post || a.optic === "Slide") && travel(candidate).fits;
+    const changes = [];
+    if (!fits) changes.push("unchanged · out of range or fixed");
+    if (candidate.post !== a.post) changes.push(candidate.post + " mm post");
+    if (candidate.postHolder !== a.postHolder)
+      changes.push(candidate.postHolder + " mm holder");
+    if (changes.length)
+      preview.push(i + 1 + ". " + title(a) + " · " + changes.join(", "));
+    if (!fits) return a;
+    moved++;
+    return candidate;
+  });
+  return { assemblies, moved, preview };
+}
+
 const starter = (base: Base, post: boolean): Assembly => ({
   ...standardAssembly(base),
   ...(!post ? { post: 0, postHolder: 0, heightMm: 10 } : {}),
@@ -1046,6 +1077,7 @@ export function overlaps(a: Assembly, others: Assembly[]) {
   return others.some((b) => {
     if (a.kit === "handles" || b.kit === "handles") return false;
     if (a.kit && b.kit) {
+      if (sampleGap(a, b) < -1e-8) return true;
       const u = kit[a.kit],
         v = kit[b.kit];
       const [lower, upper] = a.kit === "stop" ? [a, b] : [b, a];
