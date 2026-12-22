@@ -1,3 +1,4 @@
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import {
   bases,
   beamHeightLimits,
@@ -73,6 +74,60 @@ const between = (
   [min, max]: readonly [number, number],
 ): v is number => typeof v === "number" && v >= min && v <= max;
 
+const partName = /^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,59}$/u;
+const dimension = (n: unknown) => between(n, [0.01, 3000]);
+const maxVertices = 90000;
+export function mechanicalPart(
+  name: string,
+  width: number,
+  depth: number,
+  heightMm: number,
+  vertices?: number[],
+): Assembly {
+  const a: Assembly = {
+    custom: { name: name.trim(), width, depth, vertices },
+    base: "direct",
+    post: 0,
+    postHolder: 0,
+    rotationRad: 0,
+    xMm: 112.5,
+    yMm: 112.5,
+    heightMm,
+  };
+  if (!validAssembly(a))
+    throw new Error("Use a short name and dimensions from 0.01 to 3000 mm.");
+  return a;
+}
+export function stlPart(name: string, buffer: ArrayBuffer) {
+  const binary =
+    buffer.byteLength >= 84 &&
+    84 + 50 * new DataView(buffer).getUint32(80, true) === buffer.byteLength;
+  if (
+    binary
+      ? buffer.byteLength > 500084
+      : !new TextDecoder()
+          .decode(buffer.slice(0, 80))
+          .trimStart()
+          .startsWith("solid")
+  )
+    throw new Error("Choose a valid STL with at most 10,000 triangles.");
+  const mesh = new STLLoader().parse(buffer);
+  mesh.computeBoundingBox();
+  const { min, max } = mesh.boundingBox!;
+  const size = max.clone().sub(min);
+  const positions = mesh.getAttribute("position");
+  if (
+    !dimension(size.x) ||
+    !dimension(size.y) ||
+    !dimension(size.z) ||
+    positions.count * 3 > maxVertices
+  )
+    throw new Error("Use a solid STL in mm with at most 10,000 triangles.");
+  const offset = [min.x + size.x / 2, min.y + size.y / 2, min.z];
+  const vertices = Array.from(positions.array, (v, i) => v - offset[i % 3]);
+  return mechanicalPart(name, size.x, size.y, size.z, vertices);
+}
+
 function validLight(v: unknown) {
   if (!record(v) || Object.keys(v).length !== Object.keys(defaults).length)
     return false;
@@ -114,6 +169,7 @@ function validAssembly(v: unknown): v is Assembly {
   if (!record(v)) return false;
   const {
     kit: part,
+    custom,
     base,
     post,
     postHolder,
@@ -191,6 +247,39 @@ function validAssembly(v: unknown): v is Assembly {
     return false;
   if (!Object.entries(settings).every(([k, value]) => validSetting(k, value)))
     return false;
+  if (custom !== undefined) {
+    if (
+      !record(custom) ||
+      part !== undefined ||
+      role ||
+      optic ||
+      post !== 0 ||
+      postHolder !== 0 ||
+      base !== "direct" ||
+      rotationRad !== (v.baseRotationRad ?? 0)
+    )
+      return false;
+    const { name, width, depth, vertices } = custom;
+    if (
+      typeof name !== "string" ||
+      !partName.test(name) ||
+      !dimension(width) ||
+      !dimension(depth) ||
+      !dimension(heightMm)
+    )
+      return false;
+    const limits = [width / 2, depth / 2, heightMm];
+    return (
+      vertices === undefined ||
+      (Array.isArray(vertices) &&
+        vertices.length > 0 &&
+        vertices.length <= maxVertices &&
+        vertices.length % 9 === 0 &&
+        vertices.every((x, i) =>
+          between(x, [i % 3 === 2 ? 0 : -limits[i % 3], limits[i % 3] + 1e-5]),
+        ))
+    );
+  }
   if (part !== undefined)
     return (
       keyOf(kit, part) &&

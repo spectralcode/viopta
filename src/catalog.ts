@@ -630,6 +630,7 @@ export const micrometer = {
 type Setting = keyof typeof settingLimits | Knob;
 export type Assembly = Partial<Record<Setting, number>> & {
   kit?: KitPart;
+  custom?: { name: string; width: number; depth: number; vertices?: number[] };
   cream?: boolean;
   laserOff?: boolean;
   flipOut?: boolean;
@@ -760,6 +761,7 @@ export const mountRotation = (a: Assembly) =>
   a.rotationRad + (a.optic === "Photodiode" ? Math.PI : 0);
 export const screenWidthMm = 25.4;
 export function title(a: Assembly) {
+  if (a.custom) return a.custom.name;
   if (a.kit) return kit[a.kit].name;
   if (a.optic === "Source")
     return a.light?.sweepNm ? "Swept source" : "Light source";
@@ -932,6 +934,7 @@ const directMount = (a: Assembly) =>
   a.base === "direct" &&
   a.stageMm === undefined &&
   a.optic !== "Slide" &&
+  !a.custom &&
   !a.kit;
 export function gridCorrection(a: Assembly) {
   if (directMount(a)) return 0;
@@ -955,15 +958,16 @@ export function rotate(a: Assembly, deltaRad: number, postOnly = false) {
 }
 export function footprint(a: Assembly, axesRad = 0) {
   if (directMount(a)) return { width: 25, depth: 25 };
-  const width = a.kit
-    ? kit[a.kit].width
+  const body = a.custom ?? (a.kit && kit[a.kit]);
+  const width = body
+    ? body.width
     : a.optic === "Slide"
       ? xyzStage.driveMm + 30
       : a.stageMm !== undefined
         ? micrometer.totalMm + 2 * micrometer.limitMm
         : 75;
-  const depth = a.kit
-    ? kit[a.kit].depth
+  const depth = body
+    ? body.depth
     : a.optic === "Slide"
       ? xyzStage.driveMm + xyzStage.clampMm
       : foldMirror(a)
@@ -1128,6 +1132,11 @@ export function overlaps(a: Assembly, others: Assembly[]) {
   const shift = footprintOffset(a);
   return others.some((b) => {
     if (a.kit === "handles" || b.kit === "handles") return false;
+    if (
+      (a.custom && b.kit && a.heightMm <= kit[b.kit].bottom) ||
+      (b.custom && a.kit && b.heightMm <= kit[a.kit].bottom)
+    )
+      return false;
     if (a.kit && b.kit) {
       if (sampleGap(a, b) < -1e-8) return true;
       const u = kit[a.kit],

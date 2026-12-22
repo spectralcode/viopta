@@ -111,7 +111,13 @@ import {
   previewPart,
   previewKey,
 } from "./parts";
-import { parseProject, serializeProject, type Project } from "./project";
+import {
+  mechanicalPart,
+  stlPart,
+  parseProject,
+  serializeProject,
+  type Project,
+} from "./project";
 import {
   adjustKnob,
   isKnob,
@@ -792,6 +798,11 @@ function catalog(attach = false) {
     row.dataset.group = "optical tweezers edu-ot3/m";
   }
   addMenu("<h3>Standard assemblies</h3>");
+  addRow({
+    name: "Custom mechanical part",
+    detail: "Opaque block or local CAD file · STL in mm",
+    action: customPart,
+  });
   for (const [id, a] of starters)
     addRow({
       name: title(a),
@@ -801,6 +812,49 @@ function catalog(attach = false) {
       image: view.preview(id),
       action: () => place({ ...a }),
     });
+}
+function customPart() {
+  menu("Custom mechanical part", () => catalog());
+  addMenu(`<form id="block"><label>Name <input id="partName" value="Spacer" maxlength="60" required></label>
+ ${["Width", "Depth", "Height"].map((key) => '<label class="number">' + key + ' <input id="part' + key + '" type="number" value="25" min="0.01" max="3000" step="any" required> mm</label>').join("")}
+ <button class="primary">Place block</button></form>
+ <h3>Local CAD</h3><p>STL in millimeters, Z up. The part rests on the table. Allow up to 10,000 triangles. Check its mounting separately.</p>
+ <input id="stl" type="file" accept=".stl"><p class="warn" id="partError"></p>`);
+  const error = (e: unknown) =>
+    (byId("partError").textContent =
+      e instanceof Error ? e.message : "Cannot load part.");
+  byId("block").onsubmit = (e) => {
+    e.preventDefault();
+    try {
+      place(
+        mechanicalPart(
+          input("partName").value,
+          input("partWidth").valueAsNumber,
+          input("partDepth").valueAsNumber,
+          input("partHeight").valueAsNumber,
+        ),
+      );
+    } catch (e) {
+      error(e);
+    }
+  };
+  const stl = input("stl");
+  stl.onchange = async () => {
+    const file = stl.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 5e6) throw new Error("Choose an STL under 5 MB.");
+      const data = await file.arrayBuffer();
+      if (!stl.isConnected) return;
+      const name = file.name
+        .replace(/\.stl$/i, "")
+        .replace(/[^\p{L}\p{N} ._()-]/gu, "")
+        .slice(0, 52);
+      place(stlPart("STL " + name, data));
+    } catch (e) {
+      error(e);
+    }
+  };
 }
 function assemblies(id: Optic | Instrument, attach: boolean) {
   const target = project.beamHeightMm;
@@ -1928,7 +1982,7 @@ function inspectAssembly(a: Assembly, list: string) {
   button("copy").onclick = () => place(a);
   button("delete").onclick = remove;
   if (a.kit) kitControls(a, a.kit, plate);
-  else if (!a.optic && !a.role) {
+  else if (!a.optic && !a.role && !a.custom) {
     addControls(
       '<button id="attach" class="link">+ Add optic to this assembly</button>',
     );
@@ -2709,8 +2763,8 @@ projectFile.onchange = async () => {
   const file = projectFile.files?.[0];
   if (!file) return;
   projectFile.value = "";
-  if (file.size > 2 * 1024 * 1024)
-    return notice("File too large. Choose a viopta project under 2 MB.");
+  if (file.size > 32 * 1024 * 1024)
+    return notice("File too large. Choose a viopta project under 32 MB.");
   let next: Project;
   try {
     next = parseProject(await file.text());

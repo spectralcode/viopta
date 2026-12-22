@@ -16,7 +16,16 @@ import {
 } from "../src/builder.ts";
 import { matchLabel, secondChannel } from "../src/channels.ts";
 import { scan } from "../src/oct.ts";
-import { parseProject, serializeProject } from "../src/project.ts";
+import { Vector3 as V, Raycaster } from "three";
+import { makeAssembly, dispose } from "../src/hardware.ts";
+import { nearest } from "../src/interference.ts";
+import { footprint, rotate, overlaps } from "../src/catalog.ts";
+import {
+  mechanicalPart,
+  stlPart,
+  parseProject,
+  serializeProject,
+} from "../src/project.ts";
 
 function roundTrip(assemblies, measurement) {
   const project = { table, beamHeightMm: 101.2, measurement, assemblies };
@@ -29,6 +38,45 @@ function roundTrip(assemblies, measurement) {
   assert.equal(serializeProject(loaded), file);
   return loaded.assemblies;
 }
+
+test("custom parts survive saving, rotate and block rays at the rendered face", () => {
+  const a = mechanicalPart("Spacer", 50, 20, 45);
+  const [b] = roundTrip([rotate(a, Math.PI / 2)]);
+  assert.deepEqual(footprint(b), { width: 20, depth: 50 });
+  assert(overlaps(b, [{ ...a, xMm: a.xMm + 34 }]));
+  const p = new V(0, a.yMm, 25),
+    d = new V(1, 0, 0);
+  for (const part of [a, b]) {
+    const { root } = makeAssembly(part, false);
+    root.updateMatrixWorld(true);
+    const traced = nearest(p, d, 300, [part]);
+    assert.equal(traced.kind, "Mechanical part");
+    assert(
+      Math.abs(
+        traced.distance - new Raycaster(p, d).intersectObject(root)[0].distance,
+      ) < 1e-6,
+    );
+    dispose(root);
+  }
+  assert.throws(() => mechanicalPart("<img>", 1, 1, 1));
+  assert.throws(() => mechanicalPart("part", 0, 1, 1));
+});
+test("local STL keeps its triangles and open space in a saved project", () => {
+  const data = new ArrayBuffer(134),
+    view = new DataView(data);
+  view.setUint32(80, 1, true);
+  [0, 0, 0, 0, 20, 0, 10, 0, 20].forEach((v, i) =>
+    view.setFloat32(96 + 4 * i, v, true),
+  );
+  const [part] = roundTrip([stlPart("Bracket", data)]);
+  const ray = (y, z) =>
+    nearest(new V(0, part.yMm + y, z), new V(1, 0, 0), 200, [part]);
+  assert.equal(ray(-5, 5).hit, part);
+  assert.equal(ray(5, 15).kind, "clear");
+  assert.throws(() => stlPart("Broken", data.slice(0, 110)));
+  part.custom.vertices[0] = 1e6;
+  assert.throws(() => roundTrip([part]));
+});
 
 test("legacy station names load as ordinary editable parts without changing the layout", () => {
   for (const [example, roles, legacyName = example] of [

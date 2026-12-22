@@ -937,6 +937,26 @@ export function makeAssembly(
     }
     return [cap];
   }
+  if (a.custom) {
+    const { width, depth, vertices } = a.custom;
+    const shape = vertices
+      ? new T.BufferGeometry()
+      : new T.BoxGeometry(width, depth, a.heightMm).translate(
+          0,
+          0,
+          a.heightMm / 2,
+        );
+    if (vertices) {
+      shape.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+      shape.computeVertexNormals();
+      anodized.side = T.DoubleSide;
+    }
+    mesh(base, shape, anodized);
+    return model((data) => {
+      root.position.set(data.xMm, data.yMm, 0);
+      base.rotation.z = data.baseRotationRad ?? 0;
+    });
+  }
   if (a.kit) {
     const id = a.kit,
       spec = kit[id],

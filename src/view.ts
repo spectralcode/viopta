@@ -2683,6 +2683,7 @@ export const preview = (id: string) =>
 const previews: { id: string; key: string; a: Assembly; part: string }[] = [];
 let previewNumber = 0;
 export function thumbnail(a: Assembly, part = "") {
+  if (a.custom) return "";
   if (a.kit) return preview(a.kit);
   const key = part
     ? previewId(a, part)

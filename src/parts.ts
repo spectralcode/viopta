@@ -93,6 +93,23 @@ type Part = {
   focus?: string;
 };
 export function partList(a: Assembly) {
+  if (a.custom) {
+    const { width, depth, vertices } = a.custom;
+    return [
+      {
+        key: "base",
+        name: title(a),
+        id:
+          [width, depth, a.heightMm]
+            .map((n) => Number(n.toFixed(3)))
+            .join(" × ") + " mm",
+        details:
+          (vertices ? "Imported STL" : "Custom block") +
+          " · Opaque mechanical part. Verify mounting and thread clearance.",
+      },
+    ] as Part[];
+  }
+
   if (a.kit) {
     const { name, reference } = kit[a.kit];
     return [
