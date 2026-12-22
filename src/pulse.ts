@@ -12,7 +12,7 @@ import {
 } from "./catalog.ts";
 import { cageSlide } from "./kit.ts";
 import { gravity, platforms, shine, type pointerRay } from "./walk.ts";
-import type { SurfaceHit } from "./interference.ts";
+import { displacedMirror, type SurfaceHit } from "./interference.ts";
 import { dispose } from "./hardware.ts";
 
 export type Physics = typeof import("cannon-es");
@@ -32,7 +32,7 @@ export function pulseTable(
   items: Assembly[],
   roots: T.Group[],
   screws: T.Group[] = [],
-  onRelease?: () => void,
+  onChange?: (motion?: boolean) => void,
   table: Table = defaultTable,
 ) {
   const { Body, Box, Vec3 } = C;
@@ -91,23 +91,26 @@ export function pulseTable(
     });
     world.addBody(body);
     body.sleep();
-    return { body, center, members };
+    return { body, center, members, resting: true };
   }
   const bodies = Array.from(groups.values(), makeBody);
   const vaporized: T.Group[] = [];
   const fallen = new Set<Assembly>();
   const loose = new Set<Assembly>();
-  const fixed = () => items.filter((a) => !loose.has(a));
+  const mirrors = new Map<Assembly, Assembly>();
+  const optics = () =>
+    items.flatMap((a) => mirrors.get(a) ?? (loose.has(a) ? [] : a));
   function release(item: Assembly) {
     if (loose.has(item)) return;
     loose.add(item);
-    onRelease?.();
+    if (opticType(item.optic) === "Mirror") mirrors.set(item, item);
+    onChange?.();
   }
   const rotation = new T.Quaternion();
   let active = false;
   return {
     loose,
-    fixed,
+    optics,
     fallen,
     // Pointer edits can move a fixed assembly while other bodies are in flight.
     sync(next: Assembly[], roots: T.Group[]) {
@@ -138,14 +141,15 @@ export function pulseTable(
       target?: { index: number; part: string; hit: T.Intersection },
       metal?: T.Intersection,
     ) {
-      // Dislodged hardware can still take a direct hit, but its old optical
-      // surface must no longer redirect pulses from an empty position.
       const hits = new Map<Assembly | T.Group | undefined, SurfaceHit>();
       const rays = shine(
         shot,
-        fixed(),
+        optics(),
         metal,
         (strike) => {
+          // A reflected pulse still applies its impulse to the original body.
+          for (const [item, pose] of mirrors)
+            if (pose === strike.hit) strike.hit = item;
           const screw =
             strike.kind === "Table" ? screwAt(screws, strike.point) : undefined;
           if (screw) {
@@ -198,11 +202,13 @@ export function pulseTable(
       if (!active) return false;
       world.step(1 / 120, dt, 12);
       active = false;
-      for (const { body, members, center } of bodies) {
-        if (body.sleepState === Body.SLEEPING && !loose.has(members[0].item))
-          continue;
+      let changed = false;
+      for (const group of bodies) {
+        const { body, members, center } = group;
+        if (group.resting && body.sleepState === Body.SLEEPING) continue;
         if (body.position.z < floorZ) body.sleep();
-        if (body.sleepState !== Body.SLEEPING) active = true;
+        group.resting = body.sleepState === Body.SLEEPING;
+        if (!group.resting) active = true;
         rotation.copy(body.quaternion);
         for (const { root, position, rotation: original, item } of members) {
           release(item);
@@ -213,8 +219,18 @@ export function pulseTable(
             .add(body.position);
           root.quaternion.multiplyQuaternions(rotation, original);
           root.visible = body.position.z >= floorZ;
+          if (mirrors.has(item)) {
+            if (root.visible)
+              mirrors.set(
+                item,
+                displacedMirror(item, root.position, root.quaternion),
+              );
+            else mirrors.delete(item);
+            changed = true;
+          }
         }
       }
+      if (changed) onChange?.(true);
       return active;
     },
     restore() {

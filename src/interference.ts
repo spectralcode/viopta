@@ -217,8 +217,33 @@ export function throughLens(
   return true;
 }
 
-export const mirrorPoint = (a: Assembly) =>
-  center(a).addScaledVector(facing(a), centeredMirror(a) ? 0 : mirrorOffsetMm);
+// A displaced mount has a full 3D orientation. Keep that temporary pose out of
+// the saved assembly and use plain coordinates so a scan worker sees it too.
+type TraceAssembly = Assembly & {
+  mirrorPose?: { point: Vector3Like; mount: [number, number, number, number] };
+};
+export const mirrorPoint = (a: TraceAssembly) =>
+  a.mirrorPose
+    ? new V().copy(a.mirrorPose.point)
+    : center(a).addScaledVector(
+        facing(a),
+        centeredMirror(a) ? 0 : mirrorOffsetMm,
+      );
+
+const mountTurn = (a: Assembly) =>
+  new Quaternion().setFromAxisAngle(axis, a.rotationRad);
+export function displacedMirror(
+  a: Assembly,
+  position: V,
+  rotation: Quaternion,
+): TraceAssembly {
+  const point = mirrorPoint(a)
+    .sub(new V(a.xMm, a.yMm, 0))
+    .applyQuaternion(rotation)
+    .add(position);
+  const mount = mountTurn(a).premultiply(rotation).toArray();
+  return { ...a, mirrorPose: { point: xyz(point), mount } };
+}
 
 // Use plain coordinates for geometry that crosses the worker boundary.
 export const xyz = ({ x, y, z }: V) => ({ x, y, z });
@@ -564,16 +589,19 @@ const mirrorBack = new Box3(
     back.z + back.height,
   ),
 );
-function mirrorPlane(a: Assembly) {
+function mirrorPlane(a: TraceAssembly) {
   const point = mirrorPoint(a);
-  const rotation = new Quaternion().setFromEuler(
-    new Euler(a.pitchRad ?? 0, 0, a.rotationRad + (a.yawRad ?? 0), "ZXY"),
-  );
+  const mount = a.mirrorPose
+    ? new Quaternion().fromArray(a.mirrorPose.mount)
+    : mountTurn(a);
+  const rotation = new Quaternion()
+    .setFromEuler(new Euler(a.pitchRad ?? 0, 0, a.yawRad ?? 0, "ZXY"))
+    .premultiply(mount);
   const normal = new V(0, -1, 0).applyQuaternion(rotation);
-  return { point, normal, inverse: rotation.invert(), angle: -a.rotationRad };
+  return { point, normal, inverse: rotation.invert(), back: mount.invert() };
 }
 function mirrorHit(
-  { point, normal, inverse, angle }: ReturnType<typeof mirrorPlane>,
+  { point, normal, inverse, back }: ReturnType<typeof mirrorPlane>,
   p: V,
   d: V,
   beam?: Path,
@@ -597,8 +625,8 @@ function mirrorHit(
       };
     }
   }
-  const q = p.clone().sub(point).applyAxisAngle(axis, angle);
-  const v = d.clone().applyAxisAngle(axis, angle);
+  const q = p.clone().sub(point).applyQuaternion(back);
+  const v = d.clone().applyQuaternion(back);
   const hit = new Ray(q, v).intersectBox(mirrorBack, new V());
   if (hit) return { distance: q.distanceTo(hit), normal: undefined };
 }
@@ -774,11 +802,11 @@ function detectorHit(
 }
 
 // Prepare the fixed surfaces once for all rays in this trace.
-function surface(a: Assembly) {
+function surface(a: TraceAssembly) {
   const type = opticType(a.optic);
   const shift = carriage(a);
-  const x = a.xMm + shift.x,
-    y = a.yMm + shift.y;
+  const x = a.mirrorPose?.point.x ?? a.xMm + shift.x,
+    y = a.mirrorPose?.point.y ?? a.yMm + shift.y;
   const mirror = type === "Mirror" ? mirrorPlane(a) : undefined;
   const detector = isDetectorHead(a);
   const cage = a.kit && cagePlane(a);
@@ -982,9 +1010,9 @@ function nextHit(
       const face = mirrorHit(s.mirror, p, d, reference);
       if (face && face.distance < distance) {
         const name = face.normal ? "mirror" : "Mirror mount";
-        select(a, face.distance, name, face.normal);
+        select(a, face.distance, name, face.normal, undefined, s.mirror.point);
       }
-      if (h >= a.heightMm - 12) continue;
+      if (a.mirrorPose || h >= a.heightMm - 12) continue;
     } else if (!s.backing && type && type !== "Source") {
       const lens = type === "Lens";
       const plane = s.plane ?? opticPlane(a, d);
@@ -1443,9 +1471,8 @@ function interact(
     return;
   }
   p.addScaledVector(d, distance);
-  if (kind === "mirror" && normal && hit) {
+  if (kind === "mirror" && normal && point) {
     if (beam) {
-      const point = mirrorPoint(hit);
       const clear = mirrorMount.clearRadiusMm;
       beam.advance(p, p.distanceTo(point) <= clear ? normal : undefined);
       beam.aperture(p, d, point, normal, clear);

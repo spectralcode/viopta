@@ -7,6 +7,7 @@ import { defaultTable } from "../src/catalog.ts";
 import { makeAssembly, makeTable, dispose } from "../src/hardware.ts";
 import { pulseTable } from "../src/pulse.ts";
 import { reactions } from "../src/jokes.ts";
+import { mirrorPoint } from "../src/interference.ts";
 import { simulate } from "../src/simulation.ts";
 import { shine } from "../src/walk.ts";
 
@@ -55,14 +56,22 @@ test("knocking away the stage mirror leaves one arm illuminated and the other op
   const sandbox = pulseTable(C, items, roots, [], () => changes++);
   sandbox.strike(strikes(items).find((h) => h.hit === items[0]));
   for (let i = 0; i < 30; i++) sandbox.step(1 / 60);
-  assert.equal(changes, 1);
+  assert.ok(changes > 1, "the trace follows the moving face");
   const { paths, screens } = simulate({
     table: defaultTable,
-    assemblies: sandbox.fixed(),
+    assemblies: sandbox.optics(),
   });
   assert.equal(screens[0].paths.length, 1);
   assert.equal(screens[0].pairs.length, 0);
   assert.ok(paths.some((b) => b.path.at(-1).x === defaultTable.width));
+  for (let i = 0; i < 180; i++) sandbox.step(1 / 60);
+  const landed = { table: defaultTable, assemblies: sandbox.optics() };
+  const full = simulate(landed);
+  assert.equal(full.screens[0].pairs.length, 1);
+  assert.deepEqual(
+    simulate({ ...landed, sceneOnly: true }).screens,
+    full.screens,
+  );
   roots.forEach(dispose);
 });
 
@@ -79,7 +88,7 @@ test("editing a fixed mirror preserves a previous hit and updates the next pulse
   const edited = roots[1].position.clone();
   const next = items.with(1, moved);
   sandbox.sync(next, roots);
-  assert.deepEqual(sandbox.fixed(), next.slice(1));
+  assert.deepEqual(sandbox.optics().slice(1), next.slice(1));
   sandbox.step(1 / 30);
   assert.ok(roots[0].position.x > before.x);
   const shot = { tip: new V(145, 187.5, 105), aim: new V(1, 0, 0) };
@@ -107,7 +116,7 @@ test("an off-center pulse tumbles the lens into its neighbors without editing th
   assert.ok(Math.abs(roots[5].quaternion.y) > 0.01);
   assert.ok(sandbox.loose.size > 1);
   const shot = { tip: new V(145, 187.5, 105), aim: new V(1, 0, 0) };
-  assert.ok(sandbox.fire(shot).hits.every((h) => !sandbox.loose.has(h.hit)));
+  assert.ok(sandbox.fire(shot).hits.every((h) => h.hit !== items[5]));
   const metal = {
     point: roots[5].position.clone(),
     face: { normal: new V(-1, 0, 0) },
@@ -123,6 +132,55 @@ test("an off-center pulse tumbles the lens into its neighbors without editing th
   sandbox.restore();
   assert.deepEqual(poses(), start);
   assert.deepEqual(items, original);
+  roots.forEach(dispose);
+});
+
+test("the setup and pointer reflect from both OCT mirror faces after the stage lands", () => {
+  const items = leafOct();
+  const roots = items.map((a) => makeAssembly(a, false).root);
+  const mirrors = items.filter((a) => a.stageMm !== undefined);
+  const sandbox = pulseTable(C, items, roots);
+  const shot = {
+    tip: mirrorPoint(mirrors[0]).add(new V(-45, 0, 0)),
+    aim: new V(1, 0, 0),
+  };
+  sandbox.strike(sandbox.fire(shot).hits[0]);
+  for (let i = 0; i < 300; i++) if (!sandbox.step(1 / 60)) break;
+  const optics = structuredClone(sandbox.optics());
+  const project = {
+    assemblies: optics,
+    table: defaultTable,
+    measurement: "Off",
+  };
+  const { paths } = simulate({ ...project, sceneOnly: true });
+  assert.deepEqual(paths, simulate(project).paths);
+  const pulse = sandbox.fire(shot);
+  const pointer = shine(shot, optics);
+  for (const [i, mirror] of mirrors.entries()) {
+    const disk = roots[items.indexOf(mirror)]
+      .getObjectByName("optic")
+      .getObjectsByProperty("isMesh", true)
+      .find((m) => m.geometry.type === "CircleGeometry");
+    const center = disk.getWorldPosition(new V());
+    const normal = disk.getWorldDirection(new V());
+    assert.ok(center.distanceTo(mirrorPoint(mirror)) > 0.1);
+    assert.equal(pulse.hits[i].hit, mirror);
+    for (const beams of [paths, pointer, pulse.rays]) {
+      const path = beams.find((b) =>
+        b.path.some((p) => center.distanceTo(p) < 2),
+      )?.path;
+      assert.ok(path, "beam reaches the displaced mirror");
+      const j = path.findIndex((p) => center.distanceTo(p) < 2);
+      const spot = new V().copy(path[j]);
+      assert.ok(Math.abs(spot.clone().sub(center).dot(normal)) < 1e-8);
+      const incoming = spot
+        .clone()
+        .sub(path[j - 1])
+        .normalize();
+      const outgoing = new V().subVectors(path[j + 1], spot).normalize();
+      assert.ok(incoming.reflect(normal).distanceTo(outgoing) < 1e-8);
+    }
+  }
   roots.forEach(dispose);
 });
 
@@ -143,6 +201,7 @@ test("both reference mirrors on the same stage move together and can fall off th
   assert.deepEqual(roots[0].position, roots[1].position);
   for (let i = 0; i < 360; i++) sandbox.step(1 / 60);
   assert.ok(sandbox.empty);
+  assert.deepEqual(sandbox.optics(), []);
   assert.deepEqual(sandbox.fallen, new Set(mirrors));
   assert.ok(roots.every((r) => !r.visible));
   sandbox.restore();

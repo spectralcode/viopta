@@ -211,7 +211,10 @@ export function simulate(
     assemblies: items,
     table,
     measurement = automaticMeasurement(items),
-  }: Pick<Project, "assemblies" | "table" | "measurement">,
+    sceneOnly = false,
+  }: Pick<Project, "assemblies" | "table" | "measurement"> & {
+    sceneOnly?: boolean;
+  },
   selectedCamera = -1,
 ) {
   const sources = lightSources(items);
@@ -228,7 +231,12 @@ export function simulate(
     paths.push(pathData(beam, table));
     readings.push(beamReading(beam, start, items));
   }
-  const launches = sources.map((source) => traceBranches(source, items, table));
+  // A physical screen uses the clipping sample for exposure even with the readout hidden.
+  const screens = items.filter((a) => a.role === "Screen");
+  const chiefOnly = sceneOnly && !screens.length;
+  const launches = sources.map((source) =>
+    traceBranches(source, items, table, chiefOnly),
+  );
   const direct = launches.flat();
   const adaptive = ao ? adaptivePaths(items, table) : [];
   direct.push(...adaptive);
@@ -331,12 +339,10 @@ export function simulate(
       index: items.indexOf(camera),
       power: cameraPower(camera, calibrated),
     })),
-    screens: items
-      .filter((a) => a.role === "Screen")
-      .map((screen) => ({
-        index: items.indexOf(screen),
-        ...screenData(incident(screen, calibrated)),
-      })),
+    screens: screens.map((screen) => ({
+      index: items.indexOf(screen),
+      ...screenData(incident(screen, calibrated)),
+    })),
     polarization:
       measurement === "Polarization"
         ? ellipse(calibrated.find((b) => b.splitterInput)?.splitterInput)

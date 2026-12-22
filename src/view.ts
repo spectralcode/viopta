@@ -824,7 +824,12 @@ export function prepareScan({ assemblies, table, measurement }: ScanProject) {
 function updateSimulation() {
   const { table } = surface;
   const project: ScanProject = sandbox?.loose.size
-    ? { assemblies: sandbox.fixed(), table, measurement: "Off" }
+    ? {
+        assemblies: sandbox.optics(),
+        table,
+        measurement: "Off",
+        sceneOnly: true,
+      }
     : { assemblies: items, table, measurement };
   const volume = project.assemblies.find(
     (a) => a.optic === "Slide" && a.specimen !== "points",
@@ -878,7 +883,7 @@ export function onMeasurement(receive: typeof report) {
 function display(result: Simulation, pendingVolume?: Assembly) {
   clearBeams();
   for (const beam of result.paths) showPath(beam);
-  if (result.ao) showFibers(sandbox?.fixed() ?? items);
+  if (result.ao) showFibers(sandbox?.optics() ?? items);
   // The sandbox has its own part indices. Update the physical screens only.
   if (sandbox?.loose.size) {
     for (const screen of result.screens) paintScreen(screen, mipmaps());
@@ -2332,9 +2337,9 @@ export function firstPersonView(
     laser.clear();
     returns.length = 0;
   }
-  function refreshOptics() {
-    // A pending scan may still include a part that just moved or was restored.
-    shown = submitted;
+  function refreshOptics(motion = false) {
+    // Drop scans with the wrong parts, but let scans finish during continuous motion.
+    if (!motion) shown = submitted;
     requestSimulation();
   }
   function clearSandbox() {
@@ -2537,7 +2542,7 @@ export function firstPersonView(
       const metal =
         target &&
         ((target.part !== "optic" && target.hit.object.name !== "mirror") ||
-          loose)
+          (loose && opticType(part.optic) !== "Mirror"))
           ? target.hit
           : undefined;
       const pulse =
@@ -2545,7 +2550,7 @@ export function firstPersonView(
       const rays =
         pulse?.rays ??
         (firing
-          ? shine(shot, sandbox?.fixed() ?? items, metal, undefined, table)
+          ? shine(shot, sandbox?.optics() ?? items, metal, undefined, table)
           : []);
       if (!pulsed || firing || (charge > 0.17 && laser.children.length))
         clearLaser();
