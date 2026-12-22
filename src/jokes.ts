@@ -63,6 +63,12 @@ export const unlock = jokes([
   "Unsupervised access granted.",
   "The interlock was just a suggestion.",
 ]);
+const boostJoke = jokes([
+  "I asked for a raise. This works.",
+  "I’m taking my research to new heights.",
+  "That’s one way to get above the noise floor.",
+  "Laser thruster for the win!",
+]);
 const impactJoke = jokes([
   "Radiation pressure was stronger than anticipated.",
   "That was supposed to be a non-destructive measurement.",
@@ -228,7 +234,7 @@ export function reactions(items: Assembly[]) {
         return;
       }
       if (hits.some((h) => h.kind === "Screw")) return screwJoke();
-      if (boosted) return "I asked for a raise. This works.";
+      if (boosted) return boostJoke();
       if (!hits.length)
         return misses % 5 === 0
           ? "Have you tried aligning the laser?"

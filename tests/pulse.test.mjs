@@ -304,6 +304,8 @@ test("pulse jokes distinguish missed shots, chain reactions and the two interfer
   const lines = reactions(rig);
   for (let i = 0; i < 4; i++) assert.equal(lines.shot([], 0), undefined);
   assert.match(lines.shot([], 0), /aligning/);
+  const boost = () => lines.shot([{ kind: "Table" }], 0, 0, true);
+  assert.notEqual(boost(), boost());
   const hits = strikes(rig);
   assert.match(lines.shot(hits, 4), /Multiphoton/);
   assert.match(lines.motion(new Set(), 5), /energy transfer/);
