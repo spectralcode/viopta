@@ -555,7 +555,16 @@ test("power follows each detector, filter and enabled source independently", () 
   const beams = [beam(488), beam(480), beam(532), beam(485, false)];
   const reading = collectedPower(sensor, beams);
   assert.deepEqual(reading.wavelengths, [488, 480]);
-  assert.equal(formatPower(reading.powerMw), "10 mW");
+  const expected = beams
+    .slice(0, 2)
+    .reduce(
+      (sum, b) =>
+        sum +
+        defaults.powerMw *
+          (1 - Math.exp(-2 * (diodeRadiusMm / b.wave.radius) ** 2)),
+      0,
+    );
+  assert(Math.abs(reading.powerMw - expected) < 1e-5);
   assert.equal(collectedPower(other, beams).powerMw, 0);
   assert.equal(collectedPower(sensor, []).powerMw, 0);
   assert.equal(formatPower(0.0025), "2.5 µW");
@@ -607,7 +616,7 @@ test("fine fringes average out until the detector can resolve them", () => {
   rig[1].yMm = 337.5;
   rig[0].pitchRad = 0.002;
   const r = trace(rig);
-  const shifted = { ...r, b: { ...r.b, gouy: r.b.gouy + Math.PI } };
+  const shifted = { ...r, paths: [r.a, { ...r.b, gouy: r.b.gouy + Math.PI }] };
   // About 0.62 cycles per pixel at full width. A phase shift must not reveal false bands.
   assert.deepEqual(picture(r), picture(shifted));
   assert.notDeepEqual(picture(r, 320), picture(shifted, 320));
@@ -982,6 +991,19 @@ test("turning the source or screen breaks the path and turning the cube sends li
   assert.equal(direct.weight, 0.5);
   assert.ok(folded.route.includes(rig[0]) && folded.route.includes(rig[1]));
 });
+test("a narrow pupil refines the grid and converges to encircled Gaussian power", () => {
+  const exact = 1 - Math.exp(-0.32);
+  const measure = (n) => {
+    const f = spatialField(true, n);
+    f.pupil((x, y) => x * x + y * y <= 0.16, 0.4);
+    return f.power;
+  };
+  assert.equal(measure(), measure(256));
+  assert(Math.abs(measure() - exact) < 0.001);
+  assert(Math.abs(measure() - exact) < Math.abs(measure(64) - exact));
+  assert(Math.abs(measure() - measure(512)) < 0.001);
+});
+
 test("scaled diffraction preserves the fundamental mode and resolves the first Airy minimum", () => {
   const field = spatialField(true);
   field.sampleMask(() => 1);

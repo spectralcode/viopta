@@ -35,6 +35,52 @@ const plate = (optic, xMm, yMm, plateDeg = 45) => ({
 });
 const quarter = defaults.wavelengthNm / 4e6;
 
+test("screens sum three coherent fields but add independent sources in power", () => {
+  const rig = michelson(),
+    source = rig[2],
+    screen = rig[4];
+  const beam = traceBranches(source, rig, defaultTable).find(
+    (b) => b.receiver === screen,
+  );
+  const power = (...beams) =>
+    pattern(incident(screen, beams), new Uint8ClampedArray(128 * 128 * 4), 128);
+  const p = power(beam);
+  assert(p > 0);
+  near(power(beam, beam, beam), 9 * p);
+  near(power(beam, beam, { ...beam, source: { ...source } }), 5 * p);
+  const delayed = {
+    ...beam,
+    opticalLength: beam.opticalLength + beam.light.wavelengthNm * 5e-7,
+  };
+  near(power(beam, beam, delayed), p);
+});
+
+test("a finite passband changes screen coherence at a 10 µm delay", () => {
+  const rig = michelson(),
+    source = rig[2],
+    screen = rig[4];
+  const beam = traceBranches(source, rig, defaultTable).find(
+    (b) => b.receiver === screen,
+  );
+  const light = { ...defaults, bandwidthNm: 25 },
+    a = { ...beam, light, passband: [529, 542] };
+  const area = { spanMm: 1e-5, xMm: 0, zMm: 0 };
+  const power = (...beams) =>
+    pattern(incident(screen, beams), new Uint8ClampedArray(4), 1, area);
+  const b = { ...a, opticalLength: a.opticalLength + 0.01 };
+  let norm = 0,
+    integral = 0;
+  for (let i = 0; i < 13000; i++) {
+    const nm = 529 + (i + 0.5) / 1000;
+    const w = Math.exp(
+      -4 * Math.LN2 * ((nm - light.wavelengthNm) / light.bandwidthNm) ** 2,
+    );
+    norm += w;
+    integral += w * Math.cos((2 * Math.PI * 10000) / nm);
+  }
+  assert(Math.abs(power(a, b) / (2 * power(a)) - 1 - integral / norm) < 0.0001);
+});
+
 test("both Michelson outputs conserve power as the stage shifts the phase", () => {
   const rig = michelson().slice(0, 5);
   rig[1].yMm = 337.5;

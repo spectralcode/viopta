@@ -2,8 +2,19 @@ import { Vector3 as V, type Vector3Like } from "three";
 import type { Assembly } from "./catalog";
 
 // Approximate the standard normal cumulative distribution.
-export const cdf = (z: number) =>
-  0.5 + 0.5 * Math.tanh(0.797885 * (z + 0.044715 * z ** 3));
+// Normal CDF, Abramowitz & Stegun 26.2.17. Absolute error below 8e-8.
+export function cdf(z: number) {
+  if (!z) return z === 0 ? 0.5 : NaN;
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail =
+    (Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI)) *
+    t *
+    (0.31938153 +
+      t *
+        (-0.356563782 +
+          t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z < 0 ? tail : 1 - tail;
+}
 
 export const defaults = {
   wavelengthNm: 532,

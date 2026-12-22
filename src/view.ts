@@ -1226,9 +1226,9 @@ function showInstruments({
             (b.opticalLength - a.opticalLength).toFixed(6) +
             " mm";
     if (count > 2 || (count === 2 && !b))
-      losses.textContent +=
-        " Showing up to two paths from the strongest source.";
-    for (const [i, arm] of [a, b].entries()) {
+      losses.textContent =
+        count + " paths · " + result.pairs.length + " coherent pairs";
+    for (const [i, arm] of result.paths.entries()) {
       if (!arm || !output(light)) continue;
       const line = document.createElement("div");
       line.className = arm.clipped ? "warn" : "";

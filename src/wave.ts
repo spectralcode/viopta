@@ -2,17 +2,16 @@ import FFT from "fft.js";
 
 // Transverse coordinates are in beam radii. The reference Gaussian carries
 // the rapidly changing quadratic phase and scale, even through a focus.
-const size = 128,
-  pitch = 8 / size,
-  half = size / 2;
-const fft = new FFT(size);
-const grid = () => new Float64Array(2 * size * size);
+const plans = new Map<number, ReturnType<typeof plan>>();
+function plan(size: number) {
+  return {
+    fft: new FFT(size),
+    scratch: new Float64Array(2 * size * size),
+    spectrum: new Float64Array(2 * size),
+  };
+}
 
-// Shared scratch space for synchronous transforms. Only data leaves this module.
-const scratch = grid(),
-  spectrum = new Float64Array(2 * size);
-
-function phaseTable(angle: (i: number) => number) {
+function phaseTable(size: number, angle: (i: number) => number) {
   const values = new Float64Array(2 * size);
   for (let i = 0; i < size; i++) {
     const a = angle(i);
@@ -35,13 +34,20 @@ function rotate(row: Float64Array, phase: Float64Array) {
 // Gaussian frame. Apply a phase, a convolution and a phase along each axis.
 // Transposing after each axis keeps all transforms contiguous.
 function propagate(data: Float64Array, horizontal: number, vertical: number) {
+  const size = Math.sqrt(data.length / 2),
+    pitch = 8 / size,
+    half = size / 2;
+  if (!plans.has(size)) plans.set(size, plan(size));
+  const { fft, scratch, spectrum } = plans.get(size)!;
   function axis(src: Float64Array, dest: Float64Array, angle: number) {
     const turns = Math.round(angle / Math.PI);
     const a = angle - turns * Math.PI;
     const before = phaseTable(
+      size,
       (i) => -Math.tan(a / 2) * ((i - half) * pitch) ** 2,
     );
     const kernel = phaseTable(
+      size,
       (i) =>
         a / 2 -
         Math.sin(a) * ((Math.PI * Math.min(i, size - i)) / (size * pitch)) ** 2,
@@ -64,14 +70,23 @@ function propagate(data: Float64Array, horizontal: number, vertical: number) {
   axis(scratch, data, vertical);
 }
 
-export function spatialField(gaussian: boolean) {
+export function spatialField(gaussian: boolean, resolution?: number) {
+  let size = resolution ?? (gaussian ? 128 : 256);
+
   let data: Float64Array | undefined;
   let previous = 0,
     previousVertical = 0;
   let power = 1;
-  function sampleMask(transmission: (x: number, y: number) => number) {
+  function sampleMask(
+    transmission: (x: number, y: number) => number,
+    feature = 1,
+  ) {
+    // Refine at the first restrictive pupil, before any phase samples exist.
+    if (!data && !resolution && feature < 0.6) size = 256;
+    const pitch = 8 / size,
+      half = size / 2;
     const initial = !data;
-    data ??= grid();
+    data ??= new Float64Array(2 * size * size);
     let total = 0;
     for (let j = 0, k = 0; j < size; j++)
       for (let i = 0; i < size; i++, k += 2) {
@@ -85,9 +100,29 @@ export function spatialField(gaussian: boolean) {
       }
     power = Math.min(1, (total * pitch * pitch * 2) / Math.PI);
   }
+  // Resolve partial coverage only at an edge. Amplitude scales as √area.
+  function pupil(inside: (x: number, y: number) => boolean, feature: number) {
+    sampleMask((x, y) => {
+      const h = 4 / size;
+      const center = inside(x, y);
+      if (
+        inside(x - h, y - h) === center &&
+        inside(x + h, y - h) === center &&
+        inside(x - h, y + h) === center &&
+        inside(x + h, y + h) === center
+      )
+        return Number(center);
+      let count = 0;
+      for (let i = -7; i <= 7; i += 2)
+        for (let j = -7; j <= 7; j += 2)
+          if (inside(x + (h * i) / 8, y + (h * j) / 8)) count++;
+      return Math.sqrt(count / 64);
+    }, feature);
+  }
   // Use the central half of the grid. An odd number of cells puts both
   // edges of a centered slit between samples, avoiding partial edge cells.
   function slit(halfWidth: number, offset: number) {
+    const pitch = 8 / size;
     const edge = (size / 4 - 0.5) * pitch;
     const ratio = Math.min(1, (halfWidth + Math.abs(offset)) / edge);
     sampleMask((x) => {
@@ -126,12 +161,13 @@ export function spatialField(gaussian: boolean) {
         Math.round(192 * Math.sqrt(slice[2 * i] ** 2 + slice[2 * i + 1] ** 2)),
       );
     }
-    return { amplitude, size, width: size * pitch };
+    return { amplitude, size, width: 8 };
   }
   return {
     advance,
     profile,
     sampleMask,
+    pupil,
     slit,
     at: (x: number, y: number) => amplitudeAt(data, x, y),
     get samples() {
@@ -149,6 +185,9 @@ export function amplitudeAt(
   y: number,
 ) {
   if (!data) return { re: Math.exp(-x * x - y * y), im: 0 };
+  const size = Math.sqrt(data.length / 2),
+    pitch = 8 / size,
+    half = size / 2;
   x = x / pitch + half;
   y = y / pitch + half;
   if (x < 0 || y < 0 || x >= size - 1 || y >= size - 1) return { re: 0, im: 0 };

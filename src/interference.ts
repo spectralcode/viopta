@@ -38,6 +38,7 @@ import {
 import {
   diffract,
   fractionIn,
+  spectralBins,
   intersectBand,
   prismHit,
   scanAngle,
@@ -436,7 +437,7 @@ export function beamPath(start: V, source: Emitter) {
       return;
     }
     transverse.advance(wave.gouy, vertical.gouy);
-    transverse.sampleMask((x, y) => (inside(x, y) ? 1 : 0));
+    transverse.pupil(inside, Math.min(clear, halfWidth ?? clear) / span);
   }
   function reflect(normal: V, direction: V) {
     right.reflect(normal);
@@ -2091,40 +2092,59 @@ export function incident(
   const plane = detectorPlane(detector, light, port);
   const arms = hits.filter((b) => b.source === source);
   // Keep the sample first for signed OCT delay.
-  const [a, b] = arms
+  const primary = arms
     .slice(0, 2)
     .sort(
       (a, b) =>
         Number(!!b.octSample) - Number(!!a.octSample) ||
         b.branch.localeCompare(a.branch),
-    )
-    .map((beam) => {
-      const profile = fieldProfile(beam);
-      return {
-        ...beam,
-        ...(detector.analyzerDeg !== undefined &&
-          project(beam, detector.analyzerDeg)),
-        profile,
-        lost: beam.clipped,
-        gouy:
-          (beam.line
-            ? (beam.wave.gouy + beam.vertical.gouy) / 2
-            : beam.wave.gouy) - (beam.octSample ? Math.PI : 0),
-        field: detectorField(profile, plane.horizontal),
-      };
-    });
-  const overlap = polarizationOverlap(a, b);
-  // Only spectral power shared by both arms can interfere. Swept receivers
-  // resolve this per sample in diode() instead.
-  if (!light.sweepNm && a && b && (a.passband || b.passband)) {
-    const shared = a.passband
-      ? intersectBand(a.passband, b.passband)
-      : b.passband;
-    overlap.magnitude *=
-      fractionIn(light, shared) /
-      Math.sqrt(fractionIn(light, a.passband) * fractionIn(light, b.passband));
-  }
-  return { a, b, count: hits.length, overlap, ...plane };
+    );
+  if (detector.role === "Screen")
+    primary.push(...arms.slice(2), ...hits.filter((b) => b.source !== source));
+  const paths = primary.map((beam) => {
+    const profile = fieldProfile(beam);
+    return {
+      ...beam,
+      ...(detector.analyzerDeg !== undefined &&
+        project(beam, detector.analyzerDeg)),
+      profile,
+      lost: beam.clipped,
+      gouy:
+        (beam.line
+          ? (beam.wave.gouy + beam.vertical.gouy) / 2
+          : beam.wave.gouy) - (beam.octSample ? Math.PI : 0),
+      field: detectorField(profile, plane.horizontal),
+    };
+  });
+  const a = paths[0],
+    b = paths[1]?.source === a?.source ? paths[1] : undefined;
+  const pairs = [];
+  for (const [j, v] of paths.entries())
+    for (let i = 0; i < j; i++) {
+      const u = paths[i];
+      if (u.source !== v.source) continue;
+      const overlap = polarizationOverlap(u, v);
+      const shared = u.passband
+        ? intersectBand(u.passband, v.passband)
+        : v.passband;
+      // Swept receivers resolve their own spectrum at each time sample.
+      if (shared && (!u.light.sweepNm || detector.role === "Screen")) {
+        const denom = Math.sqrt(
+          fractionIn(u.light, u.passband) * fractionIn(u.light, v.passband),
+        );
+        overlap.magnitude *= denom ? fractionIn(u.light, shared) / denom : 0;
+      }
+      pairs.push({ i, j, overlap, shared });
+    }
+  return {
+    a,
+    b,
+    paths,
+    pairs,
+    count: hits.length,
+    overlap: pairs[0]?.overlap ?? polarizationOverlap(),
+    ...plane,
+  };
 }
 
 // A single readout uses the same physical paths as the interactive table.
@@ -2147,19 +2167,35 @@ export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
 export type Fields = ReturnType<typeof incident>;
 // Keep just the field samples and geometry needed to resample a screen at any zoom.
-export function screenData({ a, b, ...plane }: Fields) {
-  const arm = (path: Fields["a"] | undefined) => {
-    if (!path) return;
-    const { profile, weight, gouy, length, opticalLength, clipped, total } =
-      path;
-    return { profile, weight, gouy, length, opticalLength, clipped, total };
-  };
+export function screenData({ a, b, paths, ...plane }: Fields) {
+  const arms = paths.map(
+    ({
+      profile,
+      weight,
+      gouy,
+      length,
+      opticalLength,
+      clipped,
+      total,
+      light,
+    }) => ({
+      profile,
+      weight,
+      gouy,
+      length,
+      opticalLength,
+      clipped,
+      total,
+      light,
+    }),
+  );
   return {
     ...plane,
     screen: xyz(plane.screen),
     horizontal: xyz(plane.horizontal),
-    a: arm(a),
-    b: arm(b),
+    paths: arms,
+    a: a && arms[0],
+    b: b && arms[1],
   };
 }
 export type ScreenData = ReturnType<typeof screenData>;
@@ -2170,25 +2206,35 @@ export function pattern(
   size: number,
   { spanMm, xMm, zMm } = fullDetector,
 ) {
-  const { a, b, screen, light, overlap } = result;
-  const horizontal = new V().copy(result.horizontal);
-  const p = new V(),
-    { rgb } = spectrum(light.wavelengthNm);
-  const power = output(light);
+  const { paths, screen } = result;
+  const horizontal = new V().copy(result.horizontal),
+    p = new V();
   const radius = Math.min(
-    a && a.clipped < a.total ? a.profile.radius : Infinity,
-    b && b.clipped < b.total ? b.profile.radius : Infinity,
+    ...paths.map((a) => (a.clipped < a.total ? a.profile.radius : Infinity)),
   );
-  const first = a && detectorField(a.profile, horizontal);
-  const second = b && detectorField(b.profile, horizontal);
-  const wa = a?.weight ?? 0,
-    wb = b?.weight ?? 0;
-  const phaseShift = (b?.gouy ?? 0) - (a?.gouy ?? 0) + overlap.phase;
-  const interference = fringeAmplitude(wa, wb, overlap);
-  const exposure = Math.min(13, 0.22 * radius ** 2);
-  const wavelength = light.wavelengthNm * 1e-6;
-  const k = (2 * Math.PI) / wavelength;
-  const pitch = spanMm / size;
+  const exposure = Math.min(13, 0.22 * radius ** 2),
+    pitch = spanMm / size;
+  const arms = paths.map((a) => ({
+    field: detectorField(a.profile, horizontal),
+    value: dark,
+    signal: 0,
+    weight: a.weight * output(a.light),
+    rgb: spectrum(a.light.wavelengthNm).rgb,
+  }));
+  const pairs = result.pairs.map(({ i, j, overlap, shared }) => {
+    const a = paths[i],
+      b = paths[j],
+      light = a.light;
+    return {
+      i,
+      j,
+      light,
+      wavelength: light.wavelengthNm * 1e-6,
+      amplitude: fringeAmplitude(arms[i].weight, arms[j].weight, overlap),
+      shift: b.gouy - a.gouy + overlap.phase,
+      bins: spectralBins(light, shared),
+    };
+  });
   let total = 0;
   for (let j = 0, iPixel = 0; j < size; j++)
     for (let i = 0; i < size; i++, iPixel += 4) {
@@ -2197,34 +2243,60 @@ export function pattern(
         xMm + ((i + 0.5) / size - 0.5) * spanMm,
       );
       p.z += zMm + (0.5 - (j + 0.5) / size) * spanMm;
-      const u = first?.(p) ?? dark,
-        v = second?.(p) ?? dark,
-        diff = u.path - v.path;
-      const phase = k * diff + phaseShift;
-      // Fade only the interference term between four and two pixels per fringe.
-      const gradient2 = (u.dx - v.dx) ** 2 + (u.dz - v.dz) ** 2;
-      const frequency = (Math.sqrt(gradient2) * pitch) / wavelength;
-      const t = clamp(2 - 4 * frequency, 0, 1);
-      const contrast =
-        t * t * (3 - 2 * t) * Math.exp(-0.5 * (Math.PI * frequency) ** 2);
-      const cross =
-        interference *
-        visibility(light, diff) *
-        contrast *
-        ((u.re * v.re + u.im * v.im) * Math.cos(phase) -
-          (u.im * v.re - u.re * v.im) * Math.sin(phase));
-      const signal = Math.max(
-        0,
-        wa * (u.re ** 2 + u.im ** 2) + wb * (v.re ** 2 + v.im ** 2) + cross,
-      );
-      total += signal;
-      // Shorten the exposure as the spot contracts to keep fringes visible.
-      const intensity = 1 - Math.exp(-4 * power * signal * exposure);
-      pixels[iPixel] = 4 + intensity * rgb[0];
-      pixels[iPixel + 1] = 8 + intensity * rgb[1];
-      pixels[iPixel + 2] = 10 + intensity * rgb[2];
+      let signal = 0;
+      for (const arm of arms) {
+        const u = (arm.value = arm.field(p));
+        signal += arm.signal = arm.weight * (u.re ** 2 + u.im ** 2);
+      }
+      for (const { i, j, light, wavelength, amplitude, shift, bins } of pairs) {
+        if (!amplitude) continue;
+        const u = arms[i].value,
+          v = arms[j].value,
+          diff = u.path - v.path;
+        const frequency =
+          (Math.sqrt((u.dx - v.dx) ** 2 + (u.dz - v.dz) ** 2) * pitch) /
+          wavelength;
+        const t = clamp(2 - 4 * frequency, 0, 1);
+        if (!t) continue;
+        const contrast =
+          t * t * (3 - 2 * t) * Math.exp(-0.5 * (Math.PI * frequency) ** 2);
+        const re = u.re * v.re + u.im * v.im,
+          im = u.im * v.re - u.re * v.im;
+        const fringe = (phase: number) =>
+          re * Math.cos(phase) - im * Math.sin(phase);
+        let cross = 0;
+        if (bins) {
+          for (const bin of bins) {
+            const x = bin.half * diff;
+            cross +=
+              bin.power *
+              (x ? Math.sin(x) / x : 1) *
+              fringe(bin.k * diff + shift);
+          }
+          if (light.sweepNm) cross *= visibility(light, diff);
+        } else
+          cross =
+            visibility(light, diff) *
+            fringe((2 * Math.PI * diff) / wavelength + shift);
+        cross *= amplitude * contrast;
+        signal += cross;
+        arms[i].signal += cross;
+      }
+      total += Math.max(0, signal);
+      let red = 0,
+        green = 0,
+        blue = 0;
+      for (const arm of arms) {
+        red += arm.signal * arm.rgb[0];
+        green += arm.signal * arm.rgb[1];
+        blue += arm.signal * arm.rgb[2];
+      }
+      const scale =
+        signal > 0 ? (1 - Math.exp(-4 * signal * exposure)) / signal : 0;
+      pixels[iPixel] = 4 + scale * red;
+      pixels[iPixel + 1] = 8 + scale * green;
+      pixels[iPixel + 2] = 10 + scale * blue;
       pixels[iPixel + 3] = 255;
     }
-  // Integrate before display exposure. The field normalization is 2/π.
-  return (2 * power * total * pitch ** 2) / Math.PI;
+  return (2 * total * pitch ** 2) / Math.PI;
 }

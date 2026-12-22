@@ -3,6 +3,29 @@ import { axis, cdf, type envelope, type Light } from "./source.ts";
 import { inBand } from "./channels.ts";
 import { prism, slitHeightMm, type Assembly, type Band } from "./catalog.ts";
 
+// Integrate a filtered spectrum over finite wavenumber bins. The sinc of
+// each bin avoids a spurious revival at delays beyond the coherence length.
+export function spectralBins(light: Light, band?: Band, steps = 24) {
+  const { wavelengthNm: nm, sweepNm, bandwidthNm } = light;
+  const half = sweepNm / 2 || 3 * bandwidthNm;
+  if (!half || (!band && !sweepNm && bandwidthNm < nm * 0.03)) return;
+  const [lo, hi] = intersectBand([Math.max(1, nm - half), nm + half], band);
+  if (hi <= lo) return [];
+  const count = sweepNm && light.linearK ? 1 : steps;
+  const dk = (2e6 * Math.PI * (1 / lo - 1 / hi)) / count;
+  const first = (2e6 * Math.PI) / hi;
+  return Array.from({ length: count }, (_, j) => {
+    const k = first + j * dk;
+    return {
+      k: k + dk / 2,
+      half: dk / 2,
+      power:
+        fractionIn(light, [(2e6 * Math.PI) / (k + dk), (2e6 * Math.PI) / k]) /
+        fractionIn(light, [lo, hi]),
+    };
+  });
+}
+
 export const spectralDefaults = {
   grooves: 1200,
   scanDeg: 0,
