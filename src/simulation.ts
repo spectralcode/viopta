@@ -144,7 +144,8 @@ function receivers(items: Assembly[], beams: Beam[], sweep: boolean) {
       if (port.a?.weight && port.b?.weight && !port.overlap.magnitude)
         warnings.add(orthogonalReturns);
       if (port.count > 2) warnings.add("Using two strongest paths at " + name);
-      if (port.a?.lost || port.b?.lost) warnings.add(name + " beam clipped.");
+      if (port.a?.clipped || port.b?.clipped)
+        warnings.add(name + " beam clipped.");
       if (port.detector.role === "Balanced detector" && port.a) {
         const distance = Math.max(
           port.a.spot.distanceTo(port.screen),
@@ -354,7 +355,9 @@ export function simulate(
 export type Simulation = ReturnType<typeof simulate>;
 function beamReading(beam: TracedPath, start: string, items: Assembly[]) {
   const label = (a?: Assembly) =>
-    a ? title(a) + " (#" + (items.indexOf(a) + 1) + ")" : "";
+    a && items.includes(a)
+      ? title(a) + " (#" + (items.indexOf(a) + 1) + ")"
+      : "";
   const { light, stop, branch = "", clipped = 0, total = 0 } = beam;
   return {
     source: start,
@@ -372,4 +375,4 @@ function beamReading(beam: TracedPath, start: string, items: Assembly[]) {
     total,
   };
 }
-export type BeamReading = ReturnType<typeof beamReading>;
+type BeamReading = ReturnType<typeof beamReading>;

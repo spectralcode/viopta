@@ -207,7 +207,7 @@ test("two right-angle folds bring both arms to each balanced detector head", () 
   const { plus, minus } = scan(rig);
   for (const { a, b, screen } of [plus, minus]) {
     for (const arm of [a, b]) {
-      assert.equal(arm.lost, 0);
+      assert.equal(arm.clipped, 0);
       near(arm.spot.distanceTo(screen), 0);
     }
     const legs = b.path
@@ -392,7 +392,7 @@ test("one PT1 drives both mirror posts and changes the reference length twice as
     for (const { a, b } of [plus, minus]) {
       near(a.opticalLength, 700.4);
       near(b.opticalLength, 700 + 2 * stageMm);
-      assert.equal(b.lost, 0);
+      assert.equal(b.clipped, 0);
     }
     near(peakMm, Math.abs(0.2 - stageMm), 0.001);
     models.forEach(({ root, update }, i) => {

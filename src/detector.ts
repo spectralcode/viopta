@@ -1,4 +1,3 @@
-import type { BeamReading } from "./simulation.ts";
 import { clamp, screenWidthMm } from "./catalog.ts";
 import { fullDetector, pattern, type ScreenData } from "./interference.ts";
 
@@ -128,18 +127,4 @@ export function createDetector(display: HTMLCanvasElement, label: HTMLElement) {
       if (result) redraw();
     },
   };
-}
-
-// CSV uses full precision. Only the inspector rounds display values.
-export function beamCsv(rows: BeamReading[]) {
-  if (!rows.length) return "";
-  const columns = Object.keys(rows[0]) as (keyof BeamReading)[];
-  const cell = (value: number | string | null) =>
-    typeof value === "string" ? '"' + value.replaceAll('"', '""') + '"' : value;
-  return (
-    [
-      columns.join(","),
-      ...rows.map((row) => columns.map((key) => cell(row[key])).join(",")),
-    ].join("\r\n") + "\r\n"
-  );
 }

@@ -1,10 +1,9 @@
 import { Vector3 as V, type Vector3Like } from "three";
 import type { Assembly } from "./catalog";
 
-// Approximate the standard normal cumulative distribution.
 // Normal CDF, Abramowitz & Stegun 26.2.17. Absolute error below 8e-8.
 export function cdf(z: number) {
-  if (!z) return z === 0 ? 0.5 : NaN;
+  if (z === 0) return 0.5;
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
   const tail =
     (Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI)) *

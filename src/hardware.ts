@@ -7,6 +7,9 @@ import {
   isPlate,
   isolationTable,
   baseSlot,
+  bevelMm,
+  tableAnchors,
+  tableHole,
   cageScrew,
   carriage,
   mountRotation,
@@ -780,38 +783,6 @@ function lensGeometry(a: Assembly) {
     (p) => new T.Vector2(p.x, data?.plano ? -t / 2 : -p.y),
   );
   return new T.LatheGeometry([...back, ...front.reverse()], 72);
-}
-
-const bevelMm = 0.36;
-
-// Each opening is shorter than one pitch. Only the nearest table hole
-// can fit. Test the M6 shank in plate coordinates, including the bevel.
-function tableHole(a: Assembly, x: number, y: number) {
-  const angle = a.baseRotationRad ?? 0;
-  const c = Math.cos(angle),
-    s = Math.sin(angle);
-  const nearest = (n: number) =>
-    (Math.floor(n / table.pitch) + 0.5) * table.pitch;
-  const hx = nearest(a.xMm + c * x - s * y);
-  const hy = nearest(a.yMm + s * x + c * y);
-  if (hx < 0 || hx > table.width || hy < 0 || hy > table.depth) return;
-  const u = c * (hx - a.xMm) + s * (hy - a.yMm);
-  const v = c * (hy - a.yMm) - s * (hx - a.xMm);
-  const dx = Math.abs(u - x),
-    dy = Math.abs(v - y);
-  if (a.stageMm !== undefined || a.optic === "Slide") {
-    // The PT1 screw head sits in a recess. The XYZ base has round bores.
-    const clearance = a.stageMm !== undefined ? 5.8 - 4.8 : 4 - 3 - bevelMm;
-    if (Math.hypot(dx, dy) > clearance + 1e-8) return;
-  } else {
-    const { halfLength, halfWidth, corner } = baseSlot;
-    const r = Math.hypot(
-      Math.max(0, dx - halfLength + corner),
-      Math.max(0, dy - halfWidth + corner),
-    );
-    if (r > corner - 3 - bevelMm + 1e-8) return;
-  }
-  return { x: u, y: v };
 }
 
 // Keep shared finishes within a sidebar part. Each part gets one glow color
@@ -1656,12 +1627,14 @@ export function makeAssembly(
   function addBase() {
     const fasten = baseFasteners();
     const w = bases[a.base].width;
-    for (const x of [-25, 25]) {
-      // The transverse slots take 1/4-20 screws in the PT1 carriage.
-      const u = onStage ? Math.sign(x) * 2 * micrometer.holePitchMm : x;
-      const v = onStage ? micrometer.holePitchMm - table.pitch / 2 : 0;
-      fasten(u, v, 10);
-    }
+    if (onStage) {
+      for (const sign of [-1, 1])
+        fasten(
+          sign * 2 * micrometer.holePitchMm,
+          micrometer.holePitchMm - table.pitch / 2,
+          10,
+        );
+    } else for (const [x, y] of tableAnchors(a, table)) fasten(x, y, 10);
     mesh(base, basePlate(w, !!a.post, edge), black);
     if (real) {
       const occlusion = document.createElement("canvas");
@@ -1717,7 +1690,7 @@ export function makeAssembly(
       0,
       2,
     );
-    for (const x of [0, table.pitch]) {
+    for (const [x] of tableAnchors(a, table)) {
       mesh(stage, new T.CircleGeometry(5.8, 48), dark, x, 0, 11.05);
       anchors.push({
         x,
@@ -2878,12 +2851,7 @@ export function makeAssembly(
     // The deck center is the anchor. Two DRV3 drives point right and one faces the user.
     const fasten = baseFasteners();
     const foot = rounded(-30, -82, 112, 112, 4);
-    for (const [x, y] of [
-      [75, 0],
-      [75, -50],
-      [0, -75],
-      [50, -75],
-    ]) {
+    for (const [x, y] of tableAnchors(a, table)) {
       foot.holes.push(bore(4, 36, x, y));
       fasten(x, y, 7.1);
     }
@@ -3016,7 +2984,7 @@ export function makeAssembly(
     for (const group of root.children)
       group.rotation.z = data.baseRotationRad ?? 0;
     for (const { x, y, parts } of anchors) {
-      const hole = tableHole(data, x, y);
+      const hole = tableHole(data, table, x, y);
       for (const part of parts) {
         part.visible = !!hole;
         if (hole) part.position.set(hole.x, hole.y, part.position.z);

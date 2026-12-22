@@ -1,4 +1,4 @@
-import { beamCsv } from "../src/detector.ts";
+import { csv } from "../src/project.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -271,7 +271,7 @@ test("relative emission and retinal returns have no incident power in mW", () =>
       assemblies: exampleLayout(name),
       table: exampleTable(name),
     });
-    const [header, ...rows] = beamCsv(readings).trim().split("\r\n");
+    const [header, ...rows] = csv(readings).trim().split("\r\n");
     const column = header.split(",").indexOf("incidentMw");
     assert.ok(readings.some((r) => r.source === source));
     for (const [i, r] of readings.entries()) {
@@ -297,12 +297,12 @@ test("beam readings use the modeled envelope and optical length before display r
   );
   assert.ok(Math.abs(Math.max(...changes) - 0.000266) < 1e-9);
   assert.equal(Math.min(...changes), 0);
-  const [header, ...rows] = beamCsv(after).trim().split("\r\n");
+  const [header, ...rows] = csv(after).trim().split("\r\n");
   assert.equal(rows.length, 2);
   const column = header.split(",").indexOf("opticalPathLengthMm");
   for (const [i, row] of rows.entries())
     assert.equal(Number(row.split(",")[column]), after[i].opticalPathLengthMm);
-  assert.equal(beamCsv([]), "");
+  assert.equal(csv([]), "");
 });
 
 test("confocal scans track optics and stage motion at full resolution", () => {

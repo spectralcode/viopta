@@ -29,7 +29,7 @@ export const ghostDefaults = {
   leafXUm: 0,
   leafYUm: 0,
 };
-export const signalNm = 543;
+const signalNm = 543;
 const idlerNm = 1527;
 export type Pair = { rate: number; widthUm: number; gaussian: boolean };
 export type GhostPlane = {

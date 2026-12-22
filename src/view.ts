@@ -69,13 +69,8 @@ import { scanSize, type microscope } from "./microscope";
 import { type adaptiveImage, fiberPorts, columns } from "./adaptive";
 import { focusingChoices, partOwner, previewId } from "./parts";
 import thumbnails from "./thumbnails.json";
-import {
-  createDetector,
-  beamCsv,
-  expose,
-  formatPower,
-  formatSignal,
-} from "./detector";
+import { createDetector, expose, formatPower, formatSignal } from "./detector";
+import { csv } from "./project";
 import type { balanced } from "./oct";
 
 import { cageSlide } from "./kit";
@@ -790,11 +785,7 @@ function showReadings({ readings: rows, paths }: Simulation) {
   probe.onchange = () =>
     seek(probe.value ? probe.valueAsNumber : range.valueAsNumber);
   save.onclick = () =>
-    downloadText(
-      "viopta-beam-paths.csv",
-      beamCsv(rows),
-      "text/csv;charset=utf-8",
-    );
+    downloadText("viopta-beam-paths.csv", csv(rows), "text/csv;charset=utf-8");
   update(
     path.value === previous && +range.value < +range.max
       ? range.valueAsNumber
@@ -1023,7 +1014,7 @@ function showScreen(
   const { light, screen, horizontal } = result;
   const { falseColor } = spectrum(light.wavelengthNm);
   if (active) {
-    byId("readout").textContent = !result.a
+    byId("readout").textContent = !result.paths.length
       ? "Interferogram"
       : "Interferogram · " +
         light.wavelengthNm +
@@ -1040,7 +1031,7 @@ function showScreen(
         reading(
           items[result.index],
           power,
-          result.a
+          result.paths.length
             ? light.wavelengthNm + " nm · Full screen estimate"
             : "No light",
           power / (output(light) || 1),
@@ -1215,21 +1206,20 @@ function showInstruments({
     if (screens.length > 1)
       byId("readout").textContent =
         "Screen " + (activeScreen + 1) + " · Interferogram";
-    const { a, b, count, light } = result;
-    losses.textContent = !a
+    const { paths, pairs } = result;
+    losses.textContent = !paths.length
       ? "No light reaches this screen. Check its position and direction."
-      : !output(light)
+      : !output(paths[0].light)
         ? "Source off"
-        : !b
+        : paths.length === 1
           ? "One beam reaches the screen. Overlap two paths from one source for fringes."
-          : "Path difference · " +
-            (b.opticalLength - a.opticalLength).toFixed(6) +
-            " mm";
-    if (count > 2 || (count === 2 && !b))
-      losses.textContent =
-        count + " paths · " + result.pairs.length + " coherent pairs";
-    for (const [i, arm] of result.paths.entries()) {
-      if (!arm || !output(light)) continue;
+          : paths.length === 2 && pairs.length
+            ? "Path difference · " +
+              (paths[1].opticalLength - paths[0].opticalLength).toFixed(6) +
+              " mm"
+            : paths.length + " paths · " + pairs.length + " coherent pairs";
+    for (const [i, arm] of paths.entries()) {
+      if (!output(arm.light)) continue;
       const line = document.createElement("div");
       line.className = arm.clipped ? "warn" : "";
       line.textContent = `Path ${i + 1} · ${arm.length.toFixed(1)} mm · ${arm.clipped ? `Clipped ${arm.clipped}/${arm.total} rays` : "Clear"}`;

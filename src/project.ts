@@ -296,3 +296,19 @@ export function parseProject(text: string): Project {
     assemblies: items,
   };
 }
+
+// CSV uses full precision. Only the inspector rounds display values.
+export function csv<T extends Record<string, number | string | null>>(
+  rows: T[],
+) {
+  if (!rows.length) return "";
+  const columns = Object.keys(rows[0]) as (keyof T)[];
+  const cell = (value: number | string | null) =>
+    typeof value === "string" ? '"' + value.replaceAll('"', '""') + '"' : value;
+  return (
+    [
+      columns.join(","),
+      ...rows.map((row) => columns.map((key) => cell(row[key])).join(",")),
+    ].join("\r\n") + "\r\n"
+  );
+}

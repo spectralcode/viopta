@@ -626,7 +626,7 @@ test("fine fringes average out until the detector can resolve them", () => {
 test("aligned unequal arms produce circular fringes and two centered hits", () => {
   const result = trace(michelson());
   for (const arm of [result.a, result.b]) {
-    assert.equal(arm.lost, 0);
+    assert.equal(arm.clipped, 0);
     assert.equal(arm.total - arm.clipped, 317);
     assert.ok(arm.path.at(-1).distanceTo(result.screen) < 1e-8);
   }
@@ -852,7 +852,7 @@ test("clipping can affect the edge while passing the center", () => {
   rig[2].light = { ...defaults, divergenceMrad: 30 };
   const { a } = trace(rig);
   assert.equal(a.stop, "Screen");
-  assert.ok(a.lost > 0 && a.lost < a.total);
+  assert.ok(a.clipped > 0 && a.clipped < a.total);
   assert.equal(a.route.filter((p) => p === rig[3]).length, 2);
   rig[0].heightMm += 30;
   assert.equal(trace(rig).count, 1);
@@ -892,8 +892,8 @@ test("clipping the center leaves a diffracted beam and a visible contribution", 
   rig[0].heightMm = 117.4;
   const result = trace(rig);
   const a = [result.a, result.b].find((arm) => arm.route.includes(rig[0]));
-  assert.ok(a.lost > 0);
-  assert.ok(a.lost < a.total);
+  assert.ok(a.clipped > 0);
+  assert.ok(a.clipped < a.total);
   const section = a.sections.at(-1);
   assert.ok(section.fraction > 0 && section.fraction < 0.5);
   assert.ok(section.profile.amplitude.some((v) => v > 0));

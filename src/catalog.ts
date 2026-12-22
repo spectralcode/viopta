@@ -561,6 +561,58 @@ export const holderRadiusMm = 12.5;
 export const holders = [50, 40, 75, 30, 100];
 export const posts = [...holders, 150];
 export const washer = { innerMm: 6.4, outerMm: 12, thicknessMm: 1.6 };
+export function tableAnchors(a: Assembly, size: Table) {
+  if (a.stageMm !== undefined)
+    return [
+      [0, 0],
+      [size.pitch, 0],
+    ];
+  if (a.optic === "Slide")
+    return [
+      [75, 0],
+      [75, -50],
+      [0, -75],
+      [50, -75],
+    ];
+  return a.base === "direct"
+    ? []
+    : [
+        [-25, 0],
+        [25, 0],
+      ];
+}
+export const bevelMm = 0.36;
+
+// Each opening is shorter than one pitch. Only the nearest table hole
+// can fit. Test the M6 shank in plate coordinates, including the bevel.
+export function tableHole(a: Assembly, size: Table, x: number, y: number) {
+  const angle = a.baseRotationRad ?? 0;
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  const nearest = (n: number) =>
+    (Math.floor(n / size.pitch) + 0.5) * size.pitch;
+  const hx = nearest(a.xMm + c * x - s * y);
+  const hy = nearest(a.yMm + s * x + c * y);
+  if (hx < 0 || hx > size.width || hy < 0 || hy > size.depth) return;
+  const u = c * (hx - a.xMm) + s * (hy - a.yMm);
+  const v = c * (hy - a.yMm) - s * (hx - a.xMm);
+  const dx = Math.abs(u - x),
+    dy = Math.abs(v - y);
+  if (a.stageMm !== undefined || a.optic === "Slide") {
+    // The PT1 screw head sits in a recess. The XYZ base has round bores.
+    const clearance = a.stageMm !== undefined ? 5.8 - 4.8 : 4 - 3 - bevelMm;
+    if (Math.hypot(dx, dy) > clearance + 1e-8) return;
+  } else {
+    const { halfLength, halfWidth, corner } = baseSlot;
+    const r = Math.hypot(
+      Math.max(0, dx - halfLength + corner),
+      Math.max(0, dy - halfWidth + corner),
+    );
+    if (r > corner - 3 - bevelMm + 1e-8) return;
+  }
+  return { x: u, y: v };
+}
+
 export const baseSlot = { halfLength: 9.8, halfWidth: 3.9, corner: 3.8 };
 // Travel reference PT1, drawing 2824-E0W. The table anchor is the inboard screw.
 export const micrometer = {

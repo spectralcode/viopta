@@ -231,6 +231,7 @@ function beamFocus(wave: ReturnType<typeof envelope>) {
 }
 // Rectangular openings use their in-plane half-width and vertical half-height.
 // A single dimension describes a circular opening.
+// A 45° circular port projects to an ellipse with a √2 longer major axis.
 function inOpening(
   q: V,
   normal: V,
@@ -842,16 +843,21 @@ function nextHit(
       const t = intersection(p, d, face.point, face.normal);
       if (t > 0.001 && t < distance) {
         const offset = p.clone().addScaledVector(d, t).sub(face.point);
-        // A circular port projects to an ellipse with a √2 longer major axis at 45°.
-        const r2 =
-          offset.lengthSq() -
-          (face.major ? 0.5 * offset.dot(face.major) ** 2 : 0);
         const plate = face.f || a.kit === "stop";
         const margin =
           plate && reference
             ? reference.wave.radiusAt(t) / Math.abs(d.dot(face.normal))
             : 0;
-        if (r2 <= (face.clear + margin) ** 2)
+        if (
+          inOpening(
+            offset,
+            face.normal,
+            face.clear,
+            undefined,
+            margin,
+            face.major,
+          )
+        )
           select(a, t, "Cage optic", face.normal);
         else if (plate && onPlate(a, offset)) select(a, t, "Cage plate");
         else if (
@@ -2065,15 +2071,6 @@ function detectorField(
 
 export type Beam = ReturnType<typeof traceFree>;
 
-function detectorPlane(detector: Assembly, light: Light, port?: DetectorPort) {
-  const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
-  return {
-    detector,
-    light,
-    screen: diskCenter(detector, port),
-    horizontal,
-  };
-}
 export function incident(
   detector: Assembly,
   beams: Beam[],
@@ -2089,7 +2086,7 @@ export function incident(
   hits.sort((a, b) => beamPower(b) - beamPower(a));
   source ??= hits[0]?.source;
   const light = source ? lightFor(source) : defaults;
-  const plane = detectorPlane(detector, light, port);
+  const horizontal = new V(1, 0, 0).applyAxisAngle(axis, detector.rotationRad);
   const arms = hits.filter((b) => b.source === source);
   // Keep the sample first for signed OCT delay.
   const primary = arms
@@ -2108,12 +2105,11 @@ export function incident(
       ...(detector.analyzerDeg !== undefined &&
         project(beam, detector.analyzerDeg)),
       profile,
-      lost: beam.clipped,
       gouy:
         (beam.line
           ? (beam.wave.gouy + beam.vertical.gouy) / 2
           : beam.wave.gouy) - (beam.octSample ? Math.PI : 0),
-      field: detectorField(profile, plane.horizontal),
+      field: detectorField(profile, horizontal),
     };
   });
   const a = paths[0],
@@ -2143,7 +2139,10 @@ export function incident(
     pairs,
     count: hits.length,
     overlap: pairs[0]?.overlap ?? polarizationOverlap(),
-    ...plane,
+    detector,
+    light,
+    screen: diskCenter(detector, port),
+    horizontal,
   };
 }
 
@@ -2167,35 +2166,28 @@ export const fullDetector = { spanMm: screenWidthMm, xMm: 0, zMm: 0 };
 
 export type Fields = ReturnType<typeof incident>;
 // Keep just the field samples and geometry needed to resample a screen at any zoom.
-export function screenData({ a, b, paths, ...plane }: Fields) {
-  const arms = paths.map(
-    ({
-      profile,
-      weight,
-      gouy,
-      length,
-      opticalLength,
-      clipped,
-      total,
-      light,
-    }) => ({
-      profile,
-      weight,
-      gouy,
-      length,
-      opticalLength,
-      clipped,
-      total,
-      light,
-    }),
-  );
+export function screenData({
+  paths,
+  pairs,
+  screen,
+  horizontal,
+  light,
+}: Fields) {
   return {
-    ...plane,
-    screen: xyz(plane.screen),
-    horizontal: xyz(plane.horizontal),
-    paths: arms,
-    a: a && arms[0],
-    b: b && arms[1],
+    pairs,
+    screen: xyz(screen),
+    horizontal: xyz(horizontal),
+    light,
+    paths: paths.map((p) => ({
+      profile: p.profile,
+      weight: p.weight,
+      gouy: p.gouy,
+      length: p.length,
+      opticalLength: p.opticalLength,
+      clipped: p.clipped,
+      total: p.total,
+      light: p.light,
+    })),
   };
 }
 export type ScreenData = ReturnType<typeof screenData>;
