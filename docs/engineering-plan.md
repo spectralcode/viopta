@@ -108,7 +108,14 @@ While editing, preview visual changes in the browser or run the closest test. Ch
 
 Start with a measurable question. Extend the existing model, check a reference case and expose the result through the same controls for custom projects and examples. During review, identify what the change simplified.
 
-- Preview changes to multiple assemblies before changing their beam height together.
-- Add custom boxes and cylinders with connector clearance. Flag unknown mounting details.
-- Export a dimensioned top view and a parts list that distinguishes included hardware, unresolved fittings and virtual items.
-- Evaluate local CAD import and browser autosave. Validate partial coherence and tolerances separately.
+- Compare swept OCT reconstruction with measured spectra and processing settings. Test confocal widths with matched objective and sample data.
+- Extend clearance checks to connectors and fixture interfaces as real layouts require them. Validate tolerances separately.
+- Benchmark interaction latency on the target device before adding GPU or WebAssembly code.
+
+## Preparing a build
+
+Use **Beam height → Also match existing optics** to preview post and holder swaps. Check fixed or unreachable parts before applying the change.
+
+Use **Add → Custom mechanical part** for an opaque block or a local STL. Use millimeters and Z up. The import centers XY, puts the lowest vertex on the table and embeds the triangles in the saved project. A file can contain up to 10,000 triangles and 5 MB. The editor uses a rotated bounding box for fit. Rays intersect the actual triangles. A partially obscured beam can deviate without a full wave calculation around the mesh.
+
+Use **File → Assembly plan** for numbered positions, the SVG top view and the parts CSV. Numbers match beam readings. Blue outlines show reserved footprints, including stage travel. Required quantities include fasteners even when the current position leaves a hole unoccupied. Kits are listed as subassemblies. Check the mounting warnings, manufacturer drawings, connector clearance and screw engagement before building.

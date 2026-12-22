@@ -598,6 +598,13 @@ export function tableHole(a: Assembly, size: Table, x: number, y: number) {
   const v = c * (hy - a.yMm) - s * (hx - a.xMm);
   const dx = Math.abs(u - x),
     dy = Math.abs(v - y);
+  if (
+    a.base === "direct" &&
+    a.post &&
+    a.stageMm === undefined &&
+    Math.hypot(dx, dy) > 1e-8
+  )
+    return;
   if (a.stageMm !== undefined || a.optic === "Slide") {
     // The PT1 screw head sits in a recess. The XYZ base has round bores.
     const clearance = a.stageMm !== undefined ? 5.8 - 4.8 : 4 - 3 - bevelMm;

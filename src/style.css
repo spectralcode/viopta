@@ -1750,6 +1750,24 @@ p {
 #popup form {
   gap: 8px;
 }
+#block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+#block input,
+#stl {
+  min-width: 0;
+  max-width: 100%;
+}
+#block .number {
+  width: 100%;
+}
+#block .number input {
+  text-align: right;
+}
+#block #partName {
+  text-align: left;
+}
 .confetti {
   position: absolute;
   pointer-events: none;

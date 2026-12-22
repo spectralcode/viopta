@@ -1,5 +1,10 @@
 import {
   adapter,
+  tableAnchors,
+  tableHole,
+  footprint,
+  footprintOffset,
+  degrees,
   bases,
   balancedReceiver,
   centeredMirror,
@@ -26,7 +31,8 @@ import {
 } from "./catalog.ts";
 import { description } from "./channels.ts";
 import { defaults, lightFor, output } from "./source.ts";
-import { kit } from "./kit.ts";
+import { kit, cageSlide, rodSupport } from "./kit.ts";
+import type { Project } from "./project.ts";
 
 export const baseList = Object.keys(bases) as Base[];
 // All three plates use the same glass disk and rotation mount.
@@ -89,6 +95,7 @@ type Part = {
   key: string;
   name: string;
   id: string;
+  quantity?: number;
   details?: string;
   focus?: string;
 };
@@ -214,7 +221,8 @@ export function partList(a: Assembly) {
     const hardware = (key: string, name: string, id: string, note: string) =>
       parts.push({
         key,
-        name: name + " × " + count,
+        name,
+        quantity: count,
         id,
         details: `${id} · ${note}\nEach slot takes one screw and one flat washer under its head. Included with this assembly.`,
       });
@@ -290,4 +298,155 @@ export function alternatives(
     default:
       return [];
   }
+}
+
+// Preserve assembly order so parts, drawing labels and beam readings agree.
+export function assemblyPlan({ assemblies, table }: Project) {
+  const rows: {
+    assembly: number;
+    part: string;
+    specification: string;
+    quantity: number;
+    supply: string;
+  }[] = [];
+  const warnings: string[] = [];
+  const steps = assemblies.map((a, i) => {
+    const number = i + 1;
+    const add = (
+      part: string,
+      specification: string,
+      quantity = 1,
+      supply = "Required",
+    ) => rows.push({ assembly: number, part, specification, quantity, supply });
+    const warn = (reason: string) =>
+      warnings.push(number + ". " + title(a) + " · " + reason);
+    const shared = a.role === "Reference 2";
+    const anchors = tableAnchors(a, table);
+    const holes = anchors.flatMap(([x, y]) => tableHole(a, table, x, y) ?? []);
+    if (!shared && holes.length !== anchors.length)
+      warn(
+        "Only " +
+          holes.length +
+          " of " +
+          anchors.length +
+          " table screws fit. Align the base.",
+      );
+    if (a.custom) warn("Check the fixture, fasteners and clearance.");
+    if (a.kit && rodSupport[a.kit] && !cageSlide(a, assemblies))
+      warn("Check the cage support and rod alignment.");
+    if (a.post && !travel(a).fits) warn("Height exceeds post travel.");
+    for (const p of partList(a)) {
+      if (shared && p.key === "stage") continue;
+      add(
+        p.name,
+        p.id,
+        p.quantity,
+        a.custom
+          ? "Custom · verify fixture"
+          : a.kit
+            ? "Assembly with internal hardware"
+            : a.role === "Screen"
+              ? "Virtual screen · choose equivalent"
+              : p.quantity
+                ? "Included hardware"
+                : "Required",
+      );
+    }
+    if (!shared && a.stageMm !== undefined) {
+      add("Recessed table screw", "M6 · verify length", 2);
+      if (foldMirror(a)) {
+        add(
+          "Adapter plate",
+          [adapter.width, adapter.depth, adapter.height].join(" × ") + " mm",
+        );
+        add("Socket screws", "1/4-20 × 3/4 in", 4);
+        add("Flat washers", "1/4 in", 4);
+      }
+    }
+    if (a.post) {
+      add(
+        "Holder fixing",
+        a.base === "direct"
+          ? "M6 stud · verify length"
+          : "M6 screw · verify length",
+        1,
+        "Check thread and length",
+      );
+      if (a.base === "direct" && !foldMirror(a) && !tableHole(a, table, 0, 0))
+        warn("Check the direct mount against the grid.");
+    }
+    if (a.kit === "stage") {
+      add("Socket screws", "M6 · verify length", 10);
+      add("Flat washers", "M6 · ISO 7089", 10);
+      add("Socket screws", "M4 · verify length", 2);
+      add("Flat washers", "M4", 2);
+    }
+    const base = degrees(a.baseRotationRad ?? 0);
+    const shift = footprintOffset(a);
+    const { width, depth } = footprint(a, a.baseRotationRad);
+    const position =
+      "X " + a.xMm + "   Y " + a.yMm + "   Z " + a.heightMm + " mm";
+    const turn = "Base " + base + "°   Head " + degrees(a.rotationRad) + "°";
+    const travelText =
+      a.stageMm === undefined ? "" : "   Stage " + a.stageMm + " mm";
+    return {
+      number,
+      name: title(a),
+      position,
+      turn: turn + travelText,
+      base,
+      shift,
+      width,
+      depth,
+      holes,
+      a,
+    };
+  });
+  return { steps, rows, warnings };
+}
+
+export function drawing(project: Project) {
+  const { width, depth, pitch } = project.table;
+  const { steps, warnings } = assemblyPlan(project);
+  const scale = Math.min(920 / width, 640 / depth);
+  const right = 70 + width * scale,
+    bottom = 100 + depth * scale;
+  const height = bottom + 146 + steps.length * 26 + warnings.length * 24;
+  const escape = (s: string) =>
+    s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const text = (x: number, y: number, s: string) =>
+    `<text x="${x}" y="${y}">${escape(s)}</text>`;
+  const grid = pitch * scale;
+  const parts = steps
+    .map(({ a, base, width: w, depth: d, shift, holes, number }) => {
+      const x = 70 + a.xMm * scale,
+        y = bottom - a.yMm * scale;
+      return `<g transform="translate(${x} ${y})">
+    <rect transform="translate(${shift.x * scale} ${-shift.y * scale}) rotate(${-base})" x="${(-w * scale) / 2}" y="${(-d * scale) / 2}" width="${w * scale}" height="${d * scale}" stroke="#0e639c" fill="#0e639c" fill-opacity=".09"/>
+    <g transform="rotate(${-base})">${holes.map((p) => `<circle cx="${p.x * scale}" cy="${-p.y * scale}" r="3"/>`).join("")}</g>
+    <circle r="11" fill="#0e639c"/><text fill="white" text-anchor="middle" y="5">${number}</text></g>`;
+    })
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="${height}" viewBox="0 0 1060 ${height}" font-family="Arial,sans-serif" font-size="15" fill="#18354b">
+ <rect width="100%" height="100%" fill="white"/>
+ <pattern id="grid" patternUnits="userSpaceOnUse" x="70" y="100" width="${grid}" height="${grid}"><circle cx="${grid / 2}" cy="${grid / 2}" r="1" fill="#b3c4ce"/></pattern>
+ <text x="70" y="36" font-size="23" font-weight="bold">viopta · Assembly plan</text>
+ ${text(70, 62, "Top view · " + pitch + " mm grid · Reserved space in blue · Origin at lower left · Angles counterclockwise from +X")}
+ <rect x="70" y="100" width="${right - 70}" height="${bottom - 100}" fill="url(#grid)" stroke="#18354b"/>
+ ${text((right + 70) / 2 - 25, 92, width + " mm")}<text transform="translate(48 ${(bottom + 100) / 2}) rotate(-90)">${depth} mm</text>
+ ${parts}
+ ${text(70, bottom + 34, "Set base position and angle first. Fit the listed supports and heads. Check height, fastener engagement and full travel.")}
+ ${text(70, bottom + 60, "Z is the assembly reference height. Stacked anchors can share a label position. Check the coordinates below.")}
+ ${steps
+   .map(({ number, name, position, turn }, i) => {
+     const y = bottom + 99 + 26 * i;
+     return (
+       text(70, y, number + ". " + name) +
+       text(430, y, position) +
+       text(714, y, turn)
+     );
+   })
+   .join("")}
+ <g fill="#9a4400">${warnings.map((s, i) => text(70, bottom + 120 + 26 * steps.length + i * 24, s)).join("")}</g>
+ </svg>`;
 }

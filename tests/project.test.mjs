@@ -1,3 +1,4 @@
+import { assemblyPlan, drawing } from "../src/parts.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -76,6 +77,32 @@ test("local STL keeps its triangles and open space in a saved project", () => {
   assert.throws(() => stlPart("Broken", data.slice(0, 110)));
   part.custom.vertices[0] = 1e6;
   assert.throws(() => roundTrip([part]));
+});
+
+test("a build plan counts shared hardware once and locates missing fasteners", () => {
+  const project = { assemblies: oct(), table };
+  const { rows, steps } = assemblyPlan(project);
+  assert.equal(rows.filter((p) => p.part === "Shared stage").length, 1);
+  assert.equal(rows.filter((p) => p.part === "Adapter plate").length, 1);
+  assert.equal(rows.find((p) => p.part === "Recessed table screw").quantity, 2);
+  assert.equal(
+    rows.find((p) => p.part === "Flat washers" && p.specification === "1/4 in")
+      .quantity,
+    4,
+  );
+  assert.equal(steps.length, project.assemblies.length);
+  project.assemblies = [
+    rotate(standardAssembly("BA1/M", "Generic"), Math.PI / 4),
+  ];
+  const plan = assemblyPlan(project);
+  assert.equal(plan.steps[0].holes.length, 0);
+  assert.match(plan.warnings[0], /0 of 2/);
+  assert.equal(plan.rows.find((p) => p.part === "Socket screws").quantity, 2);
+  const svg = drawing(project);
+  assert(
+    svg.includes(table.width + " mm") && svg.includes(table.depth + " mm"),
+  );
+  assert(svg.includes("rotate(-45)") && svg.includes("0 of 2"));
 });
 
 test("legacy station names load as ordinary editable parts without changing the layout", () => {

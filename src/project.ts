@@ -62,7 +62,13 @@ export function serializeProject(project: Project) {
     measurement,
     assemblies,
   };
-  return JSON.stringify(file, null, 2) + "\n";
+  return (
+    JSON.stringify(
+      file,
+      null,
+      assemblies.some((a) => a.custom?.vertices) ? 0 : 2,
+    ) + "\n"
+  );
 }
 
 const record = (v: unknown): v is Record<string, unknown> =>

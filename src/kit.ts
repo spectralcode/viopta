@@ -168,7 +168,7 @@ export function cageHeights(id: KitPart): Pair {
   return [kit[id].z, kit[id].z];
 }
 
-const rodSupport: Partial<Record<KitPart, KitPart>> = {
+export const rodSupport: Partial<Record<KitPart, KitPart>> = {
   short: "long",
   laser: "long",
   stop: "camera",

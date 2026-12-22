@@ -107,6 +107,8 @@ import {
   focusingChoices,
   opticList,
   partList,
+  assemblyPlan,
+  drawing,
   partOwner,
   previewPart,
   previewKey,
@@ -116,6 +118,7 @@ import {
   stlPart,
   parseProject,
   serializeProject,
+  csv,
   type Project,
 } from "./project";
 import {
@@ -815,11 +818,11 @@ function catalog(attach = false) {
 }
 function customPart() {
   menu("Custom mechanical part", () => catalog());
-  addMenu(`<form id="block"><label>Name <input id="partName" value="Spacer" maxlength="60" required></label>
+  addMenu(`<form id="block"><label class="number">Name <input id="partName" value="Spacer" maxlength="60" required></label>
  ${["Width", "Depth", "Height"].map((key) => '<label class="number">' + key + ' <input id="part' + key + '" type="number" value="25" min="0.01" max="3000" step="any" required> mm</label>').join("")}
  <button class="primary">Place block</button></form>
- <h3>Local CAD</h3><p>STL in millimeters, Z up. The part rests on the table. Allow up to 10,000 triangles. Check its mounting separately.</p>
- <input id="stl" type="file" accept=".stl"><p class="warn" id="partError"></p>`);
+ <h3>Local CAD</h3><p>STL in millimeters, Z up. The part rests on the table. Maximum 10,000 triangles and 5 MB. Check its mounting separately.</p>
+ <input aria-label="Import local STL" id="stl" type="file" accept=".stl"><p class="warn" id="partError"></p>`);
   const error = (e: unknown) =>
     (byId("partError").textContent =
       e instanceof Error ? e.message : "Cannot load part.");
@@ -1969,7 +1972,7 @@ function inspectAssembly(a: Assembly, list: string) {
      const owner =
        project.assemblies[partOwner(project.assemblies, selected, p.key)];
      const part = previewPart(a, p.key);
-     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${view.thumbnail(owner, part)}<span>${p.name}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
+     return `<button class="row" data-part="${p.key}" title="${info ? p.name + " details" : "Replace " + p.name.toLowerCase()}">${view.thumbnail(owner, part)}<span>${p.name}${p.quantity ? " × " + p.quantity : ""}<small>${p.id}</small></span>${icon(info ? "next" : "swap")}</button>`;
    })
    .join("")}</div>`;
   if (!plate) {
@@ -2784,6 +2787,37 @@ button("saveProject").onclick = () => {
     .toLowerCase()
     .replaceAll(" ", "-");
   downloadText(name + ".viopta.json", serializeProject(project));
+};
+button("plan").onclick = () => {
+  cancelPlacement();
+  menu("Assembly plan");
+  const { steps, rows, warnings } = assemblyPlan(project);
+  if (!steps.length) return addMenu("<p>Add a part to start your plan.</p>");
+  addMenu(
+    '<button class="primary" id="drawing">Top view · SVG</button><button id="bom">Parts list · CSV</button><p>Quantities include required mounting hardware. Kit parts include their internal hardware. Verify threads, screw lengths and clearances before assembly.</p>',
+  );
+  button("drawing").onclick = () =>
+    downloadText("viopta-layout.svg", drawing(project), "image/svg+xml");
+  button("bom").onclick = () =>
+    downloadText("viopta-parts.csv", csv(rows), "text/csv;charset=utf-8");
+  if (warnings.length) {
+    addMenu("<h3>Check before assembly</h3>");
+    for (const warning of warnings)
+      addMenu('<p class="warn">' + warning + "</p>");
+  }
+  addMenu(
+    "<h3>Assembly order</h3><p>Set each base on the grid. Secure the supports, then fit the optics. Check stage travel before alignment.</p>",
+  );
+  for (const s of steps)
+    addRow({
+      name: s.number + ". " + s.name,
+      detail: s.position + "<br>" + s.turn,
+      action: () => {
+        close();
+        inspectPart(s.number - 1);
+        view.frame();
+      },
+    });
 };
 button("save").onclick = view.saveImage;
 button("add").onclick = () => catalog();
